@@ -23415,17 +23415,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.annotation.annotation-jvm_1.8.2",
-    pom = "androidx/annotation/annotation-jvm/1.8.2/annotation-jvm-1.8.2.pom",
-    repo_root_path = "",
-    repo_path = "androidx/annotation/annotation-jvm/1.8.2",
-    deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_1.7.10",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.annotation.annotation-jvm_1.9.0",
     pom = "androidx/annotation/annotation-jvm/1.9.0/annotation-jvm-1.9.0.pom",
     repo_root_path = "",
@@ -23631,18 +23620,6 @@ maven_artifact(
     repo_path = "androidx/annotation/annotation/1.8.1",
     deps = [
         "androidx.annotation.annotation-jvm_1.8.1",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.7.10",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.annotation.annotation_1.8.2",
-    pom = "androidx/annotation/annotation/1.8.2/annotation-1.8.2.pom",
-    repo_root_path = "",
-    repo_path = "androidx/annotation/annotation/1.8.2",
-    deps = [
-        "androidx.annotation.annotation-jvm_1.8.2",
         "org.jetbrains.kotlin.kotlin-stdlib_1.7.10",
     ],
     visibility = ["//visibility:public"],
@@ -44667,19 +44644,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.core.core-ktx_1.15.0",
-    pom = "androidx/core/core-ktx/1.15.0/core-ktx-1.15.0.pom",
-    repo_root_path = "",
-    repo_path = "androidx/core/core-ktx/1.15.0",
-    deps = [
-        "androidx.annotation.annotation_1.8.1",
-        "androidx.core.core_1.15.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.core.core-ktx_1.16.0",
     pom = "androidx/core/core-ktx/1.16.0/core-ktx-1.16.0.pom",
     repo_root_path = "",
@@ -44818,6 +44782,19 @@ maven_artifact(
         "androidx.annotation.annotation_1.1.0",
         "androidx.core.core_1.11.0-beta01",
         "org.jetbrains.kotlin.kotlin-stdlib_1.8.21",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.core.core-ktx_1.15.0",
+    pom = "androidx/core/core-ktx/1.15.0/core-ktx-1.15.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/core/core-ktx/1.15.0",
+    deps = [
+        "androidx.annotation.annotation_1.8.1",
+        "androidx.core.core_1.15.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
     ],
     visibility = ["//visibility:public"],
 )
@@ -49071,20 +49048,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.lifecycle.lifecycle-process_2.8.7",
-    pom = "androidx/lifecycle/lifecycle-process/2.8.7/lifecycle-process-2.8.7.pom",
-    repo_root_path = "",
-    repo_path = "androidx/lifecycle/lifecycle-process/2.8.7",
-    deps = [
-        "androidx.annotation.annotation_1.2.0",
-        "androidx.lifecycle.lifecycle-runtime_2.8.7",
-        "androidx.startup.startup-runtime_1.1.1",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.lifecycle.lifecycle-process_2.10.0",
     pom = "androidx/lifecycle/lifecycle-process/2.10.0/lifecycle-process-2.10.0.pom",
     repo_root_path = "",
@@ -49148,6 +49111,20 @@ maven_artifact(
     deps = [
         "androidx.annotation.annotation_1.2.0",
         "androidx.lifecycle.lifecycle-runtime_2.8.3",
+        "androidx.startup.startup-runtime_1.1.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.lifecycle.lifecycle-process_2.8.7",
+    pom = "androidx/lifecycle/lifecycle-process/2.8.7/lifecycle-process-2.8.7.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-process/2.8.7",
+    deps = [
+        "androidx.annotation.annotation_1.2.0",
+        "androidx.lifecycle.lifecycle-runtime_2.8.7",
         "androidx.startup.startup-runtime_1.1.1",
         "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
     ],
@@ -53195,49 +53172,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.privacysandbox.activity.activity-client_1.0.0-alpha02",
-    pom = "androidx/privacysandbox/activity/activity-client/1.0.0-alpha02/activity-client-1.0.0-alpha02.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/activity/activity-client/1.0.0-alpha02",
-    deps = [
-        "androidx.privacysandbox.activity.activity-core_1.0.0-alpha02",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-        "androidx.annotation.annotation_1.8.1",
-        "androidx.core.core_1.12.0",
-        "androidx.privacysandbox.sdkruntime.sdkruntime-client_1.0.0-alpha14",
-        "androidx.lifecycle.lifecycle-common_2.6.2",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.activity.activity-core_1.0.0-alpha02",
-    pom = "androidx/privacysandbox/activity/activity-core/1.0.0-alpha02/activity-core-1.0.0-alpha02.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/activity/activity-core/1.0.0-alpha02",
-    deps = [
-        "androidx.annotation.annotation_1.8.1",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.activity.activity-provider_1.0.0-alpha02",
-    pom = "androidx/privacysandbox/activity/activity-provider/1.0.0-alpha02/activity-provider-1.0.0-alpha02.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/activity/activity-provider/1.0.0-alpha02",
-    deps = [
-        "androidx.core.core_1.12.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-        "androidx.privacysandbox.activity.activity-core_1.0.0-alpha02",
-        "androidx.annotation.annotation_1.8.1",
-        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.7.3",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.privacysandbox.ads.ads-adservices-java_1.1.0-beta11",
     pom = "androidx/privacysandbox/ads/ads-adservices-java/1.1.0-beta11/ads-adservices-java-1.1.0-beta11.pom",
     repo_root_path = "",
@@ -53269,84 +53203,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.privacysandbox.sdkruntime.sdkruntime-client_1.0.0-alpha14",
-    pom = "androidx/privacysandbox/sdkruntime/sdkruntime-client/1.0.0-alpha14/sdkruntime-client-1.0.0-alpha14.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/sdkruntime/sdkruntime-client/1.0.0-alpha14",
-    deps = [
-        "androidx.activity.activity_1.8.0",
-        "androidx.core.core_1.12.0",
-        "androidx.core.core-ktx_1.12.0",
-        "androidx.privacysandbox.sdkruntime.sdkruntime-core_1.0.0-alpha14",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.7.3",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.sdkruntime.sdkruntime-client_1.0.0-alpha17",
-    pom = "androidx/privacysandbox/sdkruntime/sdkruntime-client/1.0.0-alpha17/sdkruntime-client-1.0.0-alpha17.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/sdkruntime/sdkruntime-client/1.0.0-alpha17",
-    deps = [
-        "androidx.activity.activity_1.9.3",
-        "androidx.lifecycle.lifecycle-process_2.8.7",
-        "androidx.core.core_1.15.0",
-        "androidx.privacysandbox.sdkruntime.sdkruntime-core_1.0.0-alpha17",
-        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.7.3",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-        "androidx.core.core-ktx_1.15.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.sdkruntime.sdkruntime-core_1.0.0-alpha14",
-    pom = "androidx/privacysandbox/sdkruntime/sdkruntime-core/1.0.0-alpha14/sdkruntime-core-1.0.0-alpha14.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/sdkruntime/sdkruntime-core/1.0.0-alpha14",
-    deps = [
-        "androidx.activity.activity_1.8.0",
-        "androidx.annotation.annotation_1.6.0",
-        "androidx.core.core_1.12.0",
-        "androidx.core.core-ktx_1.12.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.sdkruntime.sdkruntime-core_1.0.0-alpha17",
-    pom = "androidx/privacysandbox/sdkruntime/sdkruntime-core/1.0.0-alpha17/sdkruntime-core-1.0.0-alpha17.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/sdkruntime/sdkruntime-core/1.0.0-alpha17",
-    deps = [
-        "androidx.activity.activity_1.9.3",
-        "androidx.annotation.annotation_1.8.2",
-        "androidx.core.core_1.15.0",
-        "androidx.core.core-ktx_1.15.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.tools.tools-apicompiler_1.0.0-alpha13",
-    pom = "androidx/privacysandbox/tools/tools-apicompiler/1.0.0-alpha13/tools-apicompiler-1.0.0-alpha13.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/tools/tools-apicompiler/1.0.0-alpha13",
-    deps = [
-        "androidx.privacysandbox.tools.tools_1.0.0-alpha13",
-        "androidx.privacysandbox.tools.tools-core_1.0.0-alpha13",
-        "com.squareup.kotlinpoet-jvm_2.1.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
-        "com.google.devtools.ksp.symbol-processing-api_2.0.10-1.0.24",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.privacysandbox.tools.tools-apigenerator_1.0.0-alpha06",
     pom = "androidx/privacysandbox/tools/tools-apigenerator/1.0.0-alpha06/tools-apigenerator-1.0.0-alpha06.pom",
     repo_root_path = "",
@@ -53359,22 +53215,6 @@ maven_artifact(
         "org.jetbrains.kotlinx.kotlinx-metadata-jvm_0.6.2",
         "org.ow2.asm.asm_9.3",
         "org.ow2.asm.asm-commons_9.3",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.tools.tools-apigenerator_1.0.0-alpha13",
-    pom = "androidx/privacysandbox/tools/tools-apigenerator/1.0.0-alpha13/tools-apigenerator-1.0.0-alpha13.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/tools/tools-apigenerator/1.0.0-alpha13",
-    deps = [
-        "androidx.privacysandbox.tools.tools_1.0.0-alpha13",
-        "androidx.privacysandbox.tools.tools-core_1.0.0-alpha13",
-        "org.ow2.asm.asm_9.7",
-        "org.ow2.asm.asm-commons_9.7",
-        "com.squareup.kotlinpoet-jvm_2.1.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
     ],
     visibility = ["//visibility:public"],
 )
@@ -53396,31 +53236,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.privacysandbox.tools.tools-apipackager_1.0.0-alpha13",
-    pom = "androidx/privacysandbox/tools/tools-apipackager/1.0.0-alpha13/tools-apipackager-1.0.0-alpha13.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/tools/tools-apipackager/1.0.0-alpha13",
-    deps = [
-        "androidx.privacysandbox.tools.tools_1.0.0-alpha13",
-        "androidx.privacysandbox.tools.tools-core_1.0.0-alpha13",
-        "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.1.10",
-        "org.ow2.asm.asm_9.7",
-        "org.ow2.asm.asm-commons_9.7",
-        "org.jetbrains.kotlin.kotlin-metadata-jvm_2.1.10",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.tools.tools-core-external-protobuf_1.0.0-alpha13",
-    pom = "androidx/privacysandbox/tools/tools-core-external-protobuf/1.0.0-alpha13/tools-core-external-protobuf-1.0.0-alpha13.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/tools/tools-core-external-protobuf/1.0.0-alpha13",
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.privacysandbox.tools.tools-core_1.0.0-alpha06",
     pom = "androidx/privacysandbox/tools/tools-core/1.0.0-alpha06/tools-core-1.0.0-alpha06.pom",
     repo_root_path = "",
@@ -53436,21 +53251,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "androidx.privacysandbox.tools.tools-core_1.0.0-alpha13",
-    pom = "androidx/privacysandbox/tools/tools-core/1.0.0-alpha13/tools-core-1.0.0-alpha13.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/tools/tools-core/1.0.0-alpha13",
-    deps = [
-        "androidx.privacysandbox.tools.tools_1.0.0-alpha13",
-        "com.google.guava.guava_33.2.1-jre",
-        "com.squareup.kotlinpoet-jvm_2.1.0",
-        "androidx.privacysandbox.tools.tools-core-external-protobuf_1.0.0-alpha13",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "androidx.privacysandbox.tools.tools_1.0.0-alpha06",
     pom = "androidx/privacysandbox/tools/tools/1.0.0-alpha06/tools-1.0.0-alpha06.pom",
     repo_root_path = "",
@@ -53458,48 +53258,6 @@ maven_artifact(
     deps = [
         "androidx.annotation.annotation_1.3.0",
         "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.tools.tools_1.0.0-alpha13",
-    pom = "androidx/privacysandbox/tools/tools/1.0.0-alpha13/tools-1.0.0-alpha13.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/tools/tools/1.0.0-alpha13",
-    deps = [
-        "androidx.annotation.annotation_1.3.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_1.8.22",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.ui.ui-client_1.0.0-alpha16",
-    pom = "androidx/privacysandbox/ui/ui-client/1.0.0-alpha16/ui-client-1.0.0-alpha16.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/ui/ui-client/1.0.0-alpha16",
-    deps = [
-        "androidx.privacysandbox.ui.ui-core_1.0.0-alpha16",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
-        "androidx.annotation.annotation_1.8.1",
-        "androidx.lifecycle.lifecycle-common_2.6.2",
-        "androidx.core.core_1.12.0",
-        "androidx.customview.customview-poolingcontainer_1.0.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "androidx.privacysandbox.ui.ui-core_1.0.0-alpha16",
-    pom = "androidx/privacysandbox/ui/ui-core/1.0.0-alpha16/ui-core-1.0.0-alpha16.pom",
-    repo_root_path = "",
-    repo_path = "androidx/privacysandbox/ui/ui-core/1.0.0-alpha16",
-    deps = [
-        "androidx.annotation.annotation_1.8.1",
-        "androidx.core.core_1.13.0",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
-        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.8.1",
     ],
     visibility = ["//visibility:public"],
 )
@@ -89688,18 +89446,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.squareup.kotlinpoet-jvm_2.1.0",
-    pom = "com/squareup/kotlinpoet-jvm/2.1.0/kotlinpoet-jvm-2.1.0.pom",
-    repo_root_path = "",
-    repo_path = "com/squareup/kotlinpoet-jvm/2.1.0",
-    deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
-        "org.jetbrains.kotlin.kotlin-reflect_2.1.10",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "com.squareup.kotlinpoet-ksp_1.13.2",
     pom = "com/squareup/kotlinpoet-ksp/1.13.2/kotlinpoet-ksp-1.13.2.pom",
     repo_root_path = "",
@@ -103327,14 +103073,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-metadata-jvm_2.1.10",
-    pom = "org/jetbrains/kotlin/kotlin-metadata-jvm/2.1.10/kotlin-metadata-jvm-2.1.10.pom",
-    repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-metadata-jvm/2.1.10",
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "org.jetbrains.kotlin.kotlin-metadata-jvm_2.2.0",
     pom = "org/jetbrains/kotlin/kotlin-metadata-jvm/2.2.0/kotlin-metadata-jvm-2.2.0.pom",
     repo_root_path = "",
@@ -104199,17 +103937,6 @@ maven_artifact(
     repo_path = "org/jetbrains/kotlin/kotlin-reflect/2.1.0",
     deps = [
         "org.jetbrains.kotlin.kotlin-stdlib_2.1.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-reflect_2.1.10",
-    pom = "org/jetbrains/kotlin/kotlin-reflect/2.1.10/kotlin-reflect-2.1.10.pom",
-    repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-reflect/2.1.10",
-    deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
     ],
     visibility = ["//visibility:public"],
 )
@@ -106594,17 +106321,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.1.10",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.1.10/kotlin-stdlib-jdk7-2.1.10.pom",
-    repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.1.10",
-    deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.1.20",
     pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.1.20/kotlin-stdlib-jdk7-2.1.20.pom",
     repo_root_path = "",
@@ -107116,18 +106832,6 @@ maven_artifact(
     deps = [
         "org.jetbrains.kotlin.kotlin-stdlib_2.1.0",
         "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.1.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.1.10",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.1.10/kotlin-stdlib-jdk8-2.1.10.pom",
-    repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.1.10",
-    deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.1.10",
-        "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.1.10",
     ],
     visibility = ["//visibility:public"],
 )

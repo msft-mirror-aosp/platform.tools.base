@@ -654,7 +654,6 @@ maven_repository(
         "@maven//:androidx.lifecycle.lifecycle-runtime_2.6.1",
         "@maven//:androidx.multidex.multidex-instrumentation_2.0.0",
         "@maven//:androidx.multidex.multidex_2.0.0",
-        "@maven//:androidx.privacysandbox.tools.tools-apigenerator_1.0.0-alpha13",
         "@maven//:com.android.tools.build.bundletool",
         "@maven//:com.android.tools.build.jetifier.jetifier-processor",
         "@maven//:com.android.tools.build.transform-api",
@@ -666,6 +665,7 @@ maven_repository(
         "@maven//:com.google.crypto.tink.tink",
         "@maven//:com.google.guava.guava",
         "@maven//:com.google.guava.guava-testlib",
+        "@maven//:com.google.guava.guava_33.2.1-jre",  # Resolved by offline test projects (NowInAndroid benchmark, Wear tile screenshot tests)
         "@maven//:com.google.guava.guava_33.6.0-jre",
         "@maven//:com.google.guava.guava_33.7.2-android",
         "@maven//:com.google.http-client.google-http-client-bom_1.42.0",

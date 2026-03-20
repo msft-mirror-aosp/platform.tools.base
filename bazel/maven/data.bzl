@@ -538,22 +538,10 @@ _CLASS_JARS = [
     "androidx.preference:preference:1.0.0",
     "androidx.preference:preference:1.2.0",
     "androidx.preference:preference:1.2.1",
-    "androidx.privacysandbox.activity:activity-client:1.0.0-alpha02",
-    "androidx.privacysandbox.activity:activity-core:1.0.0-alpha02",
-    "androidx.privacysandbox.activity:activity-provider:1.0.0-alpha02",
-    "androidx.privacysandbox.sdkruntime:sdkruntime-client:1.0.0-alpha17",
-    "androidx.privacysandbox.sdkruntime:sdkruntime-core:1.0.0-alpha17",
-    "androidx.privacysandbox.tools:tools:1.0.0-alpha06",
-    "androidx.privacysandbox.tools:tools:1.0.0-alpha13",
-    "androidx.privacysandbox.tools:tools-apicompiler:1.0.0-alpha13",
-    "androidx.privacysandbox.tools:tools-apigenerator:1.0.0-alpha06",
-    "androidx.privacysandbox.tools:tools-apigenerator:1.0.0-alpha13",
-    "androidx.privacysandbox.tools:tools-apipackager:1.0.0-alpha06",
-    "androidx.privacysandbox.tools:tools-apipackager:1.0.0-alpha13",
-    "androidx.privacysandbox.tools:tools-core:1.0.0-alpha06",
-    "androidx.privacysandbox.tools:tools-core:1.0.0-alpha13",
-    "androidx.privacysandbox.ui:ui-client:1.0.0-alpha16",
-    "androidx.privacysandbox.ui:ui-core:1.0.0-alpha16",
+    "androidx.privacysandbox.tools:tools:1.0.0-alpha06",  # rules_android dependency, needed by ASwB inbazel tests
+    "androidx.privacysandbox.tools:tools-apigenerator:1.0.0-alpha06",  # rules_android dependency, needed by ASwB inbazel tests
+    "androidx.privacysandbox.tools:tools-apipackager:1.0.0-alpha06",  # rules_android dependency, needed by ASwB inbazel tests
+    "androidx.privacysandbox.tools:tools-core:1.0.0-alpha06",  # rules_android dependency, needed by ASwB inbazel tests
     "androidx.profileinstaller:profileinstaller:1.3.1",
     "androidx.recyclerview:recyclerview:1.2.1",
     "androidx.recyclerview:recyclerview:1.3.0",
@@ -1061,6 +1049,7 @@ _CLASS_JARS = [
     "com.google.devtools.ksp:symbol-processing:2.2.10-2.0.2",  # Used by AGP privacy-sandbox tests
     "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.2.10-2.0.2",  # Used by AGP privacy-sandbox tests
     "com.google.devtools.ksp:symbol-processing-aa-embeddable:2.3.10",  # Used by Lightbuild and AGP tests
+    "com.google.devtools.ksp:symbol-processing-api:2.0.10-1.0.24",  # Dependency of the NowInAndroid benchmark
     "com.google.devtools.ksp:symbol-processing-gradle-plugin:1.7.10-1.0.6",
     "com.google.errorprone:error_prone_annotations:2.23.0",
     "com.google.errorprone:error_prone_annotations:2.33.0",
@@ -1159,6 +1148,7 @@ _CLASS_JARS = [
     "com.openai:openai-java:4.32.0",
     "com.squareup.dagger:dagger-compiler:1.2.2",
     "com.squareup:kotlinpoet:1.12.0",
+    "com.squareup:kotlinpoet:1.14.2",  # Dependency of the NowInAndroid benchmark
     "com.squareup:kotlinpoet:2.0.0",
     "com.squareup:kotlinpoet:2.1.0",
     "com.squareup.leakcanary:shark:2.14",
