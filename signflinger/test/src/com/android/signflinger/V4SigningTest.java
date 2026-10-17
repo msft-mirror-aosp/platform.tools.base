@@ -62,7 +62,9 @@ public class V4SigningTest {
             throws IOException, InvalidKeyException, ApkFormatException, NoSuchAlgorithmException {
 
         File manifest = workspace.getDummyAndroidManifest();
-        File file = workspace.createZip(1, 1, "testV4withV2.apk", manifest);
+        // Spans several 1 MiB chunks, so that v4 Merkle tree leaves are computed with the v2
+        // digests.
+        File file = workspace.createZip(3, 1_500_000, "testV4withV2.apk", manifest);
         File v4File = workspace.getTestOutputFile("testV4withV2.sig");
         Files.deleteIfExists(v4File.toPath());
 

@@ -107,6 +107,10 @@ public final class Utils {
             Assert.fail(message);
         }
         Assert.assertTrue(result.isVerified());
+        // containsErrors() does not include the errors of v4 signers, such as a wrong hash tree.
+        if (v4SignatureFile != null) {
+            Assert.assertTrue(result.isVerifiedUsingV4Scheme());
+        }
     }
 
     public static void verifySdkDependencyBlock(File file) throws Exception {

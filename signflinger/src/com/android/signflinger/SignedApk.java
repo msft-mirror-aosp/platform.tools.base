@@ -89,6 +89,7 @@ public class SignedApk implements Archive {
                         .setV1SigningEnabled(options.v1Enabled)
                         .setV2SigningEnabled(options.v2Enabled)
                         .setV3SigningEnabled(options.v3Enabled)
+                        .setV4SigningEnabled(options.v4Enabled)
                         .setSigningCertificateLineage(options.v3SigningCertificateLineage)
                         .setCreatedBy(options.v1CreatedBy)
                         .setOtherSignersSignaturesPreserved(false)
