@@ -62,6 +62,7 @@ iml_module(
 iml_module(
     name = "studio.android.sdktools.threading-agent.tests",
     iml_files = ["android.sdktools.threading-agent.tests.iml"],
+    test_agents = [],
     test_class = "com.android.tools.instrumentation.threading.agent.AgentTestSuiteBase",
     # do not sort: must match IML order
     test_deps = [

@@ -26,6 +26,7 @@ iml_module(
 iml_module(
     name = "studio.android.sdktools.threading-agent-callback.tests",
     iml_files = ["android.sdktools.threading-agent-callback.tests.iml"],
+    test_agents = [],
     # do not sort: must match IML order
     test_deps = [
         "//tools/base/threading-agent-callback:studio.android.sdktools.threading-agent-callback",
