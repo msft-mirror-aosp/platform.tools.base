@@ -361,7 +361,7 @@ def iml_module(
         tags = None,
         compatible_intellij_platforms = None,
         test_tags = None,
-        test_agents = [],
+        test_agents = None,
         iml_files = None,
         data = [],
         test_main_class = None,
@@ -426,7 +426,9 @@ def iml_module(
                             https://docs.bazel.build/versions/master/be/common-definitions.html
         tags: Tags applied to ${NAME} target.
         test_tags: Tags applied to the test target.
-        test_agents: Adds a testing agent to the java test process.
+        test_agents: Java agents added to the test process. Defaults to the
+            threading agent (//tools/base/threading-agent:threading_agent.jar).
+            Pass [] to run the tests without any agent.
         iml_files: See impl.
         data: Production runtime dependencies.
         test_main_class: See See https://bazel.build/reference/be/java#java_test_args.
@@ -537,12 +539,13 @@ def iml_module(
     # The default test_class (JarTestSuite) comes from testutils, so we add testutils as a runtime dep.
     test_utils = [] if name == "studio.android.sdktools.testutils" else ["//tools/base/testutils:studio.android.sdktools.testutils_testlib"]
 
-    # Run java agents in tests
-    for test_agent in test_agents:
-        test_data = test_data + [test_agent]
-        test_jvm_flags = test_jvm_flags + ["-javaagent:$(location " + test_agent + ")"]
-
     if enable_tests:
+        # Run java agents in tests. Unless test_agents is set, tests run with the threading agent.
+        effective_test_agents = test_agents if test_agents != None else ["//tools/base/threading-agent:threading_agent.jar"]
+        for test_agent in effective_test_agents:
+            test_data = test_data + [test_agent]
+            test_jvm_flags = test_jvm_flags + ["-javaagent:$(location " + test_agent + ")"]
+
         test_tags = tags + test_tags if tags and test_tags else (tags if tags else test_tags)
         _gen_tests(
             name = name,
