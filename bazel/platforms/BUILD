@@ -55,7 +55,6 @@ config_setting(
 platform(
     name = "linux",
     constraint_values = [
-        "@platforms//cpu:x86_64",
         "@platforms//os:linux",
         "@bazel_tools//tools/cpp:clang",
     ],
@@ -76,12 +75,23 @@ platform(
         # Change it to a new value when we want to create a new cache from scratch.
         {"cache-silo-key": "20211108"},
     ),
+    # N.B. we pick the CPU based on the host (x86_64 or arm64).
+    parents = ["@platforms//host"],
 )
 
 platform(
     name = "linux-arm64",
     constraint_values = [
         "@platforms//cpu:aarch64",
+        "@platforms//os:linux",
+        "@bazel_tools//tools/cpp:clang",
+    ],
+)
+
+platform(
+    name = "linux-x86",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
         "@platforms//os:linux",
         "@bazel_tools//tools/cpp:clang",
     ],

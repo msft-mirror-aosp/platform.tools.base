@@ -230,6 +230,11 @@ def studio_linux(build_env: bazel.BuildEnv) -> None:
   raise studio.BazelTestError(exit_code=result.exit_code)
 
 
+def studio_linux_arm(build_env: bazel.BuildEnv) -> None:
+  """Runs studio-linux-arm target."""
+  pass  # TODO(b/577031891)
+
+
 def studio_linux_large(build_env: bazel.BuildEnv) -> None:
   """Runs studio-linux-large target."""
   flags = build_flags(

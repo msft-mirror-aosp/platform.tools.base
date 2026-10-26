@@ -11,7 +11,7 @@ common:linux --platforms=//tools/base/bazel/platforms:linux
 # Block network by default on linux
 common:linux --nosandbox_default_allow_network
 common:linux --dynamic_local_strategy=worker,sandboxed,local
-common:linux --workspace_status_command="prebuilts/python/linux-x86/bin/python3 tools/base/bazel/workspace.py"
+common:linux --workspace_status_command="tools/base/bazel/workspace.sh"
 
 #
 # Windows
@@ -53,4 +53,4 @@ common:macos --bes_keywords=macos
 common:macos --host_platform=//tools/base/bazel/platforms:macos
 common:macos --platforms=//tools/base/bazel/platforms:macos
 common:macos --watchfs
-common:macos --workspace_status_command="prebuilts/python/darwin-x86/bin/python3 tools/base/bazel/workspace.py"
+common:macos --workspace_status_command="tools/base/bazel/workspace.sh"

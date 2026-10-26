@@ -6,15 +6,20 @@ if [[ "$OSTYPE" = "linux"* && ("$(arch)" == "x86_64" || "$(arch)" == "i386") ]];
   JDK_HOME="${WORKSPACE}/prebuilts/studio/jdk/jbr-next/linux/bin/"
   PYTHON3_HOME="${WORKSPACE}/prebuilts/python/linux-x86/bin/"
   ANDROID_HOME='$WORKSPACE_ROOT/prebuilts/studio/sdk/linux'
+elif [[ "$OSTYPE" = "linux"* && "$(arch)" == "aarch64" ]]; then
+  BAZEL="$WORKSPACE/prebuilts/bazel/linux-arm64/bazel"
+  JDK_HOME="${WORKSPACE}/prebuilts/studio/jdk/jbr25/linux-arm64/bin/"
+  PYTHON3_HOME="${WORKSPACE}/prebuilts/python/linux-arm64/bin/"
+  ANDROID_HOME='$WORKSPACE_ROOT/prebuilts/studio/sdk/linux'
 elif [[ "$OSTYPE" = "darwin"* && ("$(arch)" == "x86_64" || "$(arch)" == "i386") ]]; then
   BAZEL="$WORKSPACE/prebuilts/bazel/darwin-x86_64/bazel"
   JDK_HOME="${WORKSPACE}/prebuilts/studio/jdk/jbr-next/mac/Contents/Home/bin/"
-  PYTHON3_HOME="${WORKSPACE}/prebuilts/python/mac-x86/bin/"
+  PYTHON3_HOME="${WORKSPACE}/prebuilts/python/darwin-x86/bin/"
   ANDROID_HOME='$WORKSPACE_ROOT/prebuilts/studio/sdk/darwin'
 elif [[ "$OSTYPE" = "darwin"* && "$(arch)" == "arm64" ]]; then
   BAZEL="$WORKSPACE/prebuilts/bazel/darwin-x86_64/bazel"
   JDK_HOME="${WORKSPACE}/prebuilts/studio/jdk/jbr-next/mac-arm64/Contents/Home/bin/"
-  PYTHON3_HOME="${WORKSPACE}/prebuilts/python/mac-arm64/bin/"
+  PYTHON3_HOME="${WORKSPACE}/prebuilts/python/darwin-x86/bin/"
   ANDROID_HOME='$WORKSPACE_ROOT/prebuilts/studio/sdk/darwin'
 else
   echo "Unsupported platform: $OSTYPE"

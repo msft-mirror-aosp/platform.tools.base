@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+
+os="$(uname -s)"
+arch="$(uname -m)"
+case "${os}-${arch}" in
+  Darwin-arm64 | Darwin-x86_64)
+    # This is a Mach-O universal binary for arm64 and x86_64.
+    python_bin="prebuilts/python/darwin-x86/bin/python3"
+    ;;
+  Linux-aarch64)
+    python_bin="prebuilts/python/linux-arm64/bin/python3"
+    ;;
+  Linux-x86_64)
+    python_bin="prebuilts/python/linux-x86/bin/python3"
+    ;;
+  *)
+    echo "UNSUPPORTED PLATFORM: ${os}-${arch}" >&2
+    exit 1
+    ;;
+esac
+
+exec "${python_bin}" tools/base/bazel/workspace.py "$@"
