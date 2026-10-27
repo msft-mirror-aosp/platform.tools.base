@@ -25,6 +25,8 @@ import org.junit.runners.Suite;
     StudioLeakCanaryListenerTest.class,
     StudioLeakCanaryManagerTest.class,
     BroadcastReceiversTest.class,
-    HelperInitializerTest.class
+    HelperInitializerTest.class,
+    ProguardRulesTest.class,
+    LeakCanaryProtoTest.class
 })
 public class StudioLeakCanaryTestSuite {}

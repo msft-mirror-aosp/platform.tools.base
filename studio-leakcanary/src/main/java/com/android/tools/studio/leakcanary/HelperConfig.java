@@ -31,6 +31,12 @@ final class HelperConfig {
     static final String LOG_TAG = "StudioLeakCanary";
 
     /**
+     * This library's version, made from release_version.bzl. Studio and this library ship
+     * separately, so Studio uses it to ask users with an old library to update.
+     */
+    static final String LIBRARY_VERSION = LibraryVersion.VERSION;
+
+    /**
      * The fully qualified class name of LeakCanary's internal listener. Used for reflection to swap
      * the default listener with our custom one.
      */
@@ -69,6 +75,9 @@ final class HelperConfig {
     /** The key for the threshold extra in the result intent. */
     static final String THRESHOLD_EXTRA = "threshold";
 
+    /** The key for the library version extra in the threshold result intent. */
+    static final String VERSION_EXTRA = "studio_leakcanary_version";
+
     /**
      * Suffix for the internal permission used to protect broadcast receivers on API < 33. The full
      * permission is usually "${applicationId}" + INTERNAL_PERMISSION_SUFFIX.
@@ -76,6 +85,19 @@ final class HelperConfig {
     static final String INTERNAL_PERMISSION_SUFFIX = ".permission.LEAK_CANARY_INTERNAL";
 
     // Reflection Constants
+    //
+    // Every LeakCanary class this library reaches through reflection must have a *_CLASS constant
+    // here, including classes only reached through getClass() (e.g. ObjectWatcher,
+    // LeakCanary$Config), and a matching -keep rule in proguard-rules.pro. ProguardRulesTest reads
+    // these constants and fails if a rule is missing, so apps that minify their debug build keep
+    // working (b/512795977).
+
+    /** Runtime class of LeakCanary.getConfig(); reached through getClass(). */
+    static final String LEAK_CANARY_CONFIG_CLASS = "leakcanary.LeakCanary$Config";
+
+    /** Runtime class of AppWatcher.getObjectWatcher(); reached through getClass(). */
+    static final String OBJECT_WATCHER_CLASS = "leakcanary.ObjectWatcher";
+
     static final String LEAK_CANARY_CLASS = "leakcanary.LeakCanary";
     static final String INSTANCE_FIELD = "INSTANCE";
     static final String GET_CONFIG_METHOD = "getConfig";

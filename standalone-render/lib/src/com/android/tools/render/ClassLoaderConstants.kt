@@ -49,6 +49,15 @@ internal val ALLOWED_PACKAGES_FROM_PARENT =
     "junit.",
   )
 
+/**
+ * Map of classes whose string constants (`LDC` instructions and constant field values) must be rewritten by [StringReplaceTransform],
+ * structured as `className -> mapOf(oldString to newString)`.
+ *
+ * Because [RepackageTransform] renames [PACKAGES_TO_RENAME] into [INTERNAL_PACKAGE], hardcoded string literals referencing those packages
+ * or classes that are not rewritten by [RepackageTransform] (for example, reflective annotation lookups in `JvmAnnotationNames` or
+ * 3-argument `Class.forName(name, true, clz.getClassLoader())` calls in `FastServiceLoader`) must be explicitly replaced so they point to
+ * the repackaged classes.
+ */
 internal val STRING_REPLACEMENTS =
   mapOf(
     INTERNAL_PACKAGE + "kotlin.reflect.jvm.internal.impl.load.java.JvmAnnotationNames" to
@@ -59,7 +68,13 @@ internal val STRING_REPLACEMENTS =
         "kotlin.jvm.internal" to "${INTERNAL_PACKAGE}kotlin.jvm.internal",
         "kotlin.jvm.internal.EnhancedNullability" to "${INTERNAL_PACKAGE}kotlin.jvm.internal.EnhancedNullability",
         "kotlin.jvm.internal.SerializedIr" to "${INTERNAL_PACKAGE}kotlin.jvm.internal.SerializedIr",
-      )
+      ),
+    INTERNAL_PACKAGE + "kotlinx.coroutines.internal.FastServiceLoader" to
+      mapOf(
+        "kotlinx.coroutines.android.AndroidDispatcherFactory" to "${INTERNAL_PACKAGE}kotlinx.coroutines.android.AndroidDispatcherFactory",
+        "kotlinx.coroutines.test.internal.TestMainDispatcherFactory" to
+          "${INTERNAL_PACKAGE}kotlinx.coroutines.test.internal.TestMainDispatcherFactory",
+      ),
   )
 
 /**

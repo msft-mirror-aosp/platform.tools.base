@@ -33,6 +33,8 @@ import com.android.build.gradle.options.BooleanOption
 import com.google.common.truth.Truth
 import com.google.wireless.android.sdk.stats.AndroidStudioEvent
 import com.google.wireless.android.sdk.stats.TestRun
+import com.google.wireless.android.sdk.stats.TestRun.BackupTestRun.BackupFailureReason
+import com.google.wireless.android.sdk.stats.TestRun.BackupTestRun.BackupTransportMode
 import org.gradle.api.Project
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +53,7 @@ class BackupTestSuiteDeclarationTest {
       .withProfileOutput()
       .withMavenRepository {
         jar("com.google.truth:truth:0.44")
-        jar("androidx.test.backup:backup-host:$CUSTOM_BACKUP_VERSION")
+        jar("androidx.test.backup:backup-host:$CUSTOM_BACKUP_VERSION").withDependencies("org.junit.jupiter:junit-jupiter-api:5.13.3")
         jar("androidx.test.backup:backup:$CUSTOM_BACKUP_VERSION")
         jar("org.junit.platform:junit-platform-engine:1.13.3")
         jar("org.junit.platform:junit-platform-launcher:1.13.3")
@@ -113,23 +115,88 @@ class BackupTestSuiteDeclarationTest {
 
   @Test
   fun testBackupTestSuiteExecutionAndAnalytics() {
-    val build = rule.build
+    // Tests that publish the JUnit report entries of the backup library, like its backups and restores do
+    val build = rule.build {
+      androidApplication {
+        files {
+          add(
+            "src/myBackup/test/java/com/example/BackupRestoreTest.java",
+            """
+            package com.example;
+
+            import org.junit.jupiter.api.Test;
+            import org.junit.jupiter.api.TestReporter;
+
+            public class BackupRestoreTest {
+              @Test
+              public void backupAndRestore(TestReporter reporter) {
+                reporter.publishEntry("BackupRestore.transportMode", "LOCAL");
+                reporter.publishEntry("BackupRestore.storageDomainCount", "2");
+              }
+
+              @Test
+              public void expectedRestoreFailure(TestReporter reporter) {
+                reporter.publishEntry("BackupRestore.errorCode", "RESTORE_FAILED");
+              }
+            }
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
     val capturer = ProfileCapturer(build.profileDirectory!!, ".trk")
     val events = capturer.captureAndroidEvent {
       build.executor.run(":app:testDebugMyBackupDefaultTestSuite")
     }
 
-    val backupEvents = events.filter {
-      it.category == AndroidStudioEvent.EventCategory.TESTS &&
-        it.kind == AndroidStudioEvent.EventKind.TEST_RUN &&
-        it.testRun.testKind == TestRun.TestKind.BACKUP_TEST
-    }
-    Truth.assertThat(backupEvents).hasSize(1)
-    val testRun = backupEvents.single().testRun
-    Truth.assertThat(testRun.numberOfTestsExecuted).isEqualTo(1)
-    Truth.assertThat(testRun.backupTestRun.passedTestCount).isEqualTo(1)
+    val testRun = backupTestRun(events)
+    Truth.assertThat(testRun.testInvocationType).isEqualTo(TestRun.TestInvocationType.GRADLE_TEST)
+    // The test of the toy engine and the two tests above
+    Truth.assertThat(testRun.numberOfTestsExecuted).isEqualTo(3)
+    Truth.assertThat(testRun.backupTestRun.passedTestCount).isEqualTo(3)
     Truth.assertThat(testRun.backupTestRun.failedTestCount).isEqualTo(0)
     Truth.assertThat(testRun.backupTestRun.backupTestLibraryVersion).isEqualTo(CUSTOM_BACKUP_VERSION)
+    Truth.assertThat(testRun.backupTestRun.transportMode).isEqualTo(BackupTransportMode.LOCAL_TRANSPORT)
+    Truth.assertThat(testRun.backupTestRun.storageDomainCount).isEqualTo(2)
+    // The error of a test that passes isn't a failure.
+    Truth.assertThat(testRun.backupTestRun.failureReason).isEqualTo(BackupFailureReason.NO_FAILURE)
+  }
+
+  @Test
+  fun testFailedRunReportsBackupFailureReason() {
+    val build = rule.build {
+      androidApplication {
+        files {
+          add(
+            "src/myBackup/test/java/com/example/BackupRestoreTest.java",
+            """
+            package com.example;
+
+            import org.junit.jupiter.api.Test;
+            import org.junit.jupiter.api.TestReporter;
+
+            public class BackupRestoreTest {
+              @Test
+              public void restoreTimesOut(TestReporter reporter) {
+                reporter.publishEntry("BackupRestore.errorCode", "RESTORE_POLL_TIMEOUT");
+                throw new AssertionError("Restore timed out");
+              }
+            }
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+    val capturer = ProfileCapturer(build.profileDirectory!!, ".trk")
+    val events = capturer.captureAndroidEvent {
+      build.executor.expectFailure().run(":app:testDebugMyBackupDefaultTestSuite")
+    }
+
+    val testRun = backupTestRun(events)
+    Truth.assertThat(testRun.backupTestRun.failedTestCount).isEqualTo(1)
+    Truth.assertThat(testRun.backupTestRun.failureReason).isEqualTo(BackupFailureReason.TIMEOUT)
   }
 
   @Test
@@ -142,6 +209,55 @@ class BackupTestSuiteDeclarationTest {
       .expectFailure()
       .run(":app:testDebugMyBackupDefaultTestSuite")
       .assertOutputContains("java.lang.Exception: Restore restored no app data")
+  }
+
+  @Test
+  fun testTestsThatJUnitCannotRunFailTheRun() {
+    val build = rule.build {
+      androidApplication {
+        files {
+          add(
+            "src/myBackup/test/java/com/example/ValueReturningTest.java",
+            """
+            package com.example;
+
+            public class ValueReturningTest {
+              @org.junit.jupiter.api.Test
+              public int returnsValue() {
+                return 1;
+              }
+            }
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+
+    // JUnit doesn't run a test method that returns a value, so the run fails instead of passing without it.
+    build.executor.expectFailure().run(":app:testDebugMyBackupDefaultTestSuite").assertOutputContains("must not return a value")
+  }
+
+  @Test
+  fun testSuiteWithoutTestsWarns() {
+    // A class for the device, which isn't a test
+    val build = rule.build {
+      androidApplication {
+        files { add("src/myBackup/androidTest/java/com/example/SeedAction.java", "package com.example;\npublic class SeedAction {}") }
+      }
+    }
+    val task = ":app:testDebugMyBackupDefaultTestSuite"
+    val warning = "Backup test suite 'myBackup' has no tests. Add JUnit 5 tests to src/myBackup/test/kotlin/ or src/myBackup/test/java/."
+    val testFile = build.subProject(":app").resolve("src/myBackup/test/java/com/example/MyBackupTest.java").toFile()
+    val test = testFile.readText()
+    Truth.assertThat(testFile.delete()).isTrue()
+
+    val result = build.executor.run(task)
+    result.assertOutputContains(warning)
+    Truth.assertThat(result.skippedTasks).contains(task)
+
+    testFile.writeText(test)
+    build.executor.run(task).assertOutputDoesNotContain(warning)
   }
 
   @Test
@@ -160,6 +276,17 @@ class BackupTestSuiteDeclarationTest {
     for (configuration in compilerPluginClasspaths) {
       build.executor.run(":app:dependencies", "--configuration", configuration).assertOutputDoesNotContain("androidx.test.backup")
     }
+  }
+
+  /** Returns the backup test run that [events] report. */
+  private fun backupTestRun(events: Collection<AndroidStudioEvent>): TestRun {
+    val backupEvents = events.filter {
+      it.category == AndroidStudioEvent.EventCategory.TESTS &&
+        it.kind == AndroidStudioEvent.EventKind.TEST_RUN &&
+        it.testRun.testKind == TestRun.TestKind.BACKUP_TEST
+    }
+    Truth.assertThat(backupEvents).hasSize(1)
+    return backupEvents.single().testRun
   }
 }
 

@@ -9,6 +9,8 @@ Only add things here if you need to use the artifact directly in the `deps` or `
 of a `(maven|kotlin|java)_library` rule, otherwise use DATA.
 """
 
+load("//tools/base/bazel:maven/r8-version.bzl", "R8_VERSION")
+
 # keep sorted
 ARTIFACTS = [
     "androidx.annotation:annotation:1.1.0",
@@ -43,7 +45,7 @@ ARTIFACTS = [
     "com.android.tools:desugar_jdk_libs_configuration_nio:2.0.2",
     "com.android.tools:desugar_jdk_libs_nio:2.0.2",
     "com.android.tools.fakeadbserver:fakeadbserver:31.13.0",  # Sherlock dependency
-    "com.android.tools:r8:9.6.0-alpha06",
+    "com.android.tools:r8:" + R8_VERSION,  # externalized to allow targeted OWNERS
     "com.android.tools.smali:smali-baksmali:3.0.9",
     "com.android.tools.smali:smali-dexlib2:3.0.9",
     "com.charleskorn.kaml:kaml-jvm:0.61.0",
@@ -90,6 +92,7 @@ ARTIFACTS = [
     "com.google.protobuf:protobuf-gradle-plugin:0.10.0",
     "com.google.protobuf:protobuf-java:3.25.5",
     "com.google.protobuf:protobuf-java-util:3.25.5",
+    "com.google.protobuf:protobuf-javalite:3.25.5",
     "com.google.protobuf:protobuf-parent:pom:3.25.5",
     "com.google.protobuf:protoc:exe:linux-x86_64:3.25.5",
     "com.google.protobuf:protoc:exe:osx-aarch_64:3.25.5",
@@ -198,7 +201,7 @@ ARTIFACTS = [
     "org.fusesource.jansi:jansi:2.4.3",
     "org.glassfish.jaxb:jaxb-runtime:2.3.2",
     "org.glassfish.jaxb:jaxb-xjc:2.3.2",
-    "org.gradle:gradle-tooling-api:9.6.0",
+    "org.gradle:gradle-tooling-api:9.7.1",
     "org.hamcrest:hamcrest:2.2",
     "org.hamcrest:hamcrest-core:1.3",
     "org.hamcrest:hamcrest-library:1.3",

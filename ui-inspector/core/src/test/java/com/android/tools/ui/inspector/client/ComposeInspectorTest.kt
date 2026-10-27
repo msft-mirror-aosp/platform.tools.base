@@ -28,6 +28,7 @@ import com.android.tools.ui.inspector.TestAdbHostServices
 import com.android.tools.ui.inspector.TestAdbSession
 import com.android.tools.ui.inspector.common.FramingProtocol
 import com.android.tools.ui.inspector.common.ProtocolConstants
+import com.android.tools.ui.inspector.deploy.ArtifactDownloader
 import com.android.tools.ui.inspector.deploy.CONTENT_DIGEST_PATTERN
 import com.android.tools.ui.inspector.deploy.InjectionManager
 import com.android.tools.ui.inspector.deploy.InjectionMode
@@ -44,7 +45,9 @@ import com.google.common.base.Throwables
 import com.google.common.truth.Truth.assertThat
 import java.io.IOException
 import java.net.ServerSocket
+import java.nio.file.Path
 import java.util.Collections
+import kotlin.io.path.writeText
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -219,10 +222,11 @@ class ComposeInspectorTest {
         injectionManager = injectionManager,
         logger = logger,
         resolveJar = {
-          val fixedJar = tempFolder.newFile("compose-inspector.jar")
+          val fixedJar = tempFolder.newFile("compose-inspector.jar").toPath()
           fixedJar.writeText("fake pre-compiled compose dex classes")
           fixedJar
         },
+        overrideJar = null,
       )
     }
 
@@ -291,9 +295,9 @@ class ComposeInspectorTest {
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
     // The staged copy of the resolved Compose jar already matches its content and has the exact staged mode.
-    val fixedJar = tempFolder.newFile("compose-inspector.jar")
+    val fixedJar = tempFolder.newFile("compose-inspector.jar").toPath()
     fixedJar.writeText("fake pre-compiled compose dex classes")
-    val stagedJarPath = "$STAGING_DIR/${fileNameWithHash("compose-inspector.jar", computeContentDigest(fixedJar.toPath()))}"
+    val stagedJarPath = "$STAGING_DIR/${fileNameWithHash("compose-inspector.jar", computeContentDigest(fixedJar))}"
     fakeSession.deviceServices.configureShellCommand(deviceSelector, statProbeCommand(stagedJarPath), "8124 $stagedJarPath\n")
 
     val injectionManager =
@@ -317,6 +321,7 @@ class ComposeInspectorTest {
           injectionManager = injectionManager,
           logger = logger,
           resolveJar = { fixedJar },
+          overrideJar = null,
         )
       }
 
@@ -593,10 +598,11 @@ class ComposeInspectorTest {
             injectionManager = injectionManager,
             logger = logger,
             resolveJar = {
-              val fixedJar = tempFolder.newFile("compose-inspector.jar")
+              val fixedJar = tempFolder.newFile("compose-inspector.jar").toPath()
               fixedJar.writeText("fake pre-compiled compose dex classes")
               fixedJar
             },
+            overrideJar = null,
           )
         assertThat(composeInspectorConnected).isTrue()
 
@@ -908,10 +914,11 @@ class ComposeInspectorTest {
             injectionManager = injectionManager,
             logger = logger,
             resolveJar = {
-              val fixedJar = tempFolder.newFile("compose-inspector.jar")
+              val fixedJar = tempFolder.newFile("compose-inspector.jar").toPath()
               fixedJar.writeText("fake pre-compiled compose dex classes")
               fixedJar
             },
+            overrideJar = null,
           )
         assertThat(composeInspectorConnected).isTrue()
 
@@ -1234,10 +1241,11 @@ class ComposeInspectorTest {
             injectionManager = injectionManager,
             logger = logger,
             resolveJar = {
-              val fixedJar = tempFolder.newFile("compose-inspector.jar")
+              val fixedJar = tempFolder.newFile("compose-inspector.jar").toPath()
               fixedJar.writeText("fake pre-compiled compose dex classes")
               fixedJar
             },
+            overrideJar = null,
           )
         assertThat(composeInspectorConnected).isTrue()
 
@@ -1363,6 +1371,7 @@ class ComposeInspectorTest {
               injectionManager,
               logger,
               resolveJar = { throw AssertionError("no jar resolution expected") },
+              overrideJar = null,
             )
           }
         }
@@ -1390,6 +1399,7 @@ class ComposeInspectorTest {
               injectionManager,
               logger,
               resolveJar = { throw AssertionError("no jar resolution expected") },
+              overrideJar = null,
             )
           }
         }
@@ -1409,10 +1419,86 @@ class ComposeInspectorTest {
           .setGetVersion(UiInspectorProtocol.GetVersionResponse.getDefaultInstance())
           .build()
       }) { commandSender ->
-        createComposeInspector(commandSender, injectionManager, logger, resolveJar = { throw AssertionError("no jar resolution expected") })
+        createComposeInspector(
+          commandSender,
+          injectionManager,
+          logger,
+          resolveJar = { throw AssertionError("no jar resolution expected") },
+          overrideJar = null,
+        )
       }
 
     assertThat(connected).isFalse()
+  }
+
+  @Test
+  fun testCreateComposeInspector_composeVersionUnknown_failsWithoutOverride() {
+    // Any device work, such as staging a jar, fails on this session, which has nothing configured.
+    val injectionManager = unusedInjectionManager()
+    val exception =
+      assertThrows(IOException::class.java) {
+        runBlocking {
+          respondingWith({ command -> composeVersionUnknownResponse(command) }) { commandSender ->
+            createComposeInspector(
+              commandSender,
+              injectionManager,
+              logger,
+              resolveJar = { throw AssertionError("no jar resolution expected") },
+              overrideJar = null,
+            )
+          }
+        }
+      }
+
+    assertThat(exception)
+      .hasMessageThat()
+      .isEqualTo(
+        "Compose inspection unavailable: the app uses Compose, but its APK has no readable META-INF/androidx.compose.ui_ui.version file, " +
+          "so its androidx.compose.ui:ui version is unknown. Was the file excluded, e.g. by a \"/META-INF/*\" or \"META-INF/*.version\" " +
+          "pattern in the packaging (packagingOptions) resources excludes of the app's build file? Keep the file, then rebuild and " +
+          "reinstall the app."
+      )
+  }
+
+  @Test
+  fun testCreateComposeInspector_composeVersionUnknown_usesOverride(): Unit = runBlocking {
+    val fakeSession = FakeAdbSession()
+    val testDeviceServices = TestAdbDeviceServices(fakeSession.deviceServices)
+    val testSession = TestAdbSession(fakeSession, testDeviceServices, TestAdbHostServices(fakeSession.hostServices))
+    testDeviceServices.session = testSession
+    val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
+    // The override jar is already staged, so the only device work left is the agent's answer to the create command.
+    val overrideJar = tempFolder.newFile("compose-override.jar").toPath()
+    overrideJar.writeText("fake pre-compiled compose dex classes")
+    val stagedJarPath = "$STAGING_DIR/${fileNameWithHash("compose-override.jar", computeContentDigest(overrideJar))}"
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, statProbeCommand(stagedJarPath), "8124 $stagedJarPath\n")
+    val injectionManager = unusedInjectionManager(testSession)
+    val createCommands = Collections.synchronizedList(mutableListOf<UiInspectorProtocol.CreateInspectorCommand>())
+
+    val connected =
+      respondingWith({ command ->
+        if (command.hasGetVersion()) {
+          composeVersionUnknownResponse(command)
+        } else {
+          createCommands.add(command.createInspector)
+          UiInspectorProtocol.Response.newBuilder()
+            .setCommandId(command.commandId)
+            .setStatus(UiInspectorProtocol.Response.Status.SUCCESS)
+            .setCreateInspector(UiInspectorProtocol.CreateInspectorResponse.getDefaultInstance())
+            .build()
+        }
+      }) { commandSender ->
+        createComposeInspector(
+          commandSender,
+          injectionManager,
+          logger,
+          resolveJar = { throw AssertionError("no jar resolution expected") },
+          overrideJar = overrideJar,
+        )
+      }
+
+    assertThat(connected).isTrue()
+    assertThat(createCommands.map { it.dexPath }).containsExactly(stagedJarPath)
   }
 
   @Test
@@ -1423,7 +1509,7 @@ class ComposeInspectorTest {
       assertThrows(IOException::class.java) {
         runBlocking {
           respondingWith({ command -> composeVersionResponse(command, "1.6.0") }) { commandSender ->
-            createComposeInspector(commandSender, injectionManager, logger, resolveJar = { throw downloadFailure })
+            createComposeInspector(commandSender, injectionManager, logger, resolveJar = { throw downloadFailure }, overrideJar = null)
           }
         }
       }
@@ -1434,6 +1520,35 @@ class ComposeInspectorTest {
   }
 
   @Test
+  fun testCreateComposeInspector_nonAarDownload_failsWithComposeVersion() {
+    val injectionManager = unusedInjectionManager()
+    // A proxy that answers the AAR download with an HTML page.
+    val htmlDownloader =
+      object : ArtifactDownloader {
+        override fun download(url: String, outputFile: Path) {
+          outputFile.writeText("<html>Blocked by your network administrator</html>")
+        }
+      }
+    val resolveJar = ComposeInspectorResolution(overrideJar = null, tempFolder.newFolder().toPath(), htmlDownloader).jarResolver(logger)
+    val exception =
+      assertThrows(IOException::class.java) {
+        runBlocking {
+          respondingWith({ command -> composeVersionResponse(command, "1.6.0") }) { commandSender ->
+            createComposeInspector(commandSender, injectionManager, logger, resolveJar, overrideJar = null)
+          }
+        }
+      }
+
+    assertThat(exception)
+      .hasMessageThat()
+      .isEqualTo(
+        "Could not resolve the Compose inspector for Compose 1.6.0: " +
+          "https://maven.google.com/androidx/compose/ui/ui-android/1.6.0/ui-android-1.6.0.aar: not an AAR: the response is not a zip " +
+          "archive (a proxy or firewall may have returned an HTML page)"
+      )
+  }
+
+  @Test
   fun testCreateComposeInspector_resolverDefect_propagatesAsIs() {
     val injectionManager = unusedInjectionManager()
     val defect = NullPointerException("resolver bug")
@@ -1441,7 +1556,7 @@ class ComposeInspectorTest {
       assertThrows(NullPointerException::class.java) {
         runBlocking {
           respondingWith({ command -> composeVersionResponse(command, "1.6.0") }) { commandSender ->
-            createComposeInspector(commandSender, injectionManager, logger, resolveJar = { throw defect })
+            createComposeInspector(commandSender, injectionManager, logger, resolveJar = { throw defect }, overrideJar = null)
           }
         }
       }
@@ -1458,9 +1573,9 @@ class ComposeInspectorTest {
     testDeviceServices.session = testSession
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
     // The jar is already staged, so the only device work left is the agent's answer to the create command.
-    val fixedJar = tempFolder.newFile("compose-inspector.jar")
+    val fixedJar = tempFolder.newFile("compose-inspector.jar").toPath()
     fixedJar.writeText("fake pre-compiled compose dex classes")
-    val stagedJarPath = "$STAGING_DIR/${fileNameWithHash("compose-inspector.jar", computeContentDigest(fixedJar.toPath()))}"
+    val stagedJarPath = "$STAGING_DIR/${fileNameWithHash("compose-inspector.jar", computeContentDigest(fixedJar))}"
     fakeSession.deviceServices.configureShellCommand(deviceSelector, statProbeCommand(stagedJarPath), "8124 $stagedJarPath\n")
     val injectionManager = unusedInjectionManager(testSession)
 
@@ -1478,7 +1593,7 @@ class ComposeInspectorTest {
                 .build()
             }
           }) { commandSender ->
-            createComposeInspector(commandSender, injectionManager, logger, resolveJar = { fixedJar })
+            createComposeInspector(commandSender, injectionManager, logger, resolveJar = { fixedJar }, overrideJar = null)
           }
         }
       }
@@ -1907,6 +2022,16 @@ class ComposeInspectorTest {
       .setCommandId(command.commandId)
       .setStatus(UiInspectorProtocol.Response.Status.SUCCESS)
       .setGetVersion(UiInspectorProtocol.GetVersionResponse.newBuilder().putVersions(ProtocolConstants.COMPOSE_UI_LIBRARY_ID, version))
+      .build()
+
+  /** A successful version answer to [command] reporting that the app uses Compose, but without its version. */
+  private fun composeVersionUnknownResponse(command: UiInspectorProtocol.Command): UiInspectorProtocol.Response =
+    UiInspectorProtocol.Response.newBuilder()
+      .setCommandId(command.commandId)
+      .setStatus(UiInspectorProtocol.Response.Status.SUCCESS)
+      .setGetVersion(
+        UiInspectorProtocol.GetVersionResponse.newBuilder().addLibrariesWithoutVersion(ProtocolConstants.COMPOSE_UI_LIBRARY_ID)
+      )
       .build()
 
   /** An [InjectionManager] for flows that never stage anything, or stage against [session] alone. */

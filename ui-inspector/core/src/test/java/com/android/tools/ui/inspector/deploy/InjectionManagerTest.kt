@@ -22,6 +22,7 @@ import com.android.adblib.DevicePropertyNames
 import com.android.adblib.DeviceSelector
 import com.android.adblib.DeviceState
 import com.android.adblib.testing.FakeAdbSession
+import com.android.tools.ui.inspector.InjectionManagerFactory
 import com.android.tools.ui.inspector.LogLevel
 import com.android.tools.ui.inspector.RecordingLogger
 import com.android.tools.ui.inspector.TestAdbDeviceServices
@@ -31,6 +32,7 @@ import com.android.tools.ui.inspector.UiInspector
 import com.android.tools.ui.inspector.client.AGENT_RESPONSE_TIMEOUT
 import com.android.tools.ui.inspector.client.AgentNotRespondingException
 import com.android.tools.ui.inspector.client.CommandSender
+import com.android.tools.ui.inspector.client.ComposeInspectorResolution
 import com.android.tools.ui.inspector.client.InspectorCrashException
 import com.android.tools.ui.inspector.common.FramingProtocol
 import com.android.tools.ui.inspector.common.ProtocolConstants
@@ -44,7 +46,6 @@ import com.android.tools.ui.inspector.statProbeCommand
 import com.android.tools.ui.inspector.view.inspector.protocol.ViewInspectorProtocol
 import com.google.common.truth.Truth.assertThat
 import com.google.protobuf.ByteString
-import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.net.ServerSocket
@@ -87,7 +88,7 @@ private val BASE_STAGING_PATHS =
 /** A downloader for runs that must not download anything: they detect no Compose or use a Compose inspector override jar. */
 private val NO_DOWNLOADS =
   object : ArtifactDownloader {
-    override fun download(url: String, outputFile: File) = throw AssertionError("Unexpected download of $url")
+    override fun download(url: String, outputFile: Path) = throw AssertionError("Unexpected download of $url")
   }
 
 class InjectionManagerTest {
@@ -1712,12 +1713,13 @@ class InjectionManagerTest {
     val capturedOverridePaths = mutableListOf<Path?>()
     // The factory records what it was handed and aborts the run: only the threading is under test.
     class StopAfterCapture : Exception()
+    val capturingFactory: InjectionManagerFactory = { _, _, _, overridePath, _ ->
+      capturedOverridePaths.add(overridePath)
+      throw StopAfterCapture()
+    }
     for (overrideJar in listOf(Paths.get("/some/override.jar"), null)) {
-      val inspector =
-        UiInspector(testSession, tempFolder.root.toPath(), overrideJar, logger, artifactDownloader = null) { _, _, _, overridePath, _ ->
-          capturedOverridePaths.add(overridePath)
-          throw StopAfterCapture()
-        }
+      val resolution = ComposeInspectorResolution(overrideJar, tempFolder.root.toPath(), NO_DOWNLOADS)
+      val inspector = UiInspector(testSession, resolution, logger, capturingFactory)
       try {
         inspector.dump(deviceSerial, packageName)
         fail("Expected the capturing factory to abort the run")
@@ -1737,7 +1739,7 @@ class InjectionManagerTest {
     // The downloader records the request and fails it, like a network without access to Maven: only the threading is under test.
     val downloader =
       object : ArtifactDownloader {
-        override fun download(url: String, outputFile: File) {
+        override fun download(url: String, outputFile: Path) {
           requestedUrls.add(url)
           throw IOException("Simulated download failure")
         }
@@ -1751,11 +1753,33 @@ class InjectionManagerTest {
     assertThat(requestedUrls).containsExactly("https://maven.google.com/androidx/compose/ui/ui-android/1.6.0/ui-android-1.6.0.aar")
     assertThat(exception)
       .hasMessageThat()
-      .isEqualTo("Could not resolve the Compose inspector for Compose 1.6.0: Simulated download failure")
+      .isEqualTo(
+        "Could not resolve the Compose inspector for Compose 1.6.0: " +
+          "https://maven.google.com/androidx/compose/ui/ui-android/1.6.0/ui-android-1.6.0.aar: download failed: Simulated download failure"
+      )
   }
 
   @Test
-  fun testRunWithConnectedInspectors_warmReconnectWithOverride_transfersNothingAndUsesOverridePath() = runBlocking {
+  fun testRunWithConnectedInspectors_warmReconnectWithOverride_transfersNothingAndUsesOverridePath() {
+    assertWarmReconnectUsesStagedOverride(
+      UiInspectorProtocol.GetVersionResponse.newBuilder().putVersions(ProtocolConstants.COMPOSE_UI_LIBRARY_ID, "1.6.0")
+    )
+  }
+
+  @Test
+  fun testRunWithConnectedInspectors_composeVersionUnknownWithOverride_usesOverridePath() {
+    // The app uses Compose but its version file is missing: the override jar is still used, as it needs no version.
+    assertWarmReconnectUsesStagedOverride(
+      UiInspectorProtocol.GetVersionResponse.newBuilder().addLibrariesWithoutVersion(ProtocolConstants.COMPOSE_UI_LIBRARY_ID)
+    )
+  }
+
+  /**
+   * Runs [runWithConnectedInspectors] with an override jar against a running server where that jar is already staged, the agent answering
+   * the version query with [versionResponse], and asserts that the Compose inspector is created from the staged override without
+   * transferring any file.
+   */
+  private fun assertWarmReconnectUsesStagedOverride(versionResponse: UiInspectorProtocol.GetVersionResponse.Builder): Unit = runBlocking {
     val overrideJar = tempFolder.newFile("compose-override.jar").toPath()
     Files.write(overrideJar, byteArrayOf(1, 2, 3))
     val overrideToken = "1234_" + computeArtifactDigests(dummyAgent, dummyJar, dummyPayload, dummyViewInspector, overrideJar).combined
@@ -1787,9 +1811,7 @@ class InjectionManagerTest {
             UiInspectorProtocol.Response.newBuilder()
               .setCommandId(getVersion.commandId)
               .setStatus(UiInspectorProtocol.Response.Status.SUCCESS)
-              .setGetVersion(
-                UiInspectorProtocol.GetVersionResponse.newBuilder().putVersions(ProtocolConstants.COMPOSE_UI_LIBRARY_ID, "1.6.0")
-              )
+              .setGetVersion(versionResponse)
               .build(),
           )
           val composeCreate = UiInspectorProtocol.Command.parseFrom(FramingProtocol.readMessage(input))
@@ -2113,9 +2135,7 @@ class InjectionManagerTest {
       serial = deviceSerial,
       packageName = packageName,
       needsDebugViewAttributes = false,
-      composeInspectorOverrideJarPath = composeInspectorOverrideJarPath,
-      composeInspectorCacheDir = tempFolder.root.toPath(),
-      composeInspectorDownloader = NO_DOWNLOADS,
+      composeInspectorResolution = ComposeInspectorResolution(composeInspectorOverrideJarPath, tempFolder.root.toPath(), NO_DOWNLOADS),
       logger = logger,
       injectionManagerFactory = { session, serial, pkg, overridePath, logger ->
         InjectionManager(
@@ -2181,7 +2201,7 @@ class InjectionManagerTest {
 
   /** Creates a [UiInspector] that downloads with [artifactDownloader] and is routed to this test's dummy artifact paths. */
   private fun uiInspectorWithDummyArtifacts(artifactDownloader: ArtifactDownloader) =
-    UiInspector(testSession, tempFolder.root.toPath(), composeInspectorJar = null, logger, artifactDownloader) {
+    UiInspector(testSession, ComposeInspectorResolution(overrideJar = null, tempFolder.root.toPath(), artifactDownloader), logger) {
       session,
       serial,
       pkg,
