@@ -1,6 +1,6 @@
 #buildifier: disable=module-docstring
-BASE_VERSION = "32.5.0"
-BUILD_VERSION = "9.5.0"
+BASE_VERSION = "32.5.1"
+BUILD_VERSION = "9.5.1"
 COMMANDLINE_TOOLS_VERSION = "24.0"
 
 # This is used to define
@@ -11,7 +11,7 @@ COMMANDLINE_TOOLS_VERSION = "24.0"
 #   the New Project Wizard.
 # See `AgpVersions` and `AgpReleaseBranchProvider` for implementation
 # details.
-LAST_STABLE_BUILD_VERSION = "9.4.1"
+LAST_STABLE_BUILD_VERSION = "9.5.0"
 
 # This is to discriminate between release cycles with or without AGP.
 # Should be "true" on studio-main, and "false" on stabilization
