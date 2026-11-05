@@ -95,7 +95,6 @@ class BooleanOptionTest {
         BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE,
         BooleanOption.RUN_LINT_IN_PROCESS,
         BooleanOption.ENABLE_TEST_FIXTURES,
-        BooleanOption.USE_DECLARATIVE_INTERFACES,
         BooleanOption.FORCE_DETERMINISTIC_APK,
         BooleanOption.SKIP_APKS_VIA_BUNDLE_IF_POSSIBLE,
         BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE,
@@ -111,6 +110,7 @@ class BooleanOptionTest {
         BooleanOption.LINT_BASELINE_OMIT_LINE_NUMBERS,
         BooleanOption.ENABLE_NEW_TEST_DSL,
         BooleanOption.ENABLE_SCREENSHOT_TEST,
+        BooleanOption.SCREENSHOT_TEST_USE_SOURCE_REFERENCE_DIRECTORIES,
         BooleanOption.ENABLE_BACKUP_TEST,
         BooleanOption.ENABLE_TEST_FIXTURES_KOTLIN_SUPPORT,
         BooleanOption.SUPPRESS_MANIFEST_PACKAGE_WARNING,
@@ -191,5 +191,13 @@ class BooleanOptionTest {
         },
       requirement = "FutureStage must be different from the current stage.",
     )
+  }
+
+  @Test
+  fun `check SCREENSHOT_TEST_USE_SOURCE_REFERENCE_DIRECTORIES configuration`() {
+    val option = BooleanOption.SCREENSHOT_TEST_USE_SOURCE_REFERENCE_DIRECTORIES
+    assertWithMessage("Property name").that(option.propertyName).isEqualTo("android.screenshotTest.useSourceReferenceDirectories")
+    assertWithMessage("Default value").that(option.defaultValue).isTrue()
+    assertWithMessage("Stage").that(option.stage).isEqualTo(FeatureStage.Experimental)
   }
 }

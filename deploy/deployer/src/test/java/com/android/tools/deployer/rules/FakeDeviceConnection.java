@@ -16,7 +16,12 @@
 package com.android.tools.deployer.rules;
 
 import com.android.adblib.AdbSession;
+import com.android.adblib.AdbSessionKt;
+import com.android.adblib.ConnectedDevice;
+import com.android.adblib.ConnectedDevicesTracker;
+import com.android.adblib.ConnectedDevicesTrackerKt;
 import com.android.adblib.ddmlibcompatibility.testutils.UseAdbLibAndroidDebugBridgeRule;
+import com.android.adblib.testingutils.CoroutineTestUtils;
 import com.android.adblib.testingutils.FakeAdbServerProviderRule;
 import com.android.adblib.testingutils.TestingAdbSessionHost;
 import com.android.ddmlib.AndroidDebugBridge;
@@ -26,6 +31,7 @@ import com.android.tools.deployer.devices.FakeDevice;
 import com.android.tools.deployer.devices.FakeDeviceHandler;
 import com.android.tools.deployer.devices.FakeDeviceLibrary;
 
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.rules.RuleChain;
@@ -37,14 +43,12 @@ import org.junit.runners.model.Statement;
  * A JUnit {@link TestRule} that sets up a {@link FakeDevice} and connects it to a {@link FakeAdbServer}.
  * <p>
  * This rule handles the lifecycle of the device and the ADB bridge, ensuring that they are
- * properly initialized before each test and shut down afterward. It also optionally supports
- * enabling adblib compatibility for tests that require it.
+ * properly initialized before each test and shut down afterward.
  */
 public class FakeDeviceConnection implements TestRule {
 
     private final DeviceId deviceId;
     private FakeDevice device;
-    private boolean useAdbLib = false;
     private final FakeDeviceHandler handler = new FakeDeviceHandler();
     public final FakeAdbServerProviderRule fakeAdbRule = new FakeAdbServerProviderRule(
             provider -> {
@@ -87,21 +91,6 @@ public class FakeDeviceConnection implements TestRule {
         this.deviceId = deviceId;
     }
 
-    /**
-     * A specialized {@link FakeDeviceConnection} that enables adblib compatibility by default.
-     * Useful for tests that use {@link ApiLevel.Init} to initialize the rule.
-     */
-    public static class WithAdbLib extends FakeDeviceConnection {
-        public WithAdbLib(DeviceId deviceId) {
-            super(deviceId);
-            useAdbLib();
-        }
-    }
-
-    public void useAdbLib() {
-        useAdbLib = true;
-    }
-
     public DeviceId getDeviceId() { return deviceId; }
 
     public FakeDevice getDevice() {
@@ -120,12 +109,24 @@ public class FakeDeviceConnection implements TestRule {
         return fakeAdbRule.getAdbSession();
     }
 
+    /**
+     * Waits until the adblib session tracks the {@link #getDevice() device} and returns the
+     * corresponding {@link ConnectedDevice}.
+     */
+    public ConnectedDevice waitForConnectedDevice() {
+        ConnectedDevicesTracker tracker = AdbSessionKt.getConnectedDevicesTracker(getAdbSession());
+        return CoroutineTestUtils.INSTANCE.runBlockingWithTimeout(
+                Duration.ofSeconds(30),
+                (scope, continuation) ->
+                        ConnectedDevicesTrackerKt.waitForDevice(
+                                tracker, device.getSerial(), continuation));
+    }
+
     @Override
     public Statement apply(Statement base, Description description) {
-        RuleChain chain = RuleChain.outerRule(fakeAdbRule);
-        if (useAdbLib) {
-            chain = chain.around(new UseAdbLibAndroidDebugBridgeRule(this::getAdbSession));
-        }
-        return chain.around(deviceConnectionRule).apply(base, description);
+        return RuleChain.outerRule(fakeAdbRule)
+                .around(new UseAdbLibAndroidDebugBridgeRule(this::getAdbSession))
+                .around(deviceConnectionRule)
+                .apply(base, description);
     }
 }

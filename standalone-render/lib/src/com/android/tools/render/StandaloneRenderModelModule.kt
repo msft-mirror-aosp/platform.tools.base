@@ -53,6 +53,7 @@ class StandaloneRenderModelModule(
   override val environment: StandaloneEnvironmentContext,
   override val resourceIdManager: ResourceIdManager,
   private val resourceApkPath: String? = null,
+  manifest: RenderModelManifest? = null,
 ) : RenderModelModule {
   private val assetFileOpener = StandaloneAssetFileOpener(resourceApkPath)
   override val assetRepository = AssetRepositoryBase(assetFileOpener)
@@ -60,7 +61,10 @@ class StandaloneRenderModelModule(
   private val rClassInitLock = Any()
   private val initializedClassLoaders = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<ClassLoader, Boolean>()))
 
-  override val manifest: RenderModelManifest? = null
+  // RenderEnvironmentBootstrapper already attempts to resolve the manifest from resourceApkPath (and other locations)
+  // before passing it to this constructor. However, keeping it here makes the module more self-sufficient if
+  // instantiated directly.
+  override val manifest: RenderModelManifest? = manifest ?: resourceApkPath?.let { StandaloneRenderModelManifest.fromApk(it) }
 
   override val parentDisposable: CheckedDisposable = Disposer.newCheckedDisposable()
   override val isDisposed: Boolean
@@ -105,7 +109,13 @@ class StandaloneRenderModelModule(
     if (isRClassesInitialized(classLoader)) return
     synchronized(rClassInitLock) {
       if (isRClassesInitialized(classLoader)) return
+      val warmDepsParent = (classLoader as? DefaultModuleClassLoader)?.parent as? WarmDepsClassLoader
+      if (warmDepsParent != null && warmDepsParent.isLibraryRInitializedFor(packages, resourceIdManager)) {
+        (classLoader as DefaultModuleClassLoader).rClassesInitialized = true
+        return
+      }
       doInitializeLibraryResourceIds(classLoader, packages, resourceIdManager)
+      warmDepsParent?.markLibraryRInitialized(packages, resourceIdManager)
       if (classLoader is DefaultModuleClassLoader) {
         classLoader.rClassesInitialized = true
       } else {
@@ -192,7 +202,14 @@ class StandaloneRenderModelModule(
     throw UnsupportedOperationException("Should not be called in standalone rendering")
   }
 
-  override fun dispose() {
+  /**
+   * Intentionally a no-op because `RenderTask.disposeAsync()` calls `getModule().dispose()` when each individual task finishes, whereas
+   * this module is shared across [RenderTask]s in a warm [Renderer]. Callers that own this module must call [close] for actual teardown.
+   */
+  override fun dispose() {}
+
+  /** Disposes [parentDisposable] and releases resources held by this shared module when its owning [Renderer] closes. */
+  internal fun close() {
     Disposer.dispose(parentDisposable)
   }
 }

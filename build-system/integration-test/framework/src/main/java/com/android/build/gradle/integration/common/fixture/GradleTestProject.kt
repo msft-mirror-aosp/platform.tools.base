@@ -218,16 +218,6 @@ constructor(
       return script.toString()
     }
 
-    private fun generateDclRepoScript(repositories: List<Path>): String {
-      val script = StringBuilder()
-      script.append("repositories {\n")
-      for (repo in repositories) {
-        script.append(mavenSnippetDcl(repo))
-      }
-      script.append("}\n")
-      return script.toString()
-    }
-
     fun mavenSnippet(repo: Path): String {
       return String.format(
         """maven {
@@ -237,16 +227,6 @@ constructor(
     artifact()
   }
  }
-""",
-        repo.toUri().toString(),
-      )
-    }
-
-    fun mavenSnippetDcl(repo: Path): String {
-      return String.format(
-        """maven {
-  url = uri("%s")
-  }
 """,
         repo.toUri().toString(),
       )
@@ -348,16 +328,12 @@ constructor(
         // when testing cross product of versions of buildtools, compile sdks, plugin versions,
         // there are corresponding system environment variable that you are able to set.
         val envBuildToolVersion = Strings.emptyToNull(System.getenv("CUSTOM_BUILDTOOLS"))
-        DEFAULT_BUILD_TOOL_VERSION =
-          MoreObjects.firstNonNull(envBuildToolVersion, ToolsRevisionUtils.DEFAULT_BUILD_TOOLS_REVISION.toString())
+        DEFAULT_BUILD_TOOL_VERSION = envBuildToolVersion ?: ToolsRevisionUtils.DEFAULT_BUILD_TOOLS_REVISION.toString()
         val envVersion = Strings.emptyToNull(System.getenv("CUSTOM_PLUGIN_VERSION"))
-        ANDROID_GRADLE_PLUGIN_VERSION = MoreObjects.firstNonNull(envVersion, Version.ANDROID_GRADLE_PLUGIN_VERSION)
+        ANDROID_GRADLE_PLUGIN_VERSION = envVersion ?: checkNotNull(Version.ANDROID_GRADLE_PLUGIN_VERSION)
         val envCustomCompileSdk = Strings.emptyToNull(System.getenv("CUSTOM_COMPILE_SDK"))
         DEFAULT_COMPILE_SDK_VERSION =
-          MoreObjects.firstNonNull(
-            envCustomCompileSdk,
-            com.android.build.gradle.integration.common.fixture.DEFAULT_COMPILE_SDK_VERSION.toString(),
-          )
+          envCustomCompileSdk ?: com.android.build.gradle.integration.common.fixture.DEFAULT_COMPILE_SDK_VERSION.toString()
       } catch (t: Throwable) {
         // Print something to stdout, to give us a chance to debug initialization problems.
         println(Throwables.getStackTraceAsString(t))
@@ -641,10 +617,6 @@ constructor(
     return generateRepoScript(getRepoDirectories())
   }
 
-  private fun generateProjectRepoDclScript(): String {
-    return generateDclRepoScript(getRepoDirectories())
-  }
-
   internal fun getAdditionalMavenRepo(): Path? {
     if (additionalMavenRepo == null) {
       return null
@@ -785,10 +757,7 @@ ext {
   private fun getSettingsFile(projectDir: File): File {
     val settingsGradle = File(projectDir, "settings.gradle")
     val settingsGradleKts = File(projectDir, "settings.gradle.kts")
-    val settingsGradleDcl = File(projectDir, "settings.gradle.dcl")
-    return if (settingsGradleDcl.exists()) {
-      settingsGradleDcl
-    } else if (settingsGradleKts.exists() && !settingsGradle.exists()) {
+    return if (settingsGradleKts.exists() && !settingsGradle.exists()) {
       settingsGradleKts
     } else {
       settingsGradle
@@ -1178,8 +1147,8 @@ ext {
     return executor().withArguments(arguments).run(*tasks)
   }
 
-  fun executeExpectingFailure(vararg tasks: String): GradleConnectionException? {
-    return executor().expectFailure().run(*tasks).exception
+  fun executeExpectingFailure(vararg tasks: String): GradleConnectionException {
+    return checkNotNull(executor().expectFailure().run(*tasks).exception)
   }
 
   fun setLastBuildResult(lastBuildResult: GradleBuildResult) {
@@ -1264,32 +1233,18 @@ ext {
 
     if (withDependencyManagementBlock) {
       settingsContent +=
-        if (settingsFile.name.endsWith(".dcl")) {
-          """
-dependencyResolutionManagement {
-    ${generateProjectRepoDclScript()}
-}
-
-                    """
-            .trimIndent()
-        } else
-          """
+        """
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     ${generateProjectRepoScript()}
 }
 
                     """
-            .trimIndent()
-    }
-    if (settingsFile.name.endsWith(".dcl")) {
-      settingsContent = settingsContent.replace("pluginManagement {", "pluginManagement { ${generateProjectRepoDclScript()}\n")
+          .trimIndent()
     }
     val versionCatalogPath = "${File(projectDir.parent, "versionCatalog.gradle").toURI()}"
     settingsContent +=
-      if (settingsFile.name.endsWith(".dcl")) {
-        ""
-      } else if (settingsFile.name.endsWith(".kts")) {
+      if (settingsFile.name.endsWith(".kts")) {
         """
 
 apply(from = "$versionCatalogPath")

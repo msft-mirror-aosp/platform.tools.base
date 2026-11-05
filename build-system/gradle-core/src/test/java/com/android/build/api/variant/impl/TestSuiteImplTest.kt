@@ -17,11 +17,14 @@
 package com.android.build.api.variant.impl
 
 import com.android.build.api.artifact.impl.ArtifactsImpl
+import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.dsl.DefaultConfig
+import com.android.build.api.dsl.TestTaskContext
 import com.android.build.api.variant.Component
 import com.android.build.api.variant.InternalSources
 import com.android.build.api.variant.TestSuiteSourceSet
 import com.android.build.api.variant.VariantBuilder
+import com.android.build.gradle.internal.api.HostJarTestSuiteSourceSet
 import com.android.build.gradle.internal.api.TestApkTestSuiteSourceSet
 import com.android.build.gradle.internal.component.ApplicationCreationConfig
 import com.android.build.gradle.internal.component.TestSuiteCreationConfig
@@ -29,27 +32,36 @@ import com.android.build.gradle.internal.component.VariantCreationConfig
 import com.android.build.gradle.internal.core.dsl.VariantDslInfo
 import com.android.build.gradle.internal.dsl.AgpTestSuiteImpl
 import com.android.build.gradle.internal.dsl.BackupAgpTestSuiteImpl
+import com.android.build.gradle.internal.dsl.TestSuiteHostJarSpecImpl
+import com.android.build.gradle.internal.fixtures.ProjectFactory
 import com.android.build.gradle.internal.manifest.ManifestData
 import com.android.build.gradle.internal.manifest.ManifestDataProvider
 import com.android.build.gradle.internal.scope.InternalArtifactType
+import com.android.build.gradle.internal.scope.MutableTaskContainer
 import com.android.build.gradle.internal.services.BuiltInKaptSupportMode
 import com.android.build.gradle.internal.services.TaskCreationServices
 import com.android.build.gradle.internal.services.VariantServices
+import com.android.build.gradle.internal.services.createDslServices
 import com.android.build.gradle.internal.services.createVariantPropertiesApiServices
 import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.android.build.gradle.internal.testsuites.impl.JUnitEngineSpecForVariantBuilder
+import com.android.build.gradle.internal.testsuites.impl.JavaCompileCreationConfigForTestSuite
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteApkCreationConfig
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteBuilderImpl
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteHostJarCreationConfig
+import com.android.build.gradle.internal.testsuites.impl.TestSuiteHostJarSources
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteSources
+import com.android.build.gradle.internal.testsuites.impl.TestSuiteTargetBuilderImpl
 import com.android.build.gradle.internal.variant.VariantComponentInfo
 import com.android.builder.core.ComponentTypeImpl
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import org.gradle.api.Action
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.MapProperty
-import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
+import org.gradle.api.tasks.testing.Test as GradleTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.mockito.Mockito.mock
@@ -61,33 +73,25 @@ class TestSuiteImplTest {
 
   @Test
   fun testAndroidResourcesIncluded() {
-    val testSuiteBuilder = mock(TestSuiteBuilderImpl::class.java)
-    val agpTestSuite = mock(AgpTestSuiteImpl::class.java)
+    val dslServices = createDslServices()
+    val variantServices = createVariantPropertiesApiServices()
     val junitEngineSpec = mock(JUnitEngineSpecForVariantBuilder::class.java)
-    `when`(testSuiteBuilder.testSuite).thenReturn(agpTestSuite)
-    `when`(agpTestSuite.requiresUpdateTask).thenReturn(false)
-    `when`(testSuiteBuilder.junitEngineSpec).thenReturn(junitEngineSpec)
-    `when`(agpTestSuite.androidResourcesIncluded).thenReturn(true)
+    val mapProp = variantServices.mapPropertyOf(String::class.java, String::class.java, emptyMap())
+    `when`(junitEngineSpec.inputProperties).thenReturn(mapProp)
 
     val testedVariantComponent =
       mock(VariantComponentInfo::class.java) as VariantComponentInfo<VariantBuilder, VariantDslInfo, VariantCreationConfig>
     val global = mock(GlobalTaskCreationConfig::class.java)
-    val variantServices = mock(VariantServices::class.java)
-    val mapProperty = mock(MapProperty::class.java) as MapProperty<String, String>
-    `when`(variantServices.mapPropertyOf(String::class.java, String::class.java, mapOf())).thenReturn(mapProperty)
-    val booleanProperty = mock(Property::class.java) as Property<Boolean>
-    `when`(booleanProperty.get()).thenReturn(true)
-    `when`(variantServices.propertyOf(Boolean::class.java, false)).thenReturn(booleanProperty)
-    `when`(variantServices.propertyOf(Boolean::class.java, true)).thenReturn(booleanProperty)
-    val booleanProvider = mock(Provider::class.java) as Provider<Boolean>
-    `when`(booleanProvider.get()).thenReturn(false)
-    `when`(variantServices.provider<Boolean>(any())).thenReturn(booleanProvider)
     val services = mock(TaskCreationServices::class.java)
     val artifacts = mock(ArtifactsImpl::class.java)
     val defaultConfig = mock(DefaultConfig::class.java)
 
-    val testSuiteImpl =
-      TestSuiteImpl(
+    fun createTestSuiteImpl(suite: AgpTestSuiteImpl): TestSuiteImpl {
+      val testSuiteBuilder = mock(TestSuiteBuilderImpl::class.java)
+      `when`(testSuiteBuilder.name).thenReturn(suite.name)
+      `when`(testSuiteBuilder.testSuite).thenReturn(suite)
+      `when`(testSuiteBuilder.junitEngineSpec).thenReturn(junitEngineSpec)
+      return TestSuiteImpl(
         testSuiteBuilder = testSuiteBuilder,
         sourceContainers = emptyList(),
         testedVariantComponent = testedVariantComponent,
@@ -98,8 +102,27 @@ class TestSuiteImplTest {
         defaultConfig = defaultConfig,
         manifestDataProviderBuilder = { mock(ManifestDataProvider::class.java) },
       )
+    }
 
-    assertEquals(true, testSuiteImpl.androidResourcesIncluded)
+    // When no TestSuiteHostJarSpecImpl container exists, TestSuiteImpl.androidResourcesIncluded falls back to
+    // AgpTestSuiteImpl.androidResourcesIncluded.
+    val suiteWithDefaultTrue = dslServices.newInstance(AgpTestSuiteImpl::class.java, "screenshot", dslServices, true)
+    assertThat(createTestSuiteImpl(suiteWithDefaultTrue).androidResourcesIncluded).isTrue()
+
+    val customSuite = dslServices.newInstance(AgpTestSuiteImpl::class.java, "unit", dslServices, false)
+    assertThat(createTestSuiteImpl(customSuite).androidResourcesIncluded).isFalse()
+
+    // Initial hostJar {} seeds enableAndroidResources from AgpTestSuiteImpl.androidResourcesIncluded (false).
+    customSuite.hostJar {}
+    val hostJarSpec = customSuite.getSourceContainers().filterIsInstance<TestSuiteHostJarSpecImpl>().single()
+    assertThat(hostJarSpec.enableAndroidResources).isFalse()
+    assertThat(createTestSuiteImpl(customSuite).androidResourcesIncluded).isFalse()
+
+    // Configuring enableAndroidResources = true and then invoking a second hostJar {} block preserves enableAndroidResources == true.
+    customSuite.hostJar { enableAndroidResources = true }
+    customSuite.hostJar {}
+    assertThat(hostJarSpec.enableAndroidResources).isTrue()
+    assertThat(createTestSuiteImpl(customSuite).androidResourcesIncluded).isTrue()
   }
 
   @Test
@@ -375,5 +398,319 @@ class TestSuiteImplTest {
       )
 
     assertEquals(true, testSuiteImpl.codeCoverageEnabled)
+  }
+
+  @Test
+  fun testTestSuiteHostJarCreationConfigAndroidResources() {
+    val testSuite = mock(TestSuiteCreationConfig::class.java)
+    val testedVariant = mock(ApplicationCreationConfig::class.java, withSettings().extraInterfaces(Component::class.java))
+    `when`(testSuite.testedVariant).thenReturn(testedVariant)
+
+    val buildFeatures = mock(com.android.build.gradle.internal.scope.BuildFeatureValues::class.java)
+    `when`(testedVariant.buildFeatures).thenReturn(buildFeatures)
+    `when`(buildFeatures.androidResources).thenReturn(true)
+    `when`(testedVariant.componentType).thenReturn(ComponentTypeImpl.BASE_APK)
+
+    val baseResConfig = mock(com.android.build.gradle.internal.component.features.AndroidResourcesCreationConfig::class.java)
+    `when`(testedVariant.androidResourcesCreationConfig).thenReturn(baseResConfig)
+
+    val sourceContainer = mock(TestSuiteSourceContainer::class.java)
+    val sourceContainerArtifacts = mock(ArtifactsImpl::class.java)
+    `when`(sourceContainer.artifacts).thenReturn(sourceContainerArtifacts)
+
+    @Suppress("UNCHECKED_CAST") val suiteRClassJar = mock(Provider::class.java) as Provider<org.gradle.api.file.RegularFile>
+    `when`(sourceContainerArtifacts.get(InternalArtifactType.COMPILE_AND_RUNTIME_R_CLASS_JAR)).thenReturn(suiteRClassJar)
+
+    `when`(testSuite.androidResourcesIncluded).thenReturn(true)
+    val creationConfigWithRes = TestSuiteHostJarCreationConfig(testSuite, sourceContainer)
+    assertThat(creationConfigWithRes.androidResourcesCreationConfig?.compiledRClassArtifact).isSameInstanceAs(suiteRClassJar)
+
+    `when`(testSuite.androidResourcesIncluded).thenReturn(false)
+    val creationConfigWithoutRes = TestSuiteHostJarCreationConfig(testSuite, sourceContainer)
+    assertThat(creationConfigWithoutRes.androidResourcesCreationConfig).isSameInstanceAs(baseResConfig)
+  }
+
+  @Test
+  fun testTestSuiteHostJarSourcesManifest() {
+    val delegate = mock(InternalSources::class.java)
+    val sourceContainer = mock(TestSuiteSourceContainer::class.java)
+    val sourceSet = mock(HostJarTestSuiteSourceSet::class.java)
+    `when`(sourceContainer.source).thenReturn(sourceSet)
+    `when`(sourceContainer.project).thenReturn(ProjectFactory.project)
+
+    val variantServices = createVariantPropertiesApiServices()
+    val testedMainManifest = File("main/AndroidManifest.xml")
+    val testedOverlay = File("debug/AndroidManifest.xml")
+    `when`(delegate.manifestFile).thenReturn(testedMainManifest)
+    `when`(delegate.manifestOverlayFiles).thenReturn(variantServices.provider { listOf(testedOverlay) })
+
+    val suiteManifest = File("suite/AndroidManifest.xml")
+    `when`(sourceSet.manifestFileCandidate).thenReturn(suiteManifest)
+
+    val hostJarSources = TestSuiteHostJarSources(delegate, sourceContainer)
+    assertThat(hostJarSources.manifestFile).isEqualTo(suiteManifest)
+    assertThat(hostJarSources.manifestOverlayFiles.get()).isEmpty()
+  }
+
+  @Test
+  fun testJavaCompileCreationConfigForTestSuiteBuiltInKotlincOutput() {
+    val testSuite = mock(TestSuiteCreationConfig::class.java)
+    val testedVariant = mock(ApplicationCreationConfig::class.java, withSettings().extraInterfaces(Component::class.java))
+    `when`(testSuite.testedVariant).thenReturn(testedVariant)
+
+    val sourceContainer = mock(TestSuiteSourceContainer::class.java)
+    val sourceContainerArtifacts = mock(ArtifactsImpl::class.java)
+    `when`(sourceContainer.artifacts).thenReturn(sourceContainerArtifacts)
+
+    @Suppress("UNCHECKED_CAST") val suiteKotlincDir = mock(Provider::class.java) as Provider<Directory>
+    `when`(sourceContainerArtifacts.get(InternalArtifactType.BUILT_IN_KOTLINC)).thenReturn(suiteKotlincDir)
+    `when`(testedVariant.useBuiltInKotlinSupport).thenReturn(true)
+
+    val sourceSet = mock(HostJarTestSuiteSourceSet::class.java)
+    val services = mock(TaskCreationServices::class.java)
+    val taskContainer = mock(MutableTaskContainer::class.java)
+    val javaCompileConfig = JavaCompileCreationConfigForTestSuite(sourceContainer, sourceSet, testedVariant, services, taskContainer)
+
+    assertThat(javaCompileConfig.builtInKotlincOutput).isNull()
+
+    val hostJarConfig = TestSuiteHostJarCreationConfig(testSuite, sourceContainer)
+    `when`(sourceContainer.creationConfig).thenReturn(hostJarConfig)
+    assertThat(javaCompileConfig.builtInKotlincOutput).isSameInstanceAs(suiteKotlincDir)
+
+    `when`(testedVariant.useBuiltInKotlinSupport).thenReturn(false)
+    assertThat(javaCompileConfig.builtInKotlincOutput).isNull()
+  }
+
+  @Test
+  fun testInstrumentationRunnerPrefersEngineInputPropertyOverDefault() {
+    val testSuiteBuilder = mock(TestSuiteBuilderImpl::class.java)
+    val agpTestSuite = mock(AgpTestSuiteImpl::class.java)
+    val junitEngineSpec = mock(JUnitEngineSpecForVariantBuilder::class.java)
+    `when`(testSuiteBuilder.testSuite).thenReturn(agpTestSuite)
+    `when`(agpTestSuite.requiresUpdateTask).thenReturn(false)
+    `when`(testSuiteBuilder.junitEngineSpec).thenReturn(junitEngineSpec)
+
+    val variantServices = createVariantPropertiesApiServices()
+    val mapProp =
+      variantServices.mapPropertyOf(
+        String::class.java,
+        String::class.java,
+        mapOf("android-test.instrumentation-runner-class" to "com.example.SuiteRunner"),
+      )
+    `when`(junitEngineSpec.inputProperties).thenReturn(mapProp)
+
+    val testedVariantComponent =
+      mock(VariantComponentInfo::class.java) as VariantComponentInfo<VariantBuilder, VariantDslInfo, VariantCreationConfig>
+    val manifestDataProvider = mock(ManifestDataProvider::class.java)
+    `when`(manifestDataProvider.manifestData).thenReturn(variantServices.provider { ManifestData(instrumentationRunner = null) })
+
+    val testSuiteImpl =
+      TestSuiteImpl(
+        testSuiteBuilder = testSuiteBuilder,
+        sourceContainers = emptyList(),
+        testedVariantComponent = testedVariantComponent,
+        global = mock(GlobalTaskCreationConfig::class.java),
+        variantServices = variantServices,
+        services = mock(TaskCreationServices::class.java),
+        artifacts = mock(ArtifactsImpl::class.java),
+        defaultConfig = mock(DefaultConfig::class.java),
+        manifestDataProviderBuilder = { manifestDataProvider },
+      )
+
+    val testApkSource = mock(TestSuiteSourceSet.TestApk::class.java)
+    `when`(testApkSource.manifestFile).thenReturn(File("fake/path/AndroidManifest.xml"))
+
+    assertThat(testSuiteImpl.instrumentationRunner(testApkSource).get()).isEqualTo("com.example.SuiteRunner")
+  }
+
+  @Test
+  fun testLibrarySuiteInstrumentsItsOwnTestPackage() {
+    val variantServices = createVariantPropertiesApiServices()
+
+    fun createLibrarySuite(inputProperties: Map<String, String>): TestSuiteImpl {
+      val testSuiteBuilder = mock(TestSuiteBuilderImpl::class.java)
+      val agpTestSuite = mock(AgpTestSuiteImpl::class.java)
+      val junitEngineSpec = mock(JUnitEngineSpecForVariantBuilder::class.java)
+      `when`(testSuiteBuilder.testSuite).thenReturn(agpTestSuite)
+      `when`(agpTestSuite.requiresUpdateTask).thenReturn(false)
+      `when`(testSuiteBuilder.junitEngineSpec).thenReturn(junitEngineSpec)
+      `when`(junitEngineSpec.inputProperties)
+        .thenReturn(variantServices.mapPropertyOf(String::class.java, String::class.java, inputProperties))
+
+      val library = mock(VariantCreationConfig::class.java)
+      `when`(library.componentType).thenReturn(ComponentTypeImpl.LIBRARY)
+      `when`(library.applicationId).thenReturn(variantServices.provider { "com.example.lib" })
+      @Suppress("UNCHECKED_CAST")
+      val testedVariantComponent =
+        mock(VariantComponentInfo::class.java) as VariantComponentInfo<VariantBuilder, VariantDslInfo, VariantCreationConfig>
+      `when`(testedVariantComponent.variant).thenReturn(library)
+
+      return TestSuiteImpl(
+        testSuiteBuilder = testSuiteBuilder,
+        sourceContainers = emptyList(),
+        testedVariantComponent = testedVariantComponent,
+        global = mock(GlobalTaskCreationConfig::class.java),
+        variantServices = variantServices,
+        services = mock(TaskCreationServices::class.java),
+        artifacts = mock(ArtifactsImpl::class.java),
+        defaultConfig = mock(DefaultConfig::class.java),
+        manifestDataProviderBuilder = { mock(ManifestDataProvider::class.java) },
+      )
+    }
+
+    val defaultSuite = createLibrarySuite(mapOf("android-test.test-package-id" to ""))
+    assertThat(defaultSuite.testApplicationId.get()).isEqualTo("com.example.lib.test")
+    assertThat(defaultSuite.instrumentationTargetPackageId.get()).isEqualTo("com.example.lib.test")
+
+    val customSuite = createLibrarySuite(mapOf("android-test.test-package-id" to "com.custom.test"))
+    assertThat(customSuite.testApplicationId.get()).isEqualTo("com.custom.test")
+    assertThat(customSuite.instrumentationTargetPackageId.get()).isEqualTo("com.custom.test")
+  }
+
+  @Test
+  fun testTargetDevicesIgnoredOnHostOnlySuite() {
+    val variantServices = createVariantPropertiesApiServices()
+
+    fun createSuite(inputs: Set<AgpTestSuiteInputParameters>): TestSuiteImpl {
+      val testSuiteBuilder = mock(TestSuiteBuilderImpl::class.java)
+      val agpTestSuite = mock(AgpTestSuiteImpl::class.java)
+      val junitEngineSpec = mock(JUnitEngineSpecForVariantBuilder::class.java)
+      val targetBuilder = mock(TestSuiteTargetBuilderImpl::class.java)
+      `when`(testSuiteBuilder.name).thenReturn("mySuite")
+      `when`(testSuiteBuilder.testSuite).thenReturn(agpTestSuite)
+      `when`(agpTestSuite.requiresUpdateTask).thenReturn(false)
+      `when`(testSuiteBuilder.junitEngineSpec).thenReturn(junitEngineSpec)
+      `when`(junitEngineSpec.inputs).thenReturn(inputs.toMutableList())
+      `when`(junitEngineSpec.inputProperties).thenReturn(variantServices.mapPropertyOf(String::class.java, String::class.java, emptyMap()))
+
+      `when`(targetBuilder.name).thenReturn("t1")
+      `when`(targetBuilder.enable).thenReturn(true)
+      `when`(targetBuilder.targetDevices).thenReturn(mutableListOf("pixel6"))
+      `when`(targetBuilder.uniqueName()).thenReturn("pixel6T1")
+      `when`(testSuiteBuilder.targets).thenReturn(mapOf("t1" to targetBuilder))
+
+      val testedVariant = mock(VariantCreationConfig::class.java)
+      `when`(testedVariant.name).thenReturn("debug")
+      @Suppress("UNCHECKED_CAST")
+      val testedVariantComponent =
+        mock(VariantComponentInfo::class.java) as VariantComponentInfo<VariantBuilder, VariantDslInfo, VariantCreationConfig>
+      `when`(testedVariantComponent.variant).thenReturn(testedVariant)
+
+      return TestSuiteImpl(
+        testSuiteBuilder = testSuiteBuilder,
+        sourceContainers = emptyList(),
+        testedVariantComponent = testedVariantComponent,
+        global = mock(GlobalTaskCreationConfig::class.java),
+        variantServices = variantServices,
+        services = mock(TaskCreationServices::class.java),
+        artifacts = mock(ArtifactsImpl::class.java),
+        defaultConfig = mock(DefaultConfig::class.java),
+        manifestDataProviderBuilder = { mock(ManifestDataProvider::class.java) },
+      )
+    }
+
+    val hostSuite = createSuite(setOf(AgpTestSuiteInputParameters.TEST_CLASSES))
+    val hostTarget = hostSuite.targets.getValue("t1")
+    assertThat(hostTarget.targetDevices).isEmpty()
+    assertThat(hostTarget.uniqueName).isEqualTo("t1")
+    assertThat(hostTarget.testTaskName).isEqualTo("testDebugMySuiteT1TestSuite")
+
+    val deviceSuite = createSuite(setOf(AgpTestSuiteInputParameters.TEST_APKS))
+    val deviceTarget = deviceSuite.targets.getValue("t1")
+    assertThat(deviceTarget.targetDevices).containsExactly("pixel6")
+    assertThat(deviceTarget.uniqueName).isEqualTo("pixel6T1")
+    assertThat(deviceTarget.testTaskName).isEqualTo("testDebugMySuitePixel6T1TestSuite")
+  }
+
+  @Test
+  fun testTargetConfigureTestTasksScopesToMatchingTarget() {
+    val recorded = mutableListOf<String>()
+    val dslServices = createDslServices()
+    val suite = dslServices.newInstance(AgpTestSuiteImpl::class.java, "mySuite", dslServices, false)
+
+    suite.apply {
+      targets.apply {
+        create("t1") { it.configureTestTasks { ctx -> recorded.add("stale-t1:${ctx.targetName}") } }
+        remove(getByName("t1"))
+        create("t1").apply { configureTestTasks { ctx -> recorded.add("t1:${ctx.targetName}") } }
+        register("t2") { it.configureTestTasks { ctx -> recorded.add("t2:${ctx.targetName}") } }
+      }
+      configureTestTasks { ctx -> recorded.add("suite:${ctx.targetName}") }
+    }
+
+    assertThat(suite.testTaskConfigActions).hasSize(1)
+    val snapshotByTarget = suite.getTargetTestTaskConfigActions()
+    assertThat(snapshotByTarget.keys).containsExactly("t1", "t2")
+    assertThat(snapshotByTarget.getValue("t1")).hasSize(1)
+    assertThat(snapshotByTarget.getValue("t2")).hasSize(1)
+
+    val variantServices = createVariantPropertiesApiServices()
+    val testSuiteBuilder = mock(TestSuiteBuilderImpl::class.java)
+    val junitEngineSpec = mock(JUnitEngineSpecForVariantBuilder::class.java)
+    `when`(testSuiteBuilder.name).thenReturn("mySuite")
+    `when`(testSuiteBuilder.testSuite).thenReturn(suite)
+    `when`(testSuiteBuilder.junitEngineSpec).thenReturn(junitEngineSpec)
+    `when`(junitEngineSpec.inputProperties).thenReturn(variantServices.mapPropertyOf(String::class.java, String::class.java, emptyMap()))
+
+    @Suppress("UNCHECKED_CAST")
+    val testedVariantComponent =
+      mock(VariantComponentInfo::class.java) as VariantComponentInfo<VariantBuilder, VariantDslInfo, VariantCreationConfig>
+
+    val testSuiteImpl =
+      TestSuiteImpl(
+        testSuiteBuilder = testSuiteBuilder,
+        sourceContainers = emptyList(),
+        testedVariantComponent = testedVariantComponent,
+        global = mock(GlobalTaskCreationConfig::class.java),
+        variantServices = variantServices,
+        services = mock(TaskCreationServices::class.java),
+        artifacts = mock(ArtifactsImpl::class.java),
+        defaultConfig = mock(DefaultConfig::class.java),
+        manifestDataProviderBuilder = { mock(ManifestDataProvider::class.java) },
+      )
+    testSuiteImpl.configureTestTasks { ctx -> recorded.add("variant:${ctx.targetName}") }
+
+    // Post-construction DSL mutations must not leak into an already constructed TestSuiteImpl.
+    suite.configureTestTasks { ctx -> recorded.add("late-suite:${ctx.targetName}") }
+    suite.targets.getByName("t1").configureTestTasks { ctx -> recorded.add("late-t1:${ctx.targetName}") }
+
+    fun ctxFor(name: String) =
+      object : TestTaskContext {
+        override val targetName: String = name
+        override val isUpdateTask: Boolean = false
+        override val suiteName: String = "mySuite"
+        override val targetedVariant: String = "debug"
+        override val targetedDevices: Collection<String> = emptyList()
+      }
+
+    fun configuredActionsFor(targetName: String): List<Action<GradleTest>> {
+      val actions = mutableListOf<Action<GradleTest>>()
+      @Suppress("UNCHECKED_CAST") val taskProvider = mock(TaskProvider::class.java) as TaskProvider<GradleTest>
+      `when`(taskProvider.configure(any())).thenAnswer { invocation ->
+        actions.add(invocation.getArgument(0))
+        Unit
+      }
+      testSuiteImpl.runTestTaskConfigurationActions(ctxFor(targetName), taskProvider)
+      return actions
+    }
+
+    val dummyTask = mock(GradleTest::class.java)
+
+    val t1Actions = configuredActionsFor("t1")
+    assertThat(t1Actions).hasSize(3)
+    t1Actions.forEach { it.execute(dummyTask) }
+    assertThat(recorded).containsExactly("suite:t1", "t1:t1", "variant:t1").inOrder()
+
+    recorded.clear()
+    val t2Actions = configuredActionsFor("t2")
+    assertThat(t2Actions).hasSize(3)
+    t2Actions.forEach { it.execute(dummyTask) }
+    assertThat(recorded).containsExactly("suite:t2", "t2:t2", "variant:t2").inOrder()
+
+    recorded.clear()
+    val t3Actions = configuredActionsFor("t3")
+    assertThat(t3Actions).hasSize(2)
+    t3Actions.forEach { it.execute(dummyTask) }
+    assertThat(recorded).containsExactly("suite:t3", "variant:t3").inOrder()
   }
 }

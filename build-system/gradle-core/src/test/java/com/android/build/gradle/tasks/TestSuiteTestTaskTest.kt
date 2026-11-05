@@ -18,7 +18,10 @@ package com.android.build.gradle.tasks
 
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.testsuites.TestEngineInputProperty
+import com.android.build.gradle.internal.dsl.ManagedDevices
 import com.android.build.gradle.internal.fixtures.ProjectFactory
+import com.android.build.gradle.internal.resolveTargetDevices
+import com.android.build.gradle.internal.services.createDslServices
 import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
 import com.android.builder.testing.api.DeviceConnector
 import com.android.builder.testing.api.DeviceException
@@ -26,7 +29,9 @@ import com.android.builder.testing.api.DeviceProvider
 import com.google.common.truth.Truth.assertThat
 import java.util.Properties
 import java.util.concurrent.ExecutionException
+import java.util.regex.Pattern
 import kotlin.test.assertFailsWith
+import org.gradle.api.InvalidUserDataException
 import org.gradle.api.tasks.VerificationException
 import org.junit.Rule
 import org.junit.Test
@@ -146,7 +151,12 @@ class TestSuiteTestTaskTest {
   fun executeTests_noDevice_notifiesNoDeviceListeners() {
     val project = ProjectFactory.project
     val task = project.tasks.register("testSuiteTestTaskWithoutDevice", TestSuiteTestTask::class.java).get()
-    task.resultsDir.set(folder.newFolder())
+    val resultsDir = folder.newFolder().also { it.resolve("TEST-stale-engine.xml").writeText("<testsuite/>") }
+    val junitXmlDir = folder.newFolder().also { it.resolve("TEST-stale-gradle.xml").writeText("<testsuite/>") }
+    val xmlResultsDir = folder.newFolder().also { it.resolve("TEST-stale-aggregated.xml").writeText("<testsuite/>") }
+    task.resultsDir.set(resultsDir)
+    task.reports.junitXml.outputLocation.set(junitXmlDir)
+    task.xmlResultsDirectory.set(xmlResultsDir)
     task.coverageDir.set(folder.newFolder())
     task.logFile.set(folder.newFile())
     task.streamingOutputFile.set(folder.newFile())
@@ -162,6 +172,139 @@ class TestSuiteTestTaskTest {
     assertFailsWith<DeviceException> { task.executeTests() }
 
     assertThat(notified).isTrue()
+    assertThat(resultsDir.exists()).isFalse()
+    assertThat(junitXmlDir.exists()).isFalse()
+    assertThat(xmlResultsDir.listFiles()).isEmpty()
+  }
+
+  @Test
+  fun executeTests_connectedDevicesExcluded_doesNotQueryConnectedDevices() {
+    val project = ProjectFactory.project
+    val task = project.tasks.register("testSuiteTestTaskManagedDevicesOnly", TestSuiteTestTask::class.java).get()
+    task.resultsDir.set(folder.newFolder())
+    task.coverageDir.set(folder.newFolder())
+    task.logFile.set(folder.newFile())
+    task.streamingOutputFile.set(folder.newFile())
+    task.engineInputParameters.add(TestSuiteTestTask.AgpTestSuiteInputParameter(AgpTestSuiteInputParameters.TEST_APKS, project.files()))
+    task.includeConnectedDevices.set(false)
+    val deviceProvider = RecordingDeviceProvider()
+    DeviceProviderInstrumentTestTask.DeviceProviderFactory::class
+      .java
+      .getDeclaredField("deviceProvider")
+      .apply { isAccessible = true }
+      .set(task.deviceProviderFactory, deviceProvider)
+    var notified = false
+    task.addNoDeviceListener { notified = true }
+
+    // No managed device is configured, so there is no device to run the tests on.
+    val thrown = assertFailsWith<DeviceException> { task.executeTests() }
+
+    assertThat(deviceProvider.initCalled).isFalse()
+    assertThat(thrown).hasMessageThat().isEqualTo("No managed devices available!")
+    assertThat(notified).isTrue()
+  }
+
+  @Test
+  fun testHostJarJvmArgumentProvider() {
+    val project = ProjectFactory.project
+    val providerJava17 = HostJarJvmArgumentProvider(project.providers.provider { true })
+    assertThat(providerJava17.asArguments()).containsExactly("--add-opens=java.base/java.io=ALL-UNNAMED")
+
+    val providerJava11 = HostJarJvmArgumentProvider(project.providers.provider { false })
+    assertThat(providerJava11.asArguments()).isEmpty()
+  }
+
+  @Test
+  fun buildTestsRegexFromFilter_translatesGradlePatterns() {
+    fun matches(regex: String, testId: String): Boolean = Pattern.compile(regex).matcher(testId).find()
+
+    assertThat(TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), emptySet(), emptySet())).isNull()
+    assertThat(TestSuiteTestTask.buildTestsRegexFromFilter(setOf("*"), setOf("*"), emptySet())).isNull()
+
+    val exactClass = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("com.example.MyTest"), emptySet())!!
+    assertThat(matches(exactClass, "com.example.MyTest#testOne")).isTrue()
+    assertThat(matches(exactClass, "com.example.MyTestOther#testOne")).isFalse()
+
+    val classAndMethod = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("com.example.MyTest.testOne"), emptySet())!!
+    assertThat(matches(classAndMethod, "com.example.MyTest#testOne")).isTrue()
+    assertThat(matches(classAndMethod, "com.example.MyTest#testOne[alpha]")).isTrue()
+    assertThat(matches(classAndMethod, "com.example.MyTest#testOneMore")).isFalse()
+
+    val paramVariant = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("com.example.MyTest.testOne[alpha]"), emptySet())!!
+    assertThat(matches(paramVariant, "com.example.MyTest#testOne[alpha]")).isTrue()
+    assertThat(matches(paramVariant, "com.example.MyTest#testOne[beta]")).isFalse()
+
+    val simpleClass = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("MyTest"), emptySet())!!
+    assertThat(matches(simpleClass, "com.example.MyTest#testOne")).isTrue()
+    assertThat(matches(simpleClass, "com.example.OtherMyTest#testOne")).isFalse()
+
+    val simpleClassAndMethod = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("MyTest.testOne"), emptySet())!!
+    assertThat(matches(simpleClassAndMethod, "com.example.MyTest#testOne")).isTrue()
+
+    val upperCaseMethod = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("com.example.MyTest.Given_when_then"), emptySet())!!
+    assertThat(matches(upperCaseMethod, "com.example.MyTest#Given_when_then")).isTrue()
+
+    val wildcardClassAndMethod = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("*MyTest.test*"), emptySet())!!
+    assertThat(matches(wildcardClassAndMethod, "com.example.MyTest#testOne")).isTrue()
+    assertThat(matches(wildcardClassAndMethod, "com.example.MyTest#other")).isFalse()
+
+    val lowerCaseName = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("testOne"), emptySet())!!
+    assertThat(matches(lowerCaseName, "com.example.MyTest#testOne")).isFalse()
+
+    val pkgWildcard = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("com.example.*"), emptySet())!!
+    assertThat(matches(pkgWildcard, "com.example.MyTest#testOne")).isTrue()
+    assertThat(matches(pkgWildcard, "com.example.sub.MyTest#testOne")).isTrue()
+    assertThat(matches(pkgWildcard, "com.other.MyTest#testOne")).isFalse()
+
+    val nestedClass = TestSuiteTestTask.buildTestsRegexFromFilter(emptySet(), setOf("com.example.Outer\$Inner.testOne"), emptySet())!!
+    assertThat(matches(nestedClass, "com.example.Outer\$Inner#testOne")).isTrue()
+
+    val intersectedAndExcluded =
+      TestSuiteTestTask.buildTestsRegexFromFilter(
+        includePatterns = setOf("com.example.*"),
+        commandLineIncludePatterns = setOf("*MyTest*"),
+        excludePatterns = setOf("com.example.MyTest.flakyTest"),
+      )!!
+    assertThat(matches(intersectedAndExcluded, "com.example.MyTest#stableTest")).isTrue()
+    assertThat(matches(intersectedAndExcluded, "com.example.MyTest#flakyTest")).isFalse()
+    assertThat(matches(intersectedAndExcluded, "com.other.MyTest#stableTest")).isFalse()
+  }
+
+  @Test
+  fun resolveTargetDevices_resolvesLocalDevicesAndGroupsAndDeduplicates() {
+    val dslServices = createDslServices()
+    val managedDevices = ManagedDevices(dslServices)
+    val pixel6 = managedDevices.localDevices.create("pixel6") { it.device = "Pixel 6" }
+    val pixel8 = managedDevices.localDevices.create("pixel8") { it.device = "Pixel 8" }
+    managedDevices.groups.create("phones") {
+      it.targetDevices.add(pixel6)
+      it.targetDevices.add(pixel8)
+    }
+
+    val resolved = managedDevices.resolveTargetDevices(listOf("phones", "pixel6"))
+    assertThat(resolved.map { it.name }).containsExactly("pixel6", "pixel8").inOrder()
+
+    val missing = assertFailsWith<InvalidUserDataException> { managedDevices.resolveTargetDevices(listOf("unknownGroup")) }
+    assertThat(missing.message).contains("Target device or device group 'unknownGroup' was not found")
+  }
+
+  /** Records whether the connected devices were queried. */
+  private class RecordingDeviceProvider : DeviceProvider() {
+    var initCalled = false
+
+    override fun getName() = "recording"
+
+    override fun init() {
+      initCalled = true
+    }
+
+    override fun terminate() {}
+
+    override fun getDevices(): List<DeviceConnector> = emptyList()
+
+    override fun getTimeoutInMs() = 0
+
+    override fun isConfigured() = true
   }
 
   /** Finds no device, as when none is connected. */

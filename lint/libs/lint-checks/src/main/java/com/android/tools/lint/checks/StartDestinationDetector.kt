@@ -78,7 +78,6 @@ class StartDestinationDetector : ResourceXmlDetector() {
     if (destinationAttrValue == null || destinationAttrValue.isBlank()) {
       context.report(ISSUE, element, context.getNameLocation(element), "No start destination specified")
     } else {
-      // TODO(namespaces): Support namespaces in ids
       val url = ResourceUrl.parse(destinationAttrValue)
       if (url == null || url.type != ResourceType.ID) {
         context.report(ISSUE, element, context.getNameLocation(element), "`startDestination` must be an id")
@@ -93,7 +92,7 @@ class StartDestinationDetector : ResourceXmlDetector() {
           val repository =
             if (context.isGlobalAnalysis()) client.getResources(context.mainProject, LOCAL_DEPENDENCIES)
             else client.getResources(context.project, ResourceRepositoryScope.PROJECT_ONLY)
-          val items = repository.getResources(ResourceNamespace.TODO(), includedUrl.type, includedUrl.name)
+          val items = repository.getResources(ResourceNamespace.RES_AUTO, includedUrl.type, includedUrl.name)
           if (items.isEmpty() && !context.isGlobalAnalysis()) {
             // The included layout is in another module; in that case, we can't check it.
             return

@@ -52,7 +52,10 @@ import java.util.jar.JarFile;
  */
 public class TestUtils {
 
-    /** Kotlin Gradle plugin version that AGP depends on. */
+    /** Minimum Kotlin Gradle plugin version that AGP supports and compiles against. */
+    public static final String MINIMUM_BUILT_IN_KOTLIN_VERSION = "2.2.10";
+
+    /** Default Kotlin Gradle plugin version that AGP recommends using. */
     public static final String BUILT_IN_KOTLIN_VERSION = "2.2.10";
 
     /**
@@ -62,7 +65,7 @@ public class TestUtils {
      * <p>This version needs to be present in prebuilts for tests to pass (see
      * tools/base/bazel/README.md).
      */
-    public static final String KOTLIN_VERSION_FOR_TESTS = "2.5.0-Beta1";
+    public static final String KOTLIN_VERSION_FOR_TESTS = "2.5.0-Beta2";
 
     /** KSP version used by AGP integration tests. */
     public static final String KSP_VERSION_FOR_TESTS = "2.2.20-RC-2.0.2";
@@ -96,7 +99,7 @@ public class TestUtils {
      * <p>If changing this value, also update
      * //tools/base/build-system:android_platform_for_agp_unit_tests
      */
-    public static final int ANDROID_PLATFORM_FOR_AGP_UNIT_TESTS = 35;
+    public static final int ANDROID_PLATFORM_FOR_AGP_UNIT_TESTS = 36;
 
     /**
      * Unix file-mode mask indicating that the file is executable by owner, group, and other.

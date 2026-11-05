@@ -18,10 +18,11 @@ package com.android.tools.ui.inspector.deploy
 
 import com.android.adblib.DeviceInfo
 import com.android.adblib.DeviceList
-import com.android.adblib.DevicePropertyNames
 import com.android.adblib.DeviceSelector
 import com.android.adblib.DeviceState
 import com.android.adblib.testing.FakeAdbSession
+import com.android.sdklib.AndroidApiLevel
+import com.android.sdklib.AndroidVersion
 import com.android.tools.ui.inspector.InjectionManagerFactory
 import com.android.tools.ui.inspector.LogLevel
 import com.android.tools.ui.inspector.RecordingLogger
@@ -36,6 +37,7 @@ import com.android.tools.ui.inspector.client.ComposeInspectorResolution
 import com.android.tools.ui.inspector.client.InspectorCrashException
 import com.android.tools.ui.inspector.common.FramingProtocol
 import com.android.tools.ui.inspector.common.ProtocolConstants
+import com.android.tools.ui.inspector.device.DEVICE_METADATA_SHELL_COMMAND
 import com.android.tools.ui.inspector.device.PROCESS_PACKAGES_SHELL_COMMAND
 import com.android.tools.ui.inspector.device.TOP_ACTIVITY_SHELL_COMMAND
 import com.android.tools.ui.inspector.deviceArtifactsInjectionManagerFactory
@@ -168,8 +170,7 @@ class InjectionManagerTest {
       )
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
     // Mock expected shell commands for the injection flow
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "run-as $packageName pwd", "/data/data/$packageName\n")
     val setupCmd = installCommand()
@@ -190,8 +191,7 @@ class InjectionManagerTest {
   fun testInjectAndAttach_reconnectsToRunningServer() = runTest {
     val injectionManager = createInjectionManager()
     // Only the commands of the reconnect path are configured: any injection-only command (run-as, pushes, attach) fails as unconfigured.
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     // A realistic /proc/net/unix line: the abstract socket name is the last field, with a leading '@'.
     fakeSession.deviceServices.configureShellCommand(
@@ -215,8 +215,7 @@ class InjectionManagerTest {
   @Test
   fun testInjectAndAttach_reconnectStillEnablesDebugViewAttributes() = runTest {
     val injectionManager = createInjectionManager()
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "cat /proc/net/unix", "${socketName("1234")}\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, readSettingsCmd, "null\n$settingsSeparator\nnull\n")
@@ -433,8 +432,7 @@ class InjectionManagerTest {
         tempFileSuffixGenerator = { "test.tmp" },
       )
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "run-as $packageName pwd", "/data/data/$packageName\n")
 
@@ -481,8 +479,7 @@ class InjectionManagerTest {
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
     // Mock expected shell commands for the injection flow
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "run-as $packageName pwd", "/data/data/$packageName\n")
 
@@ -791,8 +788,7 @@ class InjectionManagerTest {
       InjectionManager(testSession, deviceSerial, packageName, null, logger, agentPathResolver, dummyJar, dummyPayload, dummyViewInspector)
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
 
     // Configure run-as pwd to fail
@@ -822,8 +818,7 @@ class InjectionManagerTest {
       InjectionManager(testSession, deviceSerial, packageName, null, logger, agentPathResolver, dummyJar, dummyPayload, dummyViewInspector)
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "pm list packages -U --user 0", "package:$packageName uid:10123\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "run-as $packageName pwd", "/data/data/$packageName\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "ps -A -o PID,UID,NAME", "PID UID NAME\n")
@@ -1061,8 +1056,7 @@ class InjectionManagerTest {
       InjectionManager(testSession, deviceSerial, packageName, null, logger, agentPathResolver, dummyJar, dummyPayload, dummyViewInspector)
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "pm list packages -U --user 0", "package:$packageName uid:10123\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "run-as $packageName pwd", "/data/data/$packageName\n")
 
@@ -1080,8 +1074,7 @@ class InjectionManagerTest {
   @Test
   fun testInjectAndAttach_packageNotInstalledPreservesAccessError() = runTest {
     val injectionManager = createInjectionManager()
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "pm list packages -U --user 0", "")
 
     var exception: IllegalStateException? = null
@@ -1104,8 +1097,7 @@ class InjectionManagerTest {
   @Test
   fun testInjectAndAttach_pmAdbExceptionPropagates() = runTest {
     val injectionManager = createInjectionManager()
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
 
     try {
       injectionManager.injectAndAttach(needsDebugViewAttributes = false, mode = InjectionMode.FORCE_FULL_INJECTION)
@@ -1227,8 +1219,7 @@ class InjectionManagerTest {
       InjectionManager(testSession, deviceSerial, packageName, null, logger, agentPathResolver, dummyJar, dummyPayload, dummyViewInspector)
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n27\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n27\n")
 
     try {
       injectionManager.injectAndAttach(needsDebugViewAttributes = false, mode = InjectionMode.FORCE_FULL_INJECTION)
@@ -1245,8 +1236,7 @@ class InjectionManagerTest {
       InjectionManager(testSession, deviceSerial, packageName, null, logger, agentPathResolver, dummyJar, dummyPayload, dummyViewInspector)
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\ninvalid_sdk\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\ninvalid_sdk\n")
 
     try {
       injectionManager.injectAndAttach(needsDebugViewAttributes = false, mode = InjectionMode.FORCE_FULL_INJECTION)
@@ -1262,8 +1252,7 @@ class InjectionManagerTest {
       InjectionManager(testSession, deviceSerial, packageName, null, logger, agentPathResolver, dummyJar, dummyPayload, dummyViewInspector)
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
 
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "\n30\n")
 
     try {
       injectionManager.injectAndAttach(needsDebugViewAttributes = false, mode = InjectionMode.FORCE_FULL_INJECTION)
@@ -1334,8 +1323,7 @@ class InjectionManagerTest {
         tempFileSuffixGenerator = { "test.tmp" },
       )
     val deviceSelector = DeviceSelector.fromSerialNumber(deviceSerial)
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     // ps returns two PIDs with the package UID: 5678 (secondary process) and 1234 (main UI process).
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "pm list packages -U --user 0", "package:$packageName uid:10123\n")
     fakeSession.deviceServices.configureShellCommand(
@@ -1677,8 +1665,7 @@ class InjectionManagerTest {
     Files.write(overrideJar, byteArrayOf(1, 2, 3))
     val overrideToken = "1234_" + computeArtifactDigests(dummyAgent, dummyJar, dummyPayload, dummyViewInspector, overrideJar).combined
     val injectionManager = createInjectionManager(composeInspectorOverrideJarPath = overrideJar)
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "cat /proc/net/unix", "ui_inspector_$overrideToken\n")
 
@@ -1837,6 +1824,62 @@ class InjectionManagerTest {
     assertThat(composeConnected).isTrue()
     assertThat(testDeviceServices.recordedSyncSends).isEmpty()
     assertThat(composeCreateCmd.await().createInspector.dexPath).isEqualTo(overrideRemotePath)
+  }
+
+  @Test
+  fun testInjectAndAttach_fullInjection_reportsTheDeviceVersion() = runTest {
+    configureSuccessfulInjection(deviceMetadata = "arm64-v8a\n36\n36.1\nCinnamonBun\n")
+
+    val result = createInjectionManager().injectAndAttach(needsDebugViewAttributes = false, mode = InjectionMode.FORCE_FULL_INJECTION)
+
+    assertThat(result).isEqualTo(InjectionResult.Injected("12345", AndroidVersion(AndroidApiLevel(36, 1), "CinnamonBun", null, true)))
+  }
+
+  @Test
+  fun testInjectAndAttach_reconnect_reportsTheDeviceVersion() = runTest {
+    configureSuccessfulInjection(deviceMetadata = "arm64-v8a\n37\n37.0\nREL\n")
+
+    val result = createInjectionManager().injectAndAttach(needsDebugViewAttributes = false, mode = InjectionMode.RECONNECT_IF_AVAILABLE)
+
+    assertThat(result).isEqualTo(InjectionResult.Reconnected("12345", AndroidVersion(AndroidApiLevel(37, 0), null, null, true)))
+  }
+
+  @Test
+  fun testRunWithConnectedInspectors_unsupportedComposeVersion_failsWithoutRetrying() = runBlocking {
+    // A reused server on an Android 17 device, in an app with a Compose version whose inspector is not supported there.
+    configureSuccessfulInjection(deviceMetadata = "arm64-v8a\n37\n37.0\nREL\n")
+    val viewJarRemotePath = "$STAGING_DIR/view-inspector.$EMPTY_FILE_DIGEST.jar"
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, statProbeCommand(viewJarRemotePath), "8124 $viewJarRemotePath\n")
+    val liveServer = ServerSocket(0)
+    val serverThread = startScriptedLiveAgent(liveServer, composeVersion = "1.10.6")
+    testHostServices.queuedForwardPorts.add(liveServer.localPort.toString())
+
+    var thrown: Exception? = null
+    val logged = loggedDuring {
+      try {
+        runWithConnectedInspectorsForTest { _, _ -> fail("The block must not run when the Compose version is not supported") }
+        fail("Expected the unsupported Compose version to fail the run")
+      } catch (e: Exception) {
+        thrown = e
+      }
+    }
+    serverThread.join(5000)
+    liveServer.close()
+
+    assertThat(thrown).isInstanceOf(IOException::class.java)
+    assertThat(thrown!!.message)
+      .isEqualTo(
+        "Compose version not supported: the app uses androidx.compose.ui:ui:1.10.6, whose Compose inspector is not supported on " +
+          "Android 17 and later. Update Compose to 1.11.0 or later."
+      )
+    assertThat(thrown!!.suppressed).isEmpty()
+    // A single attempt, on the reused server, which removed its forward. Nothing was pushed: not even the Compose inspector jar.
+    assertThat(logged).doesNotContain("attaching the agent again")
+    assertThat(testHostServices.recordedForwardCalls).hasSize(1)
+    assertThat(testHostServices.recordedKillForwardCalls).hasSize(1)
+    assertThat(testDeviceServices.recordedSyncSends).isEmpty()
+    assertThat(fakeSession.deviceServices.shellV2Requests.map { it.command }.filter { it.startsWith("cmd activity attach-agent") })
+      .isEmpty()
   }
 
   @Test
@@ -2008,8 +2051,7 @@ class InjectionManagerTest {
 
   @Test
   fun testRunWithConnectedInspectors_probeReadFailure_propagates() = runBlocking {
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, "arm64-v8a\n30\n")
     configurePackageUidAndProcesses()
     // A failing /proc/net/unix read is not authoritative absence: it must fail the run, not silently fall through to a full injection.
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "cat /proc/net/unix", stdout = "", stderr = "boom", exitCode = 1)
@@ -2278,16 +2320,19 @@ class InjectionManagerTest {
   private fun processRecordBlock(pid: String, packageList: String) =
     "  *APP* UID 10123 ProcessRecord{abc123 $pid:process.name/u0a123}\n    packageList={$packageList}\n"
 
-  /** Configures every shell command of the happy-path injection flow, except the debug-view-attributes settings commands. */
+  /**
+   * Configures every shell command of the happy-path injection flow, except the debug-view-attributes settings commands. The device answers
+   * [DEVICE_METADATA_SHELL_COMMAND] with [deviceMetadata].
+   */
   private fun configureSuccessfulInjection(
     targetPackage: String = packageName,
     pid: String = "1234",
     processName: String = targetPackage,
     token: String = serverToken(pid),
     socketGrepOutput: String = "ui_inspector_$token\n",
+    deviceMetadata: String = "arm64-v8a\n30\n",
   ) {
-    val metadataCmd = "getprop ${DevicePropertyNames.RO_PRODUCT_CPU_ABI} && getprop ${DevicePropertyNames.RO_BUILD_VERSION_SDK}"
-    fakeSession.deviceServices.configureShellCommand(deviceSelector, metadataCmd, "arm64-v8a\n30\n")
+    fakeSession.deviceServices.configureShellCommand(deviceSelector, DEVICE_METADATA_SHELL_COMMAND, deviceMetadata)
     configurePackageUidAndProcesses(targetPackage, processOutput = "PID UID NAME\n$pid 10123 $processName\n")
     fakeSession.deviceServices.configureShellCommand(deviceSelector, "run-as $targetPackage pwd", "/data/data/$targetPackage\n")
     val digests = computeArtifactDigests(dummyAgent, dummyJar, dummyPayload, dummyViewInspector)

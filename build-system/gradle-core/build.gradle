@@ -150,6 +150,7 @@ dependencies {
     implementation libs.com.android.tools.ddms.ddmlib
     implementation project(':base:build-system:aapt2-proto')
     implementation project(':base:build-system:aaptcompiler')
+    implementation libs.com.android.tools.build.standaloneTools
     implementation libs.com.android.tools.analyticsLibrary.crash
     implementation libs.com.android.tools.analyticsLibrary.shared
     implementation libs.com.android.tools.lint.lintModel
@@ -170,20 +171,12 @@ dependencies {
     implementation libs.asm.analysis
     implementation libs.asm.commons
     implementation libs.asm.util
-    implementation libs.jaxb.runtime
     implementation libs.jopt
     implementation libs.bundle.tool
     implementation libs.jetifier.core
     implementation libs.jetifier.processor
     implementation libs.javapoet
     implementation libs.kotlin.gradle.plugin
-    constraints {
-        // AGP doesn't directly depend on KSP, but if KSP is used, it needs to match the KGP version
-        //noinspection ForeignDelegate
-        implementation(libs.ksp.gradle.plugin) {
-            because("KSP version needs to match KGP version")
-        }
-    }
     implementation libs.protobuf
     implementation libs.protobuf.util
     implementation libs.gson

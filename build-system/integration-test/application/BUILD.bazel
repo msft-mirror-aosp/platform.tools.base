@@ -1,7 +1,7 @@
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library")
 load("//tools/base/bazel:maven.bzl", "maven_repository")
 load("//tools/base/bazel:repo_map.bzl", "repo_map_properties")
-load("//tools/base/build-system/integration-test:common-dependencies.bzl", "BUILT_IN_KOTLIN_VERSION", "KGP_1_8_10", "KGP_1_9_22", "KGP_VERSION_FOR_TESTS")
+load("//tools/base/build-system/integration-test:common-dependencies.bzl", "KGP_1_8_10", "KGP_1_9_22", "KGP_VERSION_FOR_TESTS")
 load("//tools/base/build-system/integration-test:integration-test.bzl", "gradle_integration_test", "single_gradle_integration_test", "single_gradle_integration_test_per_source")
 load("//tools/base/build-system/integration-test/connected:connected-test.bzl", "gradle_connected_test")
 
@@ -107,7 +107,6 @@ TEST_DATA = [
     "//tools/base/build-system/integration-test:test-projects/genFolderApi2",
     "//tools/base/build-system/integration-test:test-projects/genFolderApi2Old",
     "//tools/base/build-system/integration-test:test-projects/genFolderApiOld",
-    "//tools/base/build-system/integration-test:test-projects/gradleDeclarative",
     "//tools/base/build-system/integration-test:test-projects/jacocoOnlySubprojectBuildScriptDependency",
     "//tools/base/build-system/integration-test:test-projects/jarjarIntegration",
     "//tools/base/build-system/integration-test:test-projects/jetifier",
@@ -279,7 +278,6 @@ single_gradle_integration_test_per_source(
             "src/test/java/com/android/build/gradle/integration/application/ComposeHelloWorldTest.kt",
             "src/test/java/com/android/build/gradle/integration/compose/**",
             "src/test/java/com/android/build/gradle/integration/api/R8VersionCheckTest.kt",
-            "src/test/java/com/android/build/gradle/integration/declarative/GradleDeclarativeTest.kt",
         ],
     ),
     data = AUTOMATIC_TEST_DATA,
@@ -301,29 +299,6 @@ single_gradle_integration_test_per_source(
         "//tools/base/build-system/previous-versions:3.5.0",
     ],
     resources = [":repo_map"] + glob(["src/test/resources/**"]),
-    deps = TEST_DEPS,
-)
-
-DECLARATIVE_TESTS = [
-    "src/test/java/com/android/build/gradle/integration/declarative/GradleDeclarativeTest.kt",
-]
-
-gradle_integration_test(
-    name = "declarative-tests",
-    srcs = glob(
-        include = DECLARATIVE_TESTS,
-    ),
-    data = AUTOMATIC_TEST_DATA,
-    maven_repo_zips = [
-        "//tools/base/build-system:declarative_android_gradle_plugin",
-    ],
-    maven_repos = [
-        "//tools/base/build-system:gradle-runtime-maven",
-        "//tools/base/build-system:android_gradle_plugin_runtime_dependencies",
-        "//tools/base/build-system/integration-test/application:prebuilts",
-        "//tools/base/build-system/integration-test:kotlin_gradle_plugin_prebuilts",
-    ],
-    resources = glob(["src/test/resources/**"]),
     deps = TEST_DEPS,
 )
 
@@ -514,6 +489,9 @@ maven_repository(
         "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.2.10",
         "@maven//:org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.2.10",
         "@maven//:org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.2.10",
+        "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.4.20",
+        "@maven//:org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.4.20",
+        "@maven//:org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.4.20",
     ],
     visibility = [":__subpackages__"],
 )
@@ -668,10 +646,12 @@ single_gradle_integration_test_per_source(
         "//tools/base/build-system/integration-test:support_library_latest",
         "//tools/base/build-system/integration-test:kotlin_gradle_plugin_prebuilts",
         "//tools/base/build-system/integration-test/application:prebuilts",
-        "//tools/base/build-system/integration-test/application:older_version_of_r8",
+        "//tools/base/build-system/integration-test/application:r8_for_version_override",
     ],
     resources = glob(["src/test/resources/**"]),
-    deps = TEST_DEPS,
+    deps = TEST_DEPS + [
+        "//tools/base/build-system/builder-r8",
+    ],
 )
 
 kotlin_library(
@@ -831,9 +811,11 @@ SUITES_FIXTURE = [
 maven_repository(
     name = "compose_desktop_prebuilts",
     artifacts = [
+        "@maven//:androidx.compose.runtime.runtime-desktop_1.10.0",
         "@maven//:androidx.compose.runtime.runtime-desktop_1.7.0",
         "@maven//:androidx.compose.ui.ui-tooling-preview-desktop_1.7.0",
         "@maven//:androidx.compose.ui.ui-tooling-preview_1.7.0",
+        "@maven//:androidx.compose.runtime.runtime_1.10.0",
         "@maven//:androidx.compose.runtime.runtime_1.7.0",
         "@maven//:androidx.compose.ui.ui-tooling-preview-android_1.7.0",
     ],
@@ -1157,6 +1139,15 @@ single_gradle_integration_test(
     deps = TEST_DEPS,
 )
 
+# The R8 version AGP was built with, for tests that set android.r8.versionOverride, which must not be older than that version.
+maven_repository(
+    name = "r8_for_version_override",
+    artifacts = [
+        "@maven//:com.android.tools.r8",
+    ],
+    visibility = ["__subpackages__"],
+)
+
 maven_repository(
     name = "older_version_of_r8",
     # keep sorted
@@ -1294,8 +1285,11 @@ maven_repository(
         "@maven//:org.jdeferred.jdeferred-android-aar_1.2.3",
         "@maven//:org.jetbrains.dokka.javadoc-plugin_2.2.0",
         "@maven//:org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.2.10",
+        "@maven//:org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.4.20",
         "@maven//:org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.2.10",
-        "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_" + BUILT_IN_KOTLIN_VERSION,
+        "@maven//:org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.4.20",
+        "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.2.10",
+        "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.4.20",
         "@maven//:org.jetbrains.kotlin.kotlin-compiler-embeddable_1.8.10",
         "@maven//:org.jetbrains.kotlin.kotlin-reflect_2.3.20",
         "@maven//:org.jetbrains.kotlin.kotlin-stdlib_2.3.20",

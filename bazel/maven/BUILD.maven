@@ -4338,10 +4338,10 @@ maven_import(
 )
 
 maven_artifact(
-    name = "com.android.tools.r8_9.6.0-alpha08",
-    pom = "com/android/tools/r8/9.6.0-alpha08/r8-9.6.0-alpha08.pom",
+    name = "com.android.tools.r8_9.6.0-alpha09",
+    pom = "com/android/tools/r8/9.6.0-alpha09/r8-9.6.0-alpha09.pom",
     repo_root_path = "",
-    repo_path = "com/android/tools/r8/9.6.0-alpha08",
+    repo_path = "com/android/tools/r8/9.6.0-alpha09",
     visibility = ["//visibility:public"],
 )
 
@@ -4349,12 +4349,12 @@ maven_import(
     name = "com.android.tools.r8",
     classifiers = [],
     jars = [
-        "com/android/tools/r8/9.6.0-alpha08/r8-9.6.0-alpha08.jar"
+        "com/android/tools/r8/9.6.0-alpha09/r8-9.6.0-alpha09.jar"
     ],
     original_deps = [],
-    pom = "com/android/tools/r8/9.6.0-alpha08/r8-9.6.0-alpha08.pom",
+    pom = "com/android/tools/r8/9.6.0-alpha09/r8-9.6.0-alpha09.pom",
     repo_root_path = "",
-    repo_path = "com/android/tools/r8/9.6.0-alpha08",
+    repo_path = "com/android/tools/r8/9.6.0-alpha09",
     visibility = ["//visibility:public"],
 )
 
@@ -4868,7 +4868,7 @@ maven_artifact(
     repo_root_path = "",
     repo_path = "com/github/rholder/guava-retrying/2.0.0",
     deps = [
-        "com.google.guava.guava_33.4.0-jre",
+        "com.google.guava.guava_33.7.2-jre",
         "com.google.code.findbugs.jsr305_2.0.2",
     ],
     visibility = ["//visibility:public"],
@@ -4885,7 +4885,7 @@ maven_import(
         "com.google.code.findbugs.jsr305",
     ],
     original_deps = [
-        "com.google.guava.guava_33.4.0-jre",
+        "com.google.guava.guava_33.7.2-jre",
         "com.google.code.findbugs.jsr305_2.0.2",
     ],
     pom = "com/github/rholder/guava-retrying/2.0.0/guava-retrying-2.0.0.pom",
@@ -5457,14 +5457,16 @@ maven_import(
 )
 
 maven_artifact(
-    name = "com.google.crypto.tink.tink_1.7.0",
-    pom = "com/google/crypto/tink/tink/1.7.0/tink-1.7.0.pom",
+    name = "com.google.crypto.tink.tink_1.15.0",
+    pom = "com/google/crypto/tink/tink/1.15.0/tink-1.15.0.pom",
     repo_root_path = "",
-    repo_path = "com/google/crypto/tink/tink/1.7.0",
+    repo_path = "com/google/crypto/tink/tink/1.15.0",
     parent = "org.sonatype.oss.oss-parent_7",
     deps = [
-        "com.google.protobuf.protobuf-java_3.19.3",
-        "com.google.code.gson.gson_2.8.9",
+        "com.google.code.findbugs.jsr305_3.0.2",
+        "com.google.code.gson.gson_2.10.1",
+        "com.google.errorprone.error_prone_annotations_2.22.0",
+        "com.google.protobuf.protobuf-java_3.25.3",
     ],
     visibility = ["//visibility:public"],
 )
@@ -5474,19 +5476,23 @@ maven_import(
     classifiers = [],
     parent = "org.sonatype.oss.oss-parent_7",
     jars = [
-        "com/google/crypto/tink/tink/1.7.0/tink-1.7.0.jar"
+        "com/google/crypto/tink/tink/1.15.0/tink-1.15.0.jar"
     ],
     exports = [
-        "com.google.protobuf.protobuf-java",
+        "com.google.code.findbugs.jsr305",
         "com.google.code.gson.gson",
+        "com.google.errorprone.error_prone_annotations",
+        "com.google.protobuf.protobuf-java",
     ],
     original_deps = [
-        "com.google.protobuf.protobuf-java_3.19.3",
-        "com.google.code.gson.gson_2.8.9",
+        "com.google.code.findbugs.jsr305_3.0.2",
+        "com.google.code.gson.gson_2.10.1",
+        "com.google.errorprone.error_prone_annotations_2.22.0",
+        "com.google.protobuf.protobuf-java_3.25.3",
     ],
-    pom = "com/google/crypto/tink/tink/1.7.0/tink-1.7.0.pom",
+    pom = "com/google/crypto/tink/tink/1.15.0/tink-1.15.0.pom",
     repo_root_path = "",
-    repo_path = "com/google/crypto/tink/tink/1.7.0",
+    repo_path = "com/google/crypto/tink/tink/1.15.0",
     visibility = ["//visibility:public"],
 )
 
@@ -5810,25 +5816,25 @@ maven_import(
 )
 
 maven_artifact(
-    name = "com.google.errorprone.error_prone_annotations_2.36.0",
-    pom = "com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.pom",
+    name = "com.google.errorprone.error_prone_annotations_2.50.0",
+    pom = "com/google/errorprone/error_prone_annotations/2.50.0/error_prone_annotations-2.50.0.pom",
     repo_root_path = "",
-    repo_path = "com/google/errorprone/error_prone_annotations/2.36.0",
-    parent = "com.google.errorprone.error_prone_parent_2.36.0",
+    repo_path = "com/google/errorprone/error_prone_annotations/2.50.0",
+    parent = "com.google.errorprone.error_prone_parent_2.50.0",
     visibility = ["//visibility:public"],
 )
 
 maven_import(
     name = "com.google.errorprone.error_prone_annotations",
     classifiers = [],
-    parent = "com.google.errorprone.error_prone_parent_2.36.0",
+    parent = "com.google.errorprone.error_prone_parent_2.50.0",
     jars = [
-        "com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.jar"
+        "com/google/errorprone/error_prone_annotations/2.50.0/error_prone_annotations-2.50.0.jar"
     ],
     original_deps = [],
-    pom = "com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.pom",
+    pom = "com/google/errorprone/error_prone_annotations/2.50.0/error_prone_annotations-2.50.0.pom",
     repo_root_path = "",
-    repo_path = "com/google/errorprone/error_prone_annotations/2.36.0",
+    repo_path = "com/google/errorprone/error_prone_annotations/2.50.0",
     exclusions_for_parents = {
         "com.github.ben-manes.caffeine.caffeine": [
             "org.hamcrest.hamcrest-core",
@@ -6047,40 +6053,39 @@ maven_import(
 )
 
 maven_artifact(
-    name = "com.google.guava.failureaccess_1.0.2",
-    pom = "com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.pom",
+    name = "com.google.guava.failureaccess_1.0.3",
+    pom = "com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/failureaccess/1.0.2",
-    parent = "com.google.guava.guava-parent_26.0-android",
+    repo_path = "com/google/guava/failureaccess/1.0.3",
+    parent = "com.google.guava.guava-parent_33.4.0-android",
     visibility = ["//visibility:public"],
 )
 
 maven_import(
     name = "com.google.guava.failureaccess",
     classifiers = [],
-    parent = "com.google.guava.guava-parent_26.0-android",
+    parent = "com.google.guava.guava-parent_33.4.0-android",
     jars = [
-        "com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar"
+        "com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.jar"
     ],
     original_deps = [],
-    pom = "com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.pom",
+    pom = "com/google/guava/failureaccess/1.0.3/failureaccess-1.0.3.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/failureaccess/1.0.2",
+    repo_path = "com/google/guava/failureaccess/1.0.3",
     visibility = ["//visibility:public"],
 )
 
 maven_artifact(
-    name = "com.google.guava.guava-testlib_33.4.0-jre",
-    pom = "com/google/guava/guava-testlib/33.4.0-jre/guava-testlib-33.4.0-jre.pom",
+    name = "com.google.guava.guava-testlib_33.7.2-jre",
+    pom = "com/google/guava/guava-testlib/33.7.2-jre/guava-testlib-33.7.2-jre.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/guava-testlib/33.4.0-jre",
-    parent = "com.google.guava.guava-parent_33.4.0-jre",
+    repo_path = "com/google/guava/guava-testlib/33.7.2-jre",
+    parent = "com.google.guava.guava-parent_33.7.2-jre",
     deps = [
-        "com.google.code.findbugs.jsr305_3.0.2",
-        "org.checkerframework.checker-qual_3.43.0",
-        "com.google.errorprone.error_prone_annotations_2.36.0",
-        "com.google.j2objc.j2objc-annotations_3.0.0",
-        "com.google.guava.guava_33.4.0-jre",
+        "org.jspecify.jspecify_1.0.1",
+        "com.google.errorprone.error_prone_annotations_2.50.0",
+        "com.google.j2objc.j2objc-annotations_3.1",
+        "com.google.guava.guava_33.7.2-jre",
         "junit.junit_4.13.2",
     ],
     visibility = ["//visibility:public"],
@@ -6089,45 +6094,42 @@ maven_artifact(
 maven_import(
     name = "com.google.guava.guava-testlib",
     classifiers = [],
-    parent = "com.google.guava.guava-parent_33.4.0-jre",
+    parent = "com.google.guava.guava-parent_33.7.2-jre",
     jars = [
-        "com/google/guava/guava-testlib/33.4.0-jre/guava-testlib-33.4.0-jre.jar"
+        "com/google/guava/guava-testlib/33.7.2-jre/guava-testlib-33.7.2-jre.jar"
     ],
     exports = [
-        "com.google.code.findbugs.jsr305",
-        "org.checkerframework.checker-qual",
+        "org.jspecify.jspecify",
         "com.google.errorprone.error_prone_annotations",
         "com.google.j2objc.j2objc-annotations",
         "com.google.guava.guava",
         "junit.junit",
     ],
     original_deps = [
-        "com.google.code.findbugs.jsr305_3.0.2",
-        "org.checkerframework.checker-qual_3.43.0",
-        "com.google.errorprone.error_prone_annotations_2.36.0",
-        "com.google.j2objc.j2objc-annotations_3.0.0",
-        "com.google.guava.guava_33.4.0-jre",
+        "org.jspecify.jspecify_1.0.1",
+        "com.google.errorprone.error_prone_annotations_2.50.0",
+        "com.google.j2objc.j2objc-annotations_3.1",
+        "com.google.guava.guava_33.7.2-jre",
         "junit.junit_4.13.2",
     ],
-    pom = "com/google/guava/guava-testlib/33.4.0-jre/guava-testlib-33.4.0-jre.pom",
+    pom = "com/google/guava/guava-testlib/33.7.2-jre/guava-testlib-33.7.2-jre.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/guava-testlib/33.4.0-jre",
+    repo_path = "com/google/guava/guava-testlib/33.7.2-jre",
     visibility = ["//visibility:public"],
 )
 
 maven_artifact(
-    name = "com.google.guava.guava_33.4.0-jre",
-    pom = "com/google/guava/guava/33.4.0-jre/guava-33.4.0-jre.pom",
+    name = "com.google.guava.guava_33.7.2-jre",
+    pom = "com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/guava/33.4.0-jre",
-    parent = "com.google.guava.guava-parent_33.4.0-jre",
+    repo_path = "com/google/guava/guava/33.7.2-jre",
+    parent = "com.google.guava.guava-parent_33.7.2-jre",
     deps = [
-        "com.google.guava.failureaccess_1.0.2",
+        "com.google.guava.failureaccess_1.0.3",
         "com.google.guava.listenablefuture_9999.0-empty-to-avoid-conflict-with-guava",
-        "com.google.code.findbugs.jsr305_3.0.2",
-        "org.checkerframework.checker-qual_3.43.0",
-        "com.google.errorprone.error_prone_annotations_2.36.0",
-        "com.google.j2objc.j2objc-annotations_3.0.0",
+        "org.jspecify.jspecify_1.0.1",
+        "com.google.errorprone.error_prone_annotations_2.50.0",
+        "com.google.j2objc.j2objc-annotations_3.1",
     ],
     visibility = ["//visibility:public"],
 )
@@ -6135,29 +6137,27 @@ maven_artifact(
 maven_import(
     name = "com.google.guava.guava",
     classifiers = [],
-    parent = "com.google.guava.guava-parent_33.4.0-jre",
+    parent = "com.google.guava.guava-parent_33.7.2-jre",
     jars = [
-        "com/google/guava/guava/33.4.0-jre/guava-33.4.0-jre.jar"
+        "com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar"
     ],
     exports = [
         "com.google.guava.failureaccess",
         "com.google.guava.listenablefuture",
-        "com.google.code.findbugs.jsr305",
-        "org.checkerframework.checker-qual",
+        "org.jspecify.jspecify",
         "com.google.errorprone.error_prone_annotations",
         "com.google.j2objc.j2objc-annotations",
     ],
     original_deps = [
-        "com.google.guava.failureaccess_1.0.2",
+        "com.google.guava.failureaccess_1.0.3",
         "com.google.guava.listenablefuture_9999.0-empty-to-avoid-conflict-with-guava",
-        "com.google.code.findbugs.jsr305_3.0.2",
-        "org.checkerframework.checker-qual_3.43.0",
-        "com.google.errorprone.error_prone_annotations_2.36.0",
-        "com.google.j2objc.j2objc-annotations_3.0.0",
+        "org.jspecify.jspecify_1.0.1",
+        "com.google.errorprone.error_prone_annotations_2.50.0",
+        "com.google.j2objc.j2objc-annotations_3.1",
     ],
-    pom = "com/google/guava/guava/33.4.0-jre/guava-33.4.0-jre.pom",
+    pom = "com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/guava/33.4.0-jre",
+    repo_path = "com/google/guava/guava/33.7.2-jre",
     exclusions_for_parents = {
         "com.google.auth.google-auth-library-oauth2-http": [
             "com.google.j2objc.j2objc-annotations",
@@ -6264,40 +6264,6 @@ maven_import(
 )
 
 maven_artifact(
-    name = "com.google.http-client.google-http-client-jackson2_1.22.0",
-    pom = "com/google/http-client/google-http-client-jackson2/1.22.0/google-http-client-jackson2-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/http-client/google-http-client-jackson2/1.22.0",
-    parent = "com.google.http-client.google-http-client-parent_1.22.0",
-    deps = [
-        "com.google.http-client.google-http-client_1.22.0",
-        "com.fasterxml.jackson.core.jackson-core_2.1.3",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_import(
-    name = "com.google.http-client.google-http-client-jackson2",
-    classifiers = [],
-    parent = "com.google.http-client.google-http-client-parent_1.22.0",
-    jars = [
-        "com/google/http-client/google-http-client-jackson2/1.22.0/google-http-client-jackson2-1.22.0.jar"
-    ],
-    exports = [
-        "com.google.http-client.google-http-client",
-        "com.fasterxml.jackson.core.jackson-core",
-    ],
-    original_deps = [
-        "com.google.http-client.google-http-client_1.22.0",
-        "com.fasterxml.jackson.core.jackson-core_2.1.3",
-    ],
-    pom = "com/google/http-client/google-http-client-jackson2/1.22.0/google-http-client-jackson2-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/http-client/google-http-client-jackson2/1.22.0",
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "com.google.http-client.google-http-client_1.45.2",
     pom = "com/google/http-client/google-http-client/1.45.2/google-http-client-1.45.2.pom",
     repo_root_path = "",
@@ -6356,10 +6322,10 @@ maven_import(
 )
 
 maven_artifact(
-    name = "com.google.j2objc.j2objc-annotations_3.0.0",
-    pom = "com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.pom",
+    name = "com.google.j2objc.j2objc-annotations_3.1",
+    pom = "com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.pom",
     repo_root_path = "",
-    repo_path = "com/google/j2objc/j2objc-annotations/3.0.0",
+    repo_path = "com/google/j2objc/j2objc-annotations/3.1",
     visibility = ["//visibility:public"],
 )
 
@@ -6367,12 +6333,12 @@ maven_import(
     name = "com.google.j2objc.j2objc-annotations",
     classifiers = [],
     jars = [
-        "com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar"
+        "com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.jar"
     ],
     original_deps = [],
-    pom = "com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.pom",
+    pom = "com/google/j2objc/j2objc-annotations/3.1/j2objc-annotations-3.1.pom",
     repo_root_path = "",
-    repo_path = "com/google/j2objc/j2objc-annotations/3.0.0",
+    repo_path = "com/google/j2objc/j2objc-annotations/3.1",
     visibility = ["//visibility:public"],
 )
 
@@ -7624,30 +7590,6 @@ maven_import(
     pom = "commons-io/commons-io/2.16.1/commons-io-2.16.1.pom",
     repo_root_path = "",
     repo_path = "commons-io/commons-io/2.16.1",
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "commons-lang.commons-lang_2.6",
-    pom = "commons-lang/commons-lang/2.6/commons-lang-2.6.pom",
-    repo_root_path = "",
-    repo_path = "commons-lang/commons-lang/2.6",
-    parent = "org.apache.commons.commons-parent_17",
-    visibility = ["//visibility:public"],
-)
-
-maven_import(
-    name = "commons-lang.commons-lang",
-    classifiers = [],
-    parent = "org.apache.commons.commons-parent_17",
-    jars = [
-        "commons-lang/commons-lang/2.6/commons-lang-2.6.jar"
-    ],
-    original_deps = [],
-    pom = "commons-lang/commons-lang/2.6/commons-lang-2.6.pom",
-    repo_root_path = "",
-    repo_path = "commons-lang/commons-lang/2.6",
-    srcjar = "commons-lang/commons-lang/2.6/commons-lang-2.6-sources.jar",
     visibility = ["//visibility:public"],
 )
 
@@ -10398,6 +10340,26 @@ maven_import(
 )
 
 maven_artifact(
+    name = "io.netty.netty-bom_4.2.17.Final",
+    pom = "io/netty/netty-bom/4.2.17.Final/netty-bom-4.2.17.Final.pom",
+    repo_root_path = "",
+    repo_path = "io/netty/netty-bom/4.2.17.Final",
+    parent = "org.sonatype.oss.oss-parent_7",
+    visibility = ["//visibility:public"],
+)
+
+maven_import(
+    name = "io.netty.netty-bom",
+    classifiers = [],
+    parent = "org.sonatype.oss.oss-parent_7",
+    original_deps = [],
+    pom = "io/netty/netty-bom/4.2.17.Final/netty-bom-4.2.17.Final.pom",
+    repo_root_path = "",
+    repo_path = "io/netty/netty-bom/4.2.17.Final",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "io.netty.netty-buffer_4.1.115.Final",
     pom = "io/netty/netty-buffer/4.1.115.Final/netty-buffer-4.1.115.Final.pom",
     repo_root_path = "",
@@ -13118,25 +13080,25 @@ maven_import(
 )
 
 maven_artifact(
-    name = "org.apache.commons.commons-lang3_3.16.0",
-    pom = "org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.pom",
+    name = "org.apache.commons.commons-lang3_3.21.0",
+    pom = "org/apache/commons/commons-lang3/3.21.0/commons-lang3-3.21.0.pom",
     repo_root_path = "",
-    repo_path = "org/apache/commons/commons-lang3/3.16.0",
-    parent = "org.apache.commons.commons-parent_72",
+    repo_path = "org/apache/commons/commons-lang3/3.21.0",
+    parent = "org.apache.commons.commons-parent_105",
     visibility = ["//visibility:public"],
 )
 
 maven_import(
     name = "org.apache.commons.commons-lang3",
     classifiers = [],
-    parent = "org.apache.commons.commons-parent_72",
+    parent = "org.apache.commons.commons-parent_105",
     jars = [
-        "org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar"
+        "org/apache/commons/commons-lang3/3.21.0/commons-lang3-3.21.0.jar"
     ],
     original_deps = [],
-    pom = "org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.pom",
+    pom = "org/apache/commons/commons-lang3/3.21.0/commons-lang3-3.21.0.pom",
     repo_root_path = "",
-    repo_path = "org/apache/commons/commons-lang3/3.16.0",
+    repo_path = "org/apache/commons/commons-lang3/3.21.0",
     visibility = ["//visibility:public"],
 )
 
@@ -15234,10 +15196,10 @@ maven_import(
 )
 
 maven_artifact(
-    name = "org.checkerframework.checker-qual_3.43.0",
-    pom = "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.pom",
+    name = "org.checkerframework.checker-qual_3.21.2",
+    pom = "org/checkerframework/checker-qual/3.21.2/checker-qual-3.21.2.pom",
     repo_root_path = "",
-    repo_path = "org/checkerframework/checker-qual/3.43.0",
+    repo_path = "org/checkerframework/checker-qual/3.21.2",
     visibility = ["//visibility:public"],
 )
 
@@ -15245,12 +15207,12 @@ maven_import(
     name = "org.checkerframework.checker-qual",
     classifiers = [],
     jars = [
-        "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar"
+        "org/checkerframework/checker-qual/3.21.2/checker-qual-3.21.2.jar"
     ],
     original_deps = [],
-    pom = "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.pom",
+    pom = "org/checkerframework/checker-qual/3.21.2/checker-qual-3.21.2.pom",
     repo_root_path = "",
-    repo_path = "org/checkerframework/checker-qual/3.43.0",
+    repo_path = "org/checkerframework/checker-qual/3.21.2",
     exclusions_for_parents = {
         "com.github.ben-manes.caffeine.caffeine": [
             "org.hamcrest.hamcrest-core",
@@ -20968,10 +20930,13 @@ maven_import(
 )
 
 maven_artifact(
-    name = "org.jsoup.jsoup_1.16.1",
-    pom = "org/jsoup/jsoup/1.16.1/jsoup-1.16.1.pom",
+    name = "org.jsoup.jsoup_1.23.2",
+    pom = "org/jsoup/jsoup/1.23.2/jsoup-1.23.2.pom",
     repo_root_path = "",
-    repo_path = "org/jsoup/jsoup/1.16.1",
+    repo_path = "org/jsoup/jsoup/1.23.2",
+    deps = [
+        "io.netty.netty-bom_4.2.17.Final",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -20979,20 +20944,22 @@ maven_import(
     name = "org.jsoup.jsoup",
     classifiers = [],
     jars = [
-        "org/jsoup/jsoup/1.16.1/jsoup-1.16.1.jar"
+        "org/jsoup/jsoup/1.23.2/jsoup-1.23.2.jar"
     ],
-    original_deps = [],
-    pom = "org/jsoup/jsoup/1.16.1/jsoup-1.16.1.pom",
+    original_deps = [
+        "io.netty.netty-bom_4.2.17.Final",
+    ],
+    pom = "org/jsoup/jsoup/1.23.2/jsoup-1.23.2.pom",
     repo_root_path = "",
-    repo_path = "org/jsoup/jsoup/1.16.1",
+    repo_path = "org/jsoup/jsoup/1.23.2",
     visibility = ["//visibility:public"],
 )
 
 maven_artifact(
-    name = "org.jspecify.jspecify_1.0.0",
-    pom = "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom",
+    name = "org.jspecify.jspecify_1.0.1",
+    pom = "org/jspecify/jspecify/1.0.1/jspecify-1.0.1.pom",
     repo_root_path = "",
-    repo_path = "org/jspecify/jspecify/1.0.0",
+    repo_path = "org/jspecify/jspecify/1.0.1",
     visibility = ["//visibility:public"],
 )
 
@@ -21000,12 +20967,12 @@ maven_import(
     name = "org.jspecify.jspecify",
     classifiers = [],
     jars = [
-        "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar"
+        "org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar"
     ],
     original_deps = [],
-    pom = "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom",
+    pom = "org/jspecify/jspecify/1.0.1/jspecify-1.0.1.pom",
     repo_root_path = "",
-    repo_path = "org/jspecify/jspecify/1.0.0",
+    repo_path = "org/jspecify/jspecify/1.0.1",
     visibility = ["//visibility:public"],
 )
 
@@ -22535,9 +22502,11 @@ maven_import(
     jars = [
         "org/tomlj/tomlj/1.1.0/tomlj-1.1.0.jar"
     ],
+    exports = [
+        "org.checkerframework.checker-qual",
+    ],
     deps = [
         "org.antlr.antlr4-runtime",
-        "org.checkerframework.checker-qual",
     ],
     original_deps = [
         "org.antlr.antlr4-runtime_4.11.1",
@@ -31899,10 +31868,43 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.compose.runtime.runtime-annotation-jvm_1.11.0",
+    pom = "androidx/compose/runtime/runtime-annotation-jvm/1.11.0/runtime-annotation-jvm-1.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-annotation-jvm/1.11.0",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.compose.runtime.runtime-annotation-jvm_1.11.0-rc01",
     pom = "androidx/compose/runtime/runtime-annotation-jvm/1.11.0-rc01/runtime-annotation-jvm-1.11.0-rc01.pom",
     repo_root_path = "",
     repo_path = "androidx/compose/runtime/runtime-annotation-jvm/1.11.0-rc01",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-annotation-jvm_1.11.1",
+    pom = "androidx/compose/runtime/runtime-annotation-jvm/1.11.1/runtime-annotation-jvm-1.11.1.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-annotation-jvm/1.11.1",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-annotation-jvm_1.12.0",
+    pom = "androidx/compose/runtime/runtime-annotation-jvm/1.12.0/runtime-annotation-jvm-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-annotation-jvm/1.12.0",
     deps = [
         "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
     ],
@@ -32104,6 +32106,62 @@ maven_artifact(
         "androidx.collection.collection-jvm_1.5.0",
         "androidx.compose.runtime.runtime-annotation-jvm_1.10.2",
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-desktop_1.11.0",
+    pom = "androidx/compose/runtime/runtime-desktop/1.11.0/runtime-desktop-1.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-desktop/1.11.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-annotation-jvm_1.11.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-desktop_1.11.0-rc01",
+    pom = "androidx/compose/runtime/runtime-desktop/1.11.0-rc01/runtime-desktop-1.11.0-rc01.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-desktop/1.11.0-rc01",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-annotation-jvm_1.11.0-rc01",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-desktop_1.11.1",
+    pom = "androidx/compose/runtime/runtime-desktop/1.11.1/runtime-desktop-1.11.1.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-desktop/1.11.1",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-annotation-jvm_1.11.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-desktop_1.12.0",
+    pom = "androidx/compose/runtime/runtime-desktop/1.12.0/runtime-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-annotation-jvm_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
     ],
     visibility = ["//visibility:public"],
@@ -32316,6 +32374,20 @@ maven_artifact(
         "androidx.collection.collection-jvm_1.5.0",
         "androidx.compose.runtime.runtime-desktop_1.10.2",
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-retain-desktop_1.12.0",
+    pom = "androidx/compose/runtime/runtime-retain-desktop/1.12.0/runtime-retain-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-retain-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
     ],
     visibility = ["//visibility:public"],
@@ -32807,6 +32879,36 @@ maven_artifact(
         "androidx.lifecycle.lifecycle-runtime-compose-desktop_2.9.4",
         "androidx.compose.runtime.runtime-desktop_1.10.2",
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-saveable-desktop_1.11.0",
+    pom = "androidx/compose/runtime/runtime-saveable-desktop/1.11.0/runtime-saveable-desktop-1.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-saveable-desktop/1.11.0",
+    deps = [
+        "androidx.savedstate.savedstate-compose-desktop_1.3.2",
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.lifecycle.lifecycle-runtime-compose-desktop_2.9.4",
+        "androidx.compose.runtime.runtime-desktop_1.11.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.compose.runtime.runtime-saveable-desktop_1.12.0",
+    pom = "androidx/compose/runtime/runtime-saveable-desktop/1.12.0/runtime-saveable-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/compose/runtime/runtime-saveable-desktop/1.12.0",
+    deps = [
+        "androidx.savedstate.savedstate-compose-desktop_1.3.2",
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.lifecycle.lifecycle-runtime-compose-desktop_2.9.4",
+        "androidx.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
     ],
     visibility = ["//visibility:public"],
 )
@@ -44699,6 +44801,18 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.databinding.databinding-adapters_8.13.0",
+    pom = "androidx/databinding/databinding-adapters/8.13.0/databinding-adapters-8.13.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/databinding/databinding-adapters/8.13.0",
+    deps = [
+        "androidx.databinding.databinding-common_8.13.0",
+        "androidx.databinding.databinding-runtime_8.13.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.databinding.databinding-adapters_8.5.0",
     pom = "androidx/databinding/databinding-adapters/8.5.0/databinding-adapters-8.5.0.pom",
     repo_root_path = "",
@@ -45676,6 +45790,24 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.databinding.databinding-ktx_8.13.0",
+    pom = "androidx/databinding/databinding-ktx/8.13.0/databinding-ktx-8.13.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/databinding/databinding-ktx/8.13.0",
+    deps = [
+        "org.jetbrains.kotlinx.kotlinx-coroutines-android_1.4.1",
+        "androidx.lifecycle.lifecycle-runtime-ktx_2.6.1",
+        "androidx.lifecycle.lifecycle-livedata_2.6.1",
+        "androidx.lifecycle.lifecycle-process_2.6.1",
+        "androidx.lifecycle.lifecycle-service_2.6.1",
+        "androidx.lifecycle.lifecycle-viewmodel_2.6.1",
+        "androidx.databinding.databinding-runtime_8.13.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.databinding.databinding-ktx_8.5.0",
     pom = "androidx/databinding/databinding-ktx/8.5.0/databinding-ktx-8.5.0.pom",
     repo_root_path = "",
@@ -45707,6 +45839,20 @@ maven_artifact(
         "androidx.lifecycle.lifecycle-viewmodel_2.6.1",
         "androidx.databinding.databinding-runtime_9.4.1",
         "org.jetbrains.kotlin.kotlin-stdlib_2.2.10",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.databinding.databinding-runtime_8.13.0",
+    pom = "androidx/databinding/databinding-runtime/8.13.0/databinding-runtime-8.13.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/databinding/databinding-runtime/8.13.0",
+    deps = [
+        "androidx.databinding.databinding-common_8.13.0",
+        "androidx.databinding.viewbinding_8.13.0",
+        "androidx.lifecycle.lifecycle-runtime_2.6.1",
+        "androidx.collection.collection_1.0.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -45797,6 +45943,17 @@ maven_artifact(
     pom = "androidx/databinding/viewbinding/8.0.0-beta04/viewbinding-8.0.0-beta04.pom",
     repo_root_path = "",
     repo_path = "androidx/databinding/viewbinding/8.0.0-beta04",
+    deps = [
+        "androidx.annotation.annotation_1.0.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.databinding.viewbinding_8.13.0",
+    pom = "androidx/databinding/viewbinding/8.13.0/viewbinding-8.13.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/databinding/viewbinding/8.13.0",
     deps = [
         "androidx.annotation.annotation_1.0.0",
     ],
@@ -47225,6 +47382,20 @@ maven_artifact(
     repo_path = "androidx/lifecycle/lifecycle-common-jvm/2.10.0",
     deps = [
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "org.jspecify.jspecify_1.0.0",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.lifecycle.lifecycle-common-jvm_2.11.0",
+    pom = "androidx/lifecycle/lifecycle-common-jvm/2.11.0/lifecycle-common-jvm-2.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-common-jvm/2.11.0",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
         "androidx.annotation.annotation-jvm_1.9.1",
         "org.jspecify.jspecify_1.0.0",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
@@ -48758,6 +48929,20 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.lifecycle.lifecycle-runtime-compose-desktop_2.11.0",
+    pom = "androidx/lifecycle/lifecycle-runtime-compose-desktop/2.11.0/lifecycle-runtime-compose-desktop-2.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-runtime-compose-desktop/2.11.0",
+    deps = [
+        "androidx.compose.runtime.runtime-desktop_1.11.0",
+        "androidx.lifecycle.lifecycle-runtime-desktop_2.11.0",
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.lifecycle.lifecycle-runtime-compose-desktop_2.8.3",
     pom = "androidx/lifecycle/lifecycle-runtime-compose-desktop/2.8.3/lifecycle-runtime-compose-desktop-2.8.3.pom",
     repo_root_path = "",
@@ -48881,6 +49066,21 @@ maven_artifact(
         "androidx.lifecycle.lifecycle-runtime_2.9.4",
         "androidx.annotation.annotation_1.9.1",
         "androidx.lifecycle.lifecycle-runtime-compose-android_2.9.4",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.lifecycle.lifecycle-runtime-desktop_2.11.0",
+    pom = "androidx/lifecycle/lifecycle-runtime-desktop/2.11.0/lifecycle-runtime-desktop-2.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-runtime-desktop/2.11.0",
+    deps = [
+        "androidx.lifecycle.lifecycle-common-jvm_2.11.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "androidx.arch.core.core-common_2.2.0",
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.annotation.annotation-jvm_1.9.1",
     ],
     visibility = ["//visibility:public"],
 )
@@ -49815,6 +50015,25 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.lifecycle.lifecycle-viewmodel-compose-desktop_2.11.0",
+    pom = "androidx/lifecycle/lifecycle-viewmodel-compose-desktop/2.11.0/lifecycle-viewmodel-compose-desktop-2.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-viewmodel-compose-desktop/2.11.0",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "androidx.compose.runtime.runtime-saveable-desktop_1.11.0",
+        "org.jetbrains.kotlinx.kotlinx-serialization-core-jvm_1.7.3",
+        "androidx.lifecycle.lifecycle-common-jvm_2.11.0",
+        "androidx.lifecycle.lifecycle-viewmodel-desktop_2.11.0",
+        "androidx.lifecycle.lifecycle-viewmodel-savedstate-desktop_2.11.0",
+        "androidx.lifecycle.lifecycle-runtime-compose-desktop_2.11.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "androidx.compose.runtime.runtime-desktop_1.11.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.lifecycle.lifecycle-viewmodel-compose_2.5.1",
     pom = "androidx/lifecycle/lifecycle-viewmodel-compose/2.5.1/lifecycle-viewmodel-compose-2.5.1.pom",
     repo_root_path = "",
@@ -49958,6 +50177,20 @@ maven_artifact(
         "androidx.lifecycle.lifecycle-viewmodel_2.9.3",
         "androidx.lifecycle.lifecycle-viewmodel-compose-android_2.9.3",
         "org.jetbrains.kotlinx.kotlinx-serialization-core_1.7.3",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.lifecycle.lifecycle-viewmodel-desktop_2.11.0",
+    pom = "androidx/lifecycle/lifecycle-viewmodel-desktop/2.11.0/lifecycle-viewmodel-desktop-2.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-viewmodel-desktop/2.11.0",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -50293,6 +50526,24 @@ maven_artifact(
         "org.jetbrains.kotlinx.kotlinx-serialization-core-jvm_1.7.3",
         "androidx.lifecycle.lifecycle-common_2.9.4",
         "org.jetbrains.kotlinx.kotlinx-coroutines-android_1.8.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.lifecycle.lifecycle-viewmodel-savedstate-desktop_2.11.0",
+    pom = "androidx/lifecycle/lifecycle-viewmodel-savedstate-desktop/2.11.0/lifecycle-viewmodel-savedstate-desktop-2.11.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/lifecycle/lifecycle-viewmodel-savedstate-desktop/2.11.0",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "org.jetbrains.kotlinx.kotlinx-serialization-core-jvm_1.7.3",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+        "androidx.lifecycle.lifecycle-common-jvm_2.11.0",
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "androidx.lifecycle.lifecycle-viewmodel-desktop_2.11.0",
+        "androidx.savedstate.savedstate-desktop_1.4.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -52030,6 +52281,20 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.navigationevent.navigationevent-compose-desktop_1.1.1",
+    pom = "androidx/navigationevent/navigationevent-compose-desktop/1.1.1/navigationevent-compose-desktop-1.1.1.pom",
+    repo_root_path = "",
+    repo_path = "androidx/navigationevent/navigationevent-compose-desktop/1.1.1",
+    deps = [
+        "androidx.compose.runtime.runtime-desktop_1.11.0-rc01",
+        "androidx.navigationevent.navigationevent-desktop_1.1.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.navigationevent.navigationevent-compose_1.0.0",
     pom = "androidx/navigationevent/navigationevent-compose/1.0.0/navigationevent-compose-1.0.0.pom",
     repo_root_path = "",
@@ -52080,6 +52345,21 @@ maven_artifact(
         "androidx.compose.runtime.runtime-annotation-jvm_1.9.0",
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.navigationevent.navigationevent-desktop_1.1.1",
+    pom = "androidx/navigationevent/navigationevent-desktop/1.1.1/navigationevent-desktop-1.1.1.pom",
+    repo_root_path = "",
+    repo_path = "androidx/navigationevent/navigationevent-desktop/1.1.1",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-annotation-jvm_1.9.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -53190,6 +53470,18 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.savedstate.savedstate-compose-desktop_1.4.0",
+    pom = "androidx/savedstate/savedstate-compose-desktop/1.4.0/savedstate-compose-desktop-1.4.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/savedstate/savedstate-compose-desktop/1.4.0",
+    deps = [
+        "androidx.compose.runtime.runtime-desktop_1.9.0",
+        "androidx.savedstate.savedstate-desktop_1.4.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.savedstate.savedstate-compose_1.3.0",
     pom = "androidx/savedstate/savedstate-compose/1.3.0/savedstate-compose-1.3.0.pom",
     repo_root_path = "",
@@ -53263,6 +53555,21 @@ maven_artifact(
     repo_path = "androidx/savedstate/savedstate-desktop/1.3.2",
     deps = [
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.8.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
+        "org.jetbrains.kotlinx.kotlinx-serialization-core-jvm_1.7.3",
+        "androidx.lifecycle.lifecycle-common-jvm_2.9.2",
+        "androidx.annotation.annotation-jvm_1.9.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.savedstate.savedstate-desktop_1.4.0",
+    pom = "androidx/savedstate/savedstate-desktop/1.4.0/savedstate-desktop-1.4.0.pom",
+    repo_root_path = "",
+    repo_path = "androidx/savedstate/savedstate-desktop/1.4.0",
+    deps = [
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
         "org.jetbrains.kotlinx.kotlinx-serialization-core-jvm_1.7.3",
         "androidx.lifecycle.lifecycle-common-jvm_2.9.2",
@@ -54757,6 +55064,20 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "androidx.tracing.tracing-desktop_2.0.2",
+    pom = "androidx/tracing/tracing-desktop/2.0.2/tracing-desktop-2.0.2.pom",
+    repo_root_path = "",
+    repo_path = "androidx/tracing/tracing-desktop/2.0.2",
+    deps = [
+        "androidx.collection.collection-jvm_1.6.0",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "androidx.annotation.annotation-jvm_1.10.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "androidx.tracing.tracing-ktx_1.0.0",
     pom = "androidx/tracing/tracing-ktx/1.0.0/tracing-ktx-1.0.0.pom",
     repo_root_path = "",
@@ -54834,6 +55155,22 @@ maven_artifact(
         "androidx.annotation.annotation_1.8.1",
         "androidx.startup.startup-runtime_1.1.1",
         "org.jetbrains.kotlin.kotlin-stdlib_2.0.21",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "androidx.tracing.tracing-wire-desktop_2.0.2",
+    pom = "androidx/tracing/tracing-wire-desktop/2.0.2/tracing-wire-desktop-2.0.2.pom",
+    repo_root_path = "",
+    repo_path = "androidx/tracing/tracing-wire-desktop/2.0.2",
+    deps = [
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+        "com.squareup.okio.okio-jvm_3.17.0",
+        "androidx.tracing.tracing-desktop_2.0.2",
+        "com.squareup.wire.wire-runtime-jvm_6.4.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.20",
+        "androidx.annotation.annotation-jvm_1.7.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -81804,15 +82141,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.fasterxml.jackson.core.jackson-core_2.1.3",
-    pom = "com/fasterxml/jackson/core/jackson-core/2.1.3/jackson-core-2.1.3.pom",
-    repo_root_path = "",
-    repo_path = "com/fasterxml/jackson/core/jackson-core/2.1.3",
-    parent = "com.fasterxml.oss-parent_4",
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "com.fasterxml.jackson.core.jackson-core_2.11.1",
     pom = "com/fasterxml/jackson/core/jackson-core/2.11.1/jackson-core-2.11.1.pom",
     repo_root_path = "",
@@ -83877,20 +84205,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.google.api-client.google-api-client_1.22.0",
-    pom = "com/google/api-client/google-api-client/1.22.0/google-api-client-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/api-client/google-api-client/1.22.0",
-    parent = "com.google.api-client.google-api-client-parent_1.22.0",
-    deps = [
-        "com.google.oauth-client.google-oauth-client_1.22.0",
-        "com.google.http-client.google-http-client-jackson2_1.22.0",
-        "com.google.guava.guava-jdk5_17.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "com.google.api-client.google-api-client_1.35.2",
     pom = "com/google/api-client/google-api-client/1.35.2/google-api-client-1.35.2.pom",
     repo_root_path = "",
@@ -84061,42 +84375,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.google.apis.google-api-services-storage_v1-rev82-1.22.0",
-    pom = "com/google/apis/google-api-services-storage/v1-rev82-1.22.0/google-api-services-storage-v1-rev82-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/apis/google-api-services-storage/v1-rev82-1.22.0",
-    parent = "org.sonatype.oss.oss-parent_7",
-    deps = [
-        "com.google.api-client.google-api-client_1.22.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "com.google.apis.google-api-services-testing_v1-rev82-1.22.0",
-    pom = "com/google/apis/google-api-services-testing/v1-rev82-1.22.0/google-api-services-testing-v1-rev82-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/apis/google-api-services-testing/v1-rev82-1.22.0",
-    parent = "org.sonatype.oss.oss-parent_7",
-    deps = [
-        "com.google.api-client.google-api-client_1.22.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "com.google.apis.google-api-services-toolresults_v1beta3-rev82-1.22.0",
-    pom = "com/google/apis/google-api-services-toolresults/v1beta3-rev82-1.22.0/google-api-services-toolresults-v1beta3-rev82-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/apis/google-api-services-toolresults/v1beta3-rev82-1.22.0",
-    parent = "org.sonatype.oss.oss-parent_7",
-    deps = [
-        "com.google.api-client.google-api-client_1.22.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "com.google.ar.impress_0.0.1",
     pom = "com/google/ar/impress/0.0.1/impress-0.0.1.pom",
     repo_root_path = "",
@@ -84104,6 +84382,14 @@ maven_artifact(
     deps = [
         "androidx.concurrent.concurrent-futures_1.2.0",
     ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.auth.google-auth-library-bom_1.30.0",
+    pom = "com/google/auth/google-auth-library-bom/1.30.0/google-auth-library-bom-1.30.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/auth/google-auth-library-bom/1.30.0",
     visibility = ["//visibility:public"],
 )
 
@@ -84556,6 +84842,19 @@ maven_artifact(
     deps = [
         "com.google.protobuf.protobuf-java_3.10.0",
         "org.json.json_20180813",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.crypto.tink.tink_1.7.0",
+    pom = "com/google/crypto/tink/tink/1.7.0/tink-1.7.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/crypto/tink/tink/1.7.0",
+    parent = "org.sonatype.oss.oss-parent_7",
+    deps = [
+        "com.google.protobuf.protobuf-java_3.19.3",
+        "com.google.code.gson.gson_2.8.9",
     ],
     visibility = ["//visibility:public"],
 )
@@ -85743,6 +86042,15 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "com.google.errorprone.error_prone_annotations_2.36.0",
+    pom = "com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/errorprone/error_prone_annotations/2.36.0",
+    parent = "com.google.errorprone.error_prone_parent_2.36.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "com.google.errorprone.error_prone_annotations_2.4.0",
     pom = "com/google/errorprone/error_prone_annotations/2.4.0/error_prone_annotations-2.4.0.pom",
     repo_root_path = "",
@@ -86346,11 +86654,11 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.google.guava.guava-jdk5_17.0",
-    pom = "com/google/guava/guava-jdk5/17.0/guava-jdk5-17.0.pom",
+    name = "com.google.guava.failureaccess_1.0.2",
+    pom = "com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.pom",
     repo_root_path = "",
-    repo_path = "com/google/guava/guava-jdk5/17.0",
-    parent = "com.google.guava.guava-parent-jdk5_17.0",
+    repo_path = "com/google/guava/failureaccess/1.0.2",
+    parent = "com.google.guava.guava-parent_26.0-android",
     visibility = ["//visibility:public"],
 )
 
@@ -87203,6 +87511,39 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "com.google.guava.guava_33.4.0-jre",
+    pom = "com/google/guava/guava/33.4.0-jre/guava-33.4.0-jre.pom",
+    repo_root_path = "",
+    repo_path = "com/google/guava/guava/33.4.0-jre",
+    parent = "com.google.guava.guava-parent_33.4.0-jre",
+    deps = [
+        "com.google.guava.failureaccess_1.0.2",
+        "com.google.guava.listenablefuture_9999.0-empty-to-avoid-conflict-with-guava",
+        "com.google.code.findbugs.jsr305_3.0.2",
+        "org.checkerframework.checker-qual_3.43.0",
+        "com.google.errorprone.error_prone_annotations_2.36.0",
+        "com.google.j2objc.j2objc-annotations_3.0.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.guava.guava_33.7.2-android",
+    pom = "com/google/guava/guava/33.7.2-android/guava-33.7.2-android.pom",
+    repo_root_path = "",
+    repo_path = "com/google/guava/guava/33.7.2-android",
+    parent = "com.google.guava.guava-parent_33.7.2-android",
+    deps = [
+        "com.google.guava.failureaccess_1.0.3",
+        "com.google.guava.listenablefuture_9999.0-empty-to-avoid-conflict-with-guava",
+        "org.jspecify.jspecify_1.0.1",
+        "com.google.errorprone.error_prone_annotations_2.50.0",
+        "com.google.j2objc.j2objc-annotations_3.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "com.google.guava.listenablefuture_1.0",
     pom = "com/google/guava/listenablefuture/1.0/listenablefuture-1.0.pom",
     repo_root_path = "",
@@ -87268,6 +87609,22 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "com.google.http-client.google-http-client-bom_1.42.0",
+    pom = "com/google/http-client/google-http-client-bom/1.42.0/google-http-client-bom-1.42.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/http-client/google-http-client-bom/1.42.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.http-client.google-http-client-bom_1.42.3",
+    pom = "com/google/http-client/google-http-client-bom/1.42.3/google-http-client-bom-1.42.3.pom",
+    repo_root_path = "",
+    repo_path = "com/google/http-client/google-http-client-bom/1.42.3",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "com.google.http-client.google-http-client-bom_1.43.3",
     pom = "com/google/http-client/google-http-client-bom/1.43.3/google-http-client-bom-1.43.3.pom",
     repo_root_path = "",
@@ -87280,6 +87637,14 @@ maven_artifact(
     pom = "com/google/http-client/google-http-client-bom/1.45.0/google-http-client-bom-1.45.0.pom",
     repo_root_path = "",
     repo_path = "com/google/http-client/google-http-client-bom/1.45.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.http-client.google-http-client-bom_1.45.2",
+    pom = "com/google/http-client/google-http-client-bom/1.45.2/google-http-client-bom-1.45.2.pom",
+    repo_root_path = "",
+    repo_path = "com/google/http-client/google-http-client-bom/1.45.2",
     visibility = ["//visibility:public"],
 )
 
@@ -87357,19 +87722,6 @@ maven_artifact(
     deps = [
         "com.google.http-client.google-http-client_1.45.0",
         "com.google.code.gson.gson_2.11.0",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
-    name = "com.google.http-client.google-http-client_1.22.0",
-    pom = "com/google/http-client/google-http-client/1.22.0/google-http-client-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/http-client/google-http-client/1.22.0",
-    parent = "com.google.http-client.google-http-client-parent_1.22.0",
-    deps = [
-        "com.google.code.findbugs.jsr305_1.3.9",
-        "org.apache.httpcomponents.httpclient_4.0.1",
     ],
     visibility = ["//visibility:public"],
 )
@@ -87516,6 +87868,14 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "com.google.j2objc.j2objc-annotations_3.0.0",
+    pom = "com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/j2objc/j2objc-annotations/3.0.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "com.google.jimfs.jimfs_1.2",
     pom = "com/google/jimfs/jimfs/1.2/jimfs-1.2.pom",
     repo_root_path = "",
@@ -87528,15 +87888,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.google.oauth-client.google-oauth-client_1.22.0",
-    pom = "com/google/oauth-client/google-oauth-client/1.22.0/google-oauth-client-1.22.0.pom",
+    name = "com.google.oauth-client.google-oauth-client-bom_1.34.1",
+    pom = "com/google/oauth-client/google-oauth-client-bom/1.34.1/google-oauth-client-bom-1.34.1.pom",
     repo_root_path = "",
-    repo_path = "com/google/oauth-client/google-oauth-client/1.22.0",
-    parent = "com.google.oauth-client.google-oauth-client-parent_1.22.0",
-    deps = [
-        "com.google.http-client.google-http-client_1.22.0",
-        "com.google.code.findbugs.jsr305_1.3.9",
-    ],
+    repo_path = "com/google/oauth-client/google-oauth-client-bom/1.34.1",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.oauth-client.google-oauth-client-bom_1.36.0",
+    pom = "com/google/oauth-client/google-oauth-client-bom/1.36.0/google-oauth-client-bom-1.36.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/oauth-client/google-oauth-client-bom/1.36.0",
     visibility = ["//visibility:public"],
 )
 
@@ -87915,6 +88278,15 @@ maven_artifact(
     repo_root_path = "",
     repo_path = "com/google/protobuf/protobuf-java/3.25.2",
     parent = "com.google.protobuf.protobuf-parent_3.25.2",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "com.google.protobuf.protobuf-java_3.25.3",
+    pom = "com/google/protobuf/protobuf-java/3.25.3/protobuf-java-3.25.3.pom",
+    repo_root_path = "",
+    repo_path = "com/google/protobuf/protobuf-java/3.25.3",
+    parent = "com.google.protobuf.protobuf-parent_3.25.3",
     visibility = ["//visibility:public"],
 )
 
@@ -89698,6 +90070,34 @@ maven_artifact(
     pom = "de/undercouch/gradle-download-task/4.1.1/gradle-download-task-4.1.1.pom",
     repo_root_path = "",
     repo_path = "de/undercouch/gradle-download-task/4.1.1",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "dev.sebastiano.spectre.spectre-core_0.7.1",
+    pom = "dev/sebastiano/spectre/spectre-core/0.7.1/spectre-core-0.7.1.pom",
+    repo_root_path = "",
+    repo_path = "dev/sebastiano/spectre/spectre-core/0.7.1",
+    deps = [
+        "dev.sebastiano.spectre.spectre-input-coordinator_0.7.1",
+        "org.jetbrains.compose.ui.ui-desktop_1.12.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.foundation.foundation-desktop_1.12.0",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.10.2",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-swing_1.10.2",
+        "androidx.tracing.tracing-wire-desktop_2.0.2",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "dev.sebastiano.spectre.spectre-input-coordinator_0.7.1",
+    pom = "dev/sebastiano/spectre/spectre-input-coordinator/0.7.1/spectre-input-coordinator-0.7.1.pom",
+    repo_root_path = "",
+    repo_path = "dev/sebastiano/spectre/spectre-input-coordinator/0.7.1",
+    deps = [
+        "org.jetbrains.kotlinx.kotlinx-serialization-json-jvm_1.9.0",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -92578,6 +92978,15 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.apache.commons.commons-lang3_3.16.0",
+    pom = "org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.pom",
+    repo_root_path = "",
+    repo_path = "org/apache/commons/commons-lang3/3.16.0",
+    parent = "org.apache.commons.commons-parent_72",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.apache.commons.commons-lang3_3.4",
     pom = "org/apache/commons/commons-lang3/3.4/commons-lang3-3.4.pom",
     repo_root_path = "",
@@ -93474,14 +93883,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.checkerframework.checker-qual_3.21.2",
-    pom = "org/checkerframework/checker-qual/3.21.2/checker-qual-3.21.2.pom",
-    repo_root_path = "",
-    repo_path = "org/checkerframework/checker-qual/3.21.2",
-    visibility = ["//visibility:public"],
-)
-
-maven_artifact(
     name = "org.checkerframework.checker-qual_3.22.1",
     pom = "org/checkerframework/checker-qual/3.22.1/checker-qual-3.22.1.pom",
     repo_root_path = "",
@@ -93526,6 +93927,14 @@ maven_artifact(
     pom = "org/checkerframework/checker-qual/3.42.0/checker-qual-3.42.0.pom",
     repo_root_path = "",
     repo_path = "org/checkerframework/checker-qual/3.42.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.checkerframework.checker-qual_3.43.0",
+    pom = "org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.pom",
+    repo_root_path = "",
+    repo_path = "org/checkerframework/checker-qual/3.43.0",
     visibility = ["//visibility:public"],
 )
 
@@ -95128,6 +95537,19 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.androidx.navigationevent.navigationevent-compose-desktop_1.1.0",
+    pom = "org/jetbrains/androidx/navigationevent/navigationevent-compose-desktop/1.1.0/navigationevent-compose-desktop-1.1.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/androidx/navigationevent/navigationevent-compose-desktop/1.1.0",
+    deps = [
+        "androidx.navigationevent.navigationevent-compose-desktop_1.1.1",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.11.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.androidx.savedstate.savedstate-compose-desktop_1.3.4",
     pom = "org/jetbrains/androidx/savedstate/savedstate-compose-desktop/1.3.4/savedstate-compose-desktop-1.3.4.pom",
     repo_root_path = "",
@@ -95159,6 +95581,24 @@ maven_artifact(
     repo_path = "org/jetbrains/androidx/savedstate/savedstate/1.3.6",
     deps = [
         "androidx.savedstate.savedstate_1.3.3",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.animation.animation-core-desktop_1.12.0",
+    pom = "org/jetbrains/compose/animation/animation-core-desktop/1.12.0/animation-core-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/animation/animation-core-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-graphics-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-unit-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -95199,6 +95639,25 @@ maven_artifact(
         "org.jetbrains.kotlin.kotlin-stdlib_2.1.21",
         "org.jetbrains.kotlinx.atomicfu_0.23.2",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.8.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.animation.animation-desktop_1.12.0",
+    pom = "org/jetbrains/compose/animation/animation-desktop/1.12.0/animation-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/animation/animation-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.animation.animation-core-desktop_1.12.0",
+        "org.jetbrains.compose.foundation.foundation-layout-desktop_1.12.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-geometry-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-graphics-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
     ],
     visibility = ["//visibility:public"],
 )
@@ -95342,6 +95801,43 @@ maven_artifact(
         "org.jetbrains.compose.runtime.runtime_1.10.1",
         "org.jetbrains.compose.ui.ui_1.10.1",
         "org.jetbrains.compose.ui.ui-tooling-preview_1.10.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.foundation.foundation-desktop_1.12.0",
+    pom = "org/jetbrains/compose/foundation/foundation-desktop/1.12.0/foundation-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/foundation/foundation-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.animation.animation-desktop_1.12.0",
+        "org.jetbrains.compose.foundation.foundation-layout-desktop_1.12.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-text-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+        "org.jetbrains.kotlinx.atomicfu-jvm_0.28.0",
+        "org.jetbrains.runtime.jbr-api_1.9.0",
+        "org.jetbrains.skiko.skiko-awt_0.150.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.foundation.foundation-layout-desktop_1.12.0",
+    pom = "org/jetbrains/compose/foundation/foundation-layout-desktop/1.12.0/foundation-layout-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/foundation/foundation-layout-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-unit-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
     ],
     visibility = ["//visibility:public"],
 )
@@ -95544,6 +96040,30 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.compose.runtime.runtime-desktop_1.11.0",
+    pom = "org/jetbrains/compose/runtime/runtime-desktop/1.11.0/runtime-desktop-1.11.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/runtime/runtime-desktop/1.11.0",
+    deps = [
+        "androidx.compose.runtime.runtime-desktop_1.11.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+    pom = "org/jetbrains/compose/runtime/runtime-desktop/1.12.0/runtime-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/runtime/runtime-desktop/1.12.0",
+    deps = [
+        "androidx.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.compose.runtime.runtime-desktop_1.8.2",
     pom = "org/jetbrains/compose/runtime/runtime-desktop/1.8.2/runtime-desktop-1.8.2.pom",
     repo_root_path = "",
@@ -95579,6 +96099,21 @@ maven_artifact(
         "org.jetbrains.androidx.lifecycle.lifecycle-runtime-compose-desktop_2.9.6",
         "org.jetbrains.androidx.savedstate.savedstate-compose-desktop_1.3.6",
         "org.jetbrains.compose.runtime.runtime-desktop_1.10.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.runtime.runtime-saveable-desktop_1.12.0",
+    pom = "org/jetbrains/compose/runtime/runtime-saveable-desktop/1.12.0/runtime-saveable-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/runtime/runtime-saveable-desktop/1.12.0",
+    deps = [
+        "androidx.compose.runtime.runtime-saveable-desktop_1.12.0",
+        "org.jetbrains.androidx.lifecycle.lifecycle-runtime-compose-desktop_2.9.6",
+        "org.jetbrains.androidx.savedstate.savedstate-compose-desktop_1.3.6",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
     ],
     visibility = ["//visibility:public"],
 )
@@ -95786,6 +96321,35 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.compose.ui.ui-desktop_1.12.0",
+    pom = "org/jetbrains/compose/ui/ui-desktop/1.12.0/ui-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/ui/ui-desktop/1.12.0",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "androidx.collection.collection-jvm_1.5.0",
+        "androidx.compose.runtime.runtime-retain-desktop_1.12.0",
+        "androidx.lifecycle.lifecycle-viewmodel-compose-desktop_2.11.0",
+        "androidx.lifecycle.lifecycle-viewmodel-savedstate-desktop_2.11.0",
+        "androidx.savedstate.savedstate-compose-desktop_1.4.0",
+        "org.jetbrains.androidx.lifecycle.lifecycle-runtime-compose-desktop_2.9.6",
+        "org.jetbrains.androidx.navigationevent.navigationevent-compose-desktop_1.1.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.runtime.runtime-saveable-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-geometry-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-graphics-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-text-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-unit-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+        "org.jetbrains.kotlinx.atomicfu-jvm_0.28.0",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+        "org.jetbrains.skiko.skiko-awt_0.150.1",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.compose.ui.ui-desktop_1.9.0",
     pom = "org/jetbrains/compose/ui/ui-desktop/1.9.0/ui-desktop-1.9.0.pom",
     repo_root_path = "",
@@ -95823,6 +96387,19 @@ maven_artifact(
     deps = [
         "org.jetbrains.compose.runtime.runtime-desktop_1.10.1",
         "org.jetbrains.compose.ui.ui-util-desktop_1.10.1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.ui.ui-geometry-desktop_1.12.0",
+    pom = "org/jetbrains/compose/ui/ui-geometry-desktop/1.12.0/ui-geometry-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/ui/ui-geometry-desktop/1.12.0",
+    deps = [
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
         "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
     ],
     visibility = ["//visibility:public"],
@@ -95884,6 +96461,23 @@ maven_artifact(
         "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
         "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.2.20",
         "org.jetbrains.skiko.skiko-awt_0.9.37.4",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.ui.ui-graphics-desktop_1.12.0",
+    pom = "org/jetbrains/compose/ui/ui-graphics-desktop/1.12.0/ui-graphics-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/ui/ui-graphics-desktop/1.12.0",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-unit-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+        "org.jetbrains.skiko.skiko-awt_0.150.1",
     ],
     visibility = ["//visibility:public"],
 )
@@ -95963,6 +96557,26 @@ maven_artifact(
         "org.jetbrains.kotlinx.atomicfu-jvm_0.23.2",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
         "org.jetbrains.skiko.skiko-awt_0.9.37.4",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.ui.ui-text-desktop_1.12.0",
+    pom = "org/jetbrains/compose/ui/ui-text-desktop/1.12.0/ui-text-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/ui/ui-text-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.runtime.runtime-saveable-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-graphics-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-unit-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+        "org.jetbrains.kotlinx.atomicfu-jvm_0.28.0",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core_1.9.0",
+        "org.jetbrains.skiko.skiko-awt_0.150.1",
     ],
     visibility = ["//visibility:public"],
 )
@@ -96109,6 +96723,22 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.compose.ui.ui-unit-desktop_1.12.0",
+    pom = "org/jetbrains/compose/ui/ui-unit-desktop/1.12.0/ui-unit-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/ui/ui-unit-desktop/1.12.0",
+    deps = [
+        "androidx.annotation.annotation-jvm_1.9.1",
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-geometry-desktop_1.12.0",
+        "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.compose.ui.ui-unit-desktop_1.9.0",
     pom = "org/jetbrains/compose/ui/ui-unit-desktop/1.9.0/ui-unit-desktop-1.9.0.pom",
     repo_root_path = "",
@@ -96162,6 +96792,19 @@ maven_artifact(
     repo_path = "org/jetbrains/compose/ui/ui-util-desktop/1.10.1",
     deps = [
         "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.compose.ui.ui-util-desktop_1.12.0",
+    pom = "org/jetbrains/compose/ui/ui-util-desktop/1.12.0/ui-util-desktop-1.12.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/compose/ui/ui-util-desktop/1.12.0",
+    deps = [
+        "androidx.collection.collection-jvm_1.5.0",
+        "org.jetbrains.compose.runtime.runtime-desktop_1.12.0",
         "org.jetbrains.kotlin.kotlin-stdlib_2.2.20",
     ],
     visibility = ["//visibility:public"],
@@ -96572,12 +97215,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.android.org.jetbrains.kotlin.android.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.android.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.android.org.jetbrains.kotlin.android.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.4.20/org.jetbrains.kotlin.android.gradle.plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.android.org.jetbrains.kotlin.android.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.android.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -96715,12 +97369,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.jvm.org.jetbrains.kotlin.jvm.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.jvm.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.jvm.org.jetbrains.kotlin.jvm.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.4.20/org.jetbrains.kotlin.jvm.gradle.plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.jvm.org.jetbrains.kotlin.jvm.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.jvm.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/jvm/org.jetbrains.kotlin.jvm.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -96770,6 +97435,17 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.2.10",
+    pom = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.2.10/org.jetbrains.kotlin.kapt.gradle.plugin-2.2.10.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.2.10",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.2.10",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.3.10",
     pom = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.3.10/org.jetbrains.kotlin.kapt.gradle.plugin-2.3.10.pom",
     repo_root_path = "",
@@ -96814,12 +97490,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.kapt.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.4.20/org.jetbrains.kotlin.kapt.gradle.plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.kapt.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kapt/org.jetbrains.kotlin.kapt.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -96902,12 +97589,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.multiplatform.org.jetbrains.kotlin.multiplatform.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.multiplatform.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.multiplatform.org.jetbrains.kotlin.multiplatform.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.4.20/org.jetbrains.kotlin.multiplatform.gradle.plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.multiplatform.org.jetbrains.kotlin.multiplatform.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.multiplatform.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/multiplatform/org.jetbrains.kotlin.multiplatform.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -96968,12 +97666,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.plugin.compose.org.jetbrains.kotlin.plugin.compose.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.plugin.compose.org.jetbrains.kotlin.plugin.compose.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.4.20/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.5.0-Beta1",
+        "org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.plugin.compose.org.jetbrains.kotlin.plugin.compose.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -96990,12 +97699,34 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.plugin.parcelize.org.jetbrains.kotlin.plugin.parcelize.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.plugin.parcelize.org.jetbrains.kotlin.plugin.parcelize.gradle.plugin_2.2.10",
+    pom = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.2.10/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin-2.2.10.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.2.10",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.2.10",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.plugin.parcelize.org.jetbrains.kotlin.plugin.parcelize.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.4.20/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin-2.4.20.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.4.20",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.plugin.parcelize.org.jetbrains.kotlin.plugin.parcelize.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/plugin/parcelize/org.jetbrains.kotlin.plugin.parcelize.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -97023,12 +97754,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.plugin.serialization.org.jetbrains.kotlin.plugin.serialization.gradle.plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.5.0-Beta1/org.jetbrains.kotlin.plugin.serialization.gradle.plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.plugin.serialization.org.jetbrains.kotlin.plugin.serialization.gradle.plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.4.20/org.jetbrains.kotlin.plugin.serialization.gradle.plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-serialization_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-serialization_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.plugin.serialization.org.jetbrains.kotlin.plugin.serialization.gradle.plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.5.0-Beta2/org.jetbrains.kotlin.plugin.serialization.gradle.plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/plugin/serialization/org.jetbrains.kotlin.plugin.serialization.gradle.plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-serialization_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -97119,14 +97861,27 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.5.0-Beta1/compose-compiler-gradle-plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.4.20/compose-compiler-gradle-plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.5.0-Beta2/compose-compiler-gradle-plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/compose-compiler-gradle-plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -97211,12 +97966,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.fus-statistics-gradle-plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/fus-statistics-gradle-plugin/2.5.0-Beta1/fus-statistics-gradle-plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.fus-statistics-gradle-plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/fus-statistics-gradle-plugin/2.4.20/fus-statistics-gradle-plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/fus-statistics-gradle-plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/fus-statistics-gradle-plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.fus-statistics-gradle-plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/fus-statistics-gradle-plugin/2.5.0-Beta2/fus-statistics-gradle-plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/fus-statistics-gradle-plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -97729,10 +98495,26 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-annotation-processing-gradle/2.5.0-Beta1/kotlin-annotation-processing-gradle-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-annotation-processing-gradle/2.4.20/kotlin-annotation-processing-gradle-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-annotation-processing-gradle/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-annotation-processing-gradle/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-annotation-processing-gradle/2.5.0-Beta2/kotlin-annotation-processing-gradle-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-annotation-processing-gradle/2.5.0-Beta2",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-assignment-compiler-plugin-embeddable_2.2.10",
+    pom = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.2.10/kotlin-assignment-compiler-plugin-embeddable-2.2.10.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.2.10",
     visibility = ["//visibility:public"],
 )
 
@@ -97745,10 +98527,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-assignment-compiler-plugin-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.5.0-Beta1/kotlin-assignment-compiler-plugin-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-assignment-compiler-plugin-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.4.20/kotlin-assignment-compiler-plugin-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-assignment-compiler-plugin-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.5.0-Beta2/kotlin-assignment-compiler-plugin-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-assignment-compiler-plugin-embeddable/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -97989,12 +98779,24 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-build-statistics_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-build-statistics/2.5.0-Beta1/kotlin-build-statistics-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-build-statistics_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-build-statistics/2.4.20/kotlin-build-statistics-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-build-statistics/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-statistics/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+        "com.google.code.gson.gson_2.11.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-build-statistics_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-build-statistics/2.5.0-Beta2/kotlin-build-statistics-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-statistics/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
         "com.google.code.gson.gson_2.11.0",
     ],
     visibility = ["//visibility:public"],
@@ -98109,10 +98911,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-Beta1/kotlin-build-tools-api-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-api/2.4.20/kotlin-build-tools-api-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-api/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-Beta2/kotlin-build-tools-api-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -98169,12 +98979,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-build-tools-compat_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-build-tools-compat/2.5.0-Beta1/kotlin-build-tools-compat-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-build-tools-compat_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-compat/2.4.20/kotlin-build-tools-compat-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-compat/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-compat/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-build-tools-compat_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-compat/2.5.0-Beta2/kotlin-build-tools-compat-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-compat/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -98227,13 +99048,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-build-tools-cri-impl_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-Beta1/kotlin-build-tools-cri-impl-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-build-tools-cri-impl_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.4.20/kotlin-build-tools-cri-impl-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-build-tools-cri-impl_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-Beta2/kotlin-build-tools-cri-impl-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-cri-impl/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -98358,17 +99191,34 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-build-tools-impl_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-Beta1/kotlin-build-tools-impl-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-build-tools-impl_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-impl/2.4.20/kotlin-build-tools-impl-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-impl/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-build-tools-cri-impl_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-compiler-runner_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+        "org.jetbrains.kotlin.kotlin-build-tools-cri-impl_2.4.20",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.4.20",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.4.20",
+        "org.jetbrains.kotlin.kotlin-compiler-runner_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-build-tools-impl_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-Beta2/kotlin-build-tools-impl-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-build-tools-impl/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-build-tools-cri-impl_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-compiler-runner_2.5.0-Beta2",
+        "org.jetbrains.kotlin.typescript-export-standalone-embeddable_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -98723,16 +99573,31 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.5.0-Beta1/kotlin-compiler-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.20/kotlin-compiler-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+        "org.jetbrains.kotlin.kotlin-script-runtime_2.4.20",
         "org.jetbrains.kotlin.kotlin-reflect_1.6.10",
-        "org.jetbrains.kotlin.kotlin-daemon-embeddable_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-daemon-embeddable_2.4.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.5.0-Beta2/kotlin-compiler-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-compiler-embeddable/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-reflect_1.6.10",
+        "org.jetbrains.kotlin.kotlin-daemon-embeddable_2.5.0-Beta2",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
     ],
     visibility = ["//visibility:public"],
@@ -99074,14 +99939,27 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-compiler-runner_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-compiler-runner/2.5.0-Beta1/kotlin-compiler-runner-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-compiler-runner_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-compiler-runner/2.4.20/kotlin-compiler-runner-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-compiler-runner/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-compiler-runner/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-daemon-client_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-daemon-client_2.4.20",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
-        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-compiler-runner_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-compiler-runner/2.5.0-Beta2/kotlin-compiler-runner-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-compiler-runner/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-daemon-client_2.5.0-Beta2",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -99230,16 +100108,30 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-compiler_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-compiler/2.5.0-Beta1/kotlin-compiler-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-compiler_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-compiler/2.4.20/kotlin-compiler-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-compiler/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-compiler/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.4.20",
+        "org.jetbrains.kotlin.kotlin-script-runtime_2.4.20",
         "org.jetbrains.kotlin.kotlin-reflect_1.6.10",
         "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
-        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-compiler_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-compiler/2.5.0-Beta2/kotlin-compiler-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-compiler/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-reflect_1.6.10",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -99293,10 +100185,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0-Beta1/kotlin-compose-compiler-plugin-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.4.20/kotlin-compose-compiler-plugin-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0-Beta2/kotlin-compose-compiler-plugin-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -99318,6 +100218,17 @@ maven_artifact(
     repo_path = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin/2.4.0",
     deps = [
         "org.jetbrains.kotlin.kotlin-stdlib_2.4.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-compose-compiler-plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin/2.4.20/kotlin-compose-compiler-plugin-2.4.20.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-compose-compiler-plugin/2.4.20",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
     ],
     visibility = ["//visibility:public"],
 )
@@ -99571,12 +100482,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-daemon-client_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-daemon-client/2.5.0-Beta1/kotlin-daemon-client-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-daemon-client_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-daemon-client/2.4.20/kotlin-daemon-client-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-daemon-client/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-daemon-client/2.4.20",
     deps = [
         "org.jetbrains.kotlin.kotlin-stdlib_2.2.21",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-daemon-client_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-daemon-client/2.5.0-Beta2/kotlin-daemon-client-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-daemon-client/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
     ],
     visibility = ["//visibility:public"],
 )
@@ -99769,10 +100691,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-daemon-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.5.0-Beta1/kotlin-daemon-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-daemon-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.4.20/kotlin-daemon-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-daemon-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.5.0-Beta2/kotlin-daemon-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-daemon-embeddable/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -99785,12 +100715,34 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-dom-api-compat_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.5.0-Beta1/kotlin-dom-api-compat-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-dom-api-compat_2.2.10",
+    pom = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.2.10/kotlin-dom-api-compat-2.2.10.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.2.10",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.10",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-dom-api-compat_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.4.20/kotlin-dom-api-compat-2.4.20.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.4.20",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-dom-api-compat_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.5.0-Beta2/kotlin-dom-api-compat-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-dom-api-compat/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -99950,12 +100902,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-annotations/2.5.0-Beta1/kotlin-gradle-plugin-annotations-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-annotations/2.4.20/kotlin-gradle-plugin-annotations-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-annotations/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-annotations/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-annotations/2.5.0-Beta2/kotlin-gradle-plugin-annotations-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-annotations/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -100289,16 +101252,31 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.5.0-Beta1/kotlin-gradle-plugin-api-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.4.20/kotlin-gradle-plugin-api-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-native-utils_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.4.20",
+        "org.jetbrains.kotlin.kotlin-native-utils_2.4.20",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.4.20",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.5.0-Beta2/kotlin-gradle-plugin-api-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-api/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-native-utils_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-build-tools-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -100509,13 +101487,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-idea-proto_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea-proto/2.5.0-Beta1/kotlin-gradle-plugin-idea-proto-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-idea-proto_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea-proto/2.4.20/kotlin-gradle-plugin-idea-proto-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea-proto/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea-proto/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-idea-proto_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea-proto/2.5.0-Beta2/kotlin-gradle-plugin-idea-proto-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea-proto/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -100742,13 +101732,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea/2.5.0-Beta1/kotlin-gradle-plugin-idea-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea/2.4.20/kotlin-gradle-plugin-idea-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea/2.5.0-Beta2/kotlin-gradle-plugin-idea-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin-idea/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-annotations_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -101489,20 +102491,39 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin/2.5.0-Beta1/kotlin-gradle-plugin-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin/2.4.20/kotlin-gradle-plugin-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.fus-statistics-gradle-plugin_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea-proto_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-klib-commonizer-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-build-statistics_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-util-klib-metadata_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-compiler-runner_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.4.20",
+        "org.jetbrains.kotlin.fus-statistics-gradle-plugin_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea-proto_2.4.20",
+        "org.jetbrains.kotlin.kotlin-klib-commonizer-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-build-statistics_2.4.20",
+        "org.jetbrains.kotlin.kotlin-util-klib-metadata_2.4.20",
+        "org.jetbrains.kotlin.kotlin-compiler-runner_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugin/2.5.0-Beta2/kotlin-gradle-plugin-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugin/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.fus-statistics-gradle-plugin_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-idea-proto_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-klib-commonizer-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-build-statistics_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-util-klib-metadata_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-compiler-runner_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -101662,10 +102683,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.5.0-Beta1/kotlin-gradle-plugins-bom-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.4.20/kotlin-gradle-plugins-bom-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.5.0-Beta2/kotlin-gradle-plugins-bom-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-gradle-plugins-bom/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -101909,12 +102938,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-klib-commonizer-api_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-klib-commonizer-api/2.5.0-Beta1/kotlin-klib-commonizer-api-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-klib-commonizer-api_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-klib-commonizer-api/2.4.20/kotlin-klib-commonizer-api-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-klib-commonizer-api/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-klib-commonizer-api/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-native-utils_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-native-utils_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-klib-commonizer-api_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-klib-commonizer-api/2.5.0-Beta2/kotlin-klib-commonizer-api-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-klib-commonizer-api/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-native-utils_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -101955,13 +102995,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-klib-commonizer-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-klib-commonizer-embeddable/2.5.0-Beta1/kotlin-klib-commonizer-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-klib-commonizer-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-klib-commonizer-embeddable/2.4.20/kotlin-klib-commonizer-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-klib-commonizer-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-klib-commonizer-embeddable/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-klib-commonizer-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-klib-commonizer-embeddable/2.5.0-Beta2/kotlin-klib-commonizer-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-klib-commonizer-embeddable/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -101997,10 +103049,10 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-native-prebuilt_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-native-prebuilt/2.5.0-Beta1/kotlin-native-prebuilt-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-native-prebuilt_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-native-prebuilt/2.5.0-Beta2/kotlin-native-prebuilt-2.5.0-Beta2.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-native-prebuilt/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-native-prebuilt/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -102285,14 +103337,26 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-native-utils_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-native-utils/2.5.0-Beta1/kotlin-native-utils-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-native-utils_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-native-utils/2.4.20/kotlin-native-utils-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-native-utils/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-native-utils/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-util-klib_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-util-io_2.4.20",
+        "org.jetbrains.kotlin.kotlin-util-klib_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-native-utils_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-native-utils/2.5.0-Beta2/kotlin-native-utils-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-native-utils/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-util-klib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -102321,12 +103385,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-parcelize-compiler_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-parcelize-compiler/2.5.0-Beta1/kotlin-parcelize-compiler-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-parcelize-compiler_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-parcelize-compiler/2.4.20/kotlin-parcelize-compiler-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-parcelize-compiler/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-parcelize-compiler/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-parcelize-compiler_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-parcelize-compiler/2.5.0-Beta2/kotlin-parcelize-compiler-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-parcelize-compiler/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-compiler-embeddable_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -102356,12 +103431,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-parcelize-runtime_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-parcelize-runtime/2.5.0-Beta1/kotlin-parcelize-runtime-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-parcelize-runtime_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-parcelize-runtime/2.4.20/kotlin-parcelize-runtime-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-parcelize-runtime/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-parcelize-runtime/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-parcelize-runtime_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-parcelize-runtime/2.5.0-Beta2/kotlin-parcelize-runtime-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-parcelize-runtime/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -102919,13 +104005,32 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-reflect_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-reflect/2.5.0-Beta1/kotlin-reflect-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-reflect_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-reflect/2.4.20/kotlin-reflect-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-reflect/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-reflect/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
     ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-reflect_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-reflect/2.5.0-Beta2/kotlin-reflect-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-reflect/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-sam-with-receiver-compiler-plugin-embeddable_2.2.10",
+    pom = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.2.10/kotlin-sam-with-receiver-compiler-plugin-embeddable-2.2.10.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.2.10",
     visibility = ["//visibility:public"],
 )
 
@@ -102938,10 +104043,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-sam-with-receiver-compiler-plugin-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.5.0-Beta1/kotlin-sam-with-receiver-compiler-plugin-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-sam-with-receiver-compiler-plugin-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.4.20/kotlin-sam-with-receiver-compiler-plugin-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-sam-with-receiver-compiler-plugin-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.5.0-Beta2/kotlin-sam-with-receiver-compiler-plugin-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-sam-with-receiver-compiler-plugin-embeddable/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -103142,10 +104255,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-Beta1/kotlin-script-runtime-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-script-runtime_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-script-runtime/2.4.20/kotlin-script-runtime-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-script-runtime/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-Beta2/kotlin-script-runtime-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-script-runtime/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -103358,12 +104479,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-Beta1/kotlin-scripting-common-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-scripting-common_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-common/2.4.20/kotlin-scripting-common-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-common/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-Beta2/kotlin-scripting-common-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-common/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -103636,15 +104768,29 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-scripting-compiler-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-scripting-compiler-embeddable/2.5.0-Beta1/kotlin-scripting-compiler-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-scripting-compiler-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-compiler-embeddable/2.4.20/kotlin-scripting-compiler-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-scripting-compiler-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-compiler-embeddable/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-scripting-jvm_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-scripting-compiler-impl-embeddable_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-scripting-common_2.4.20",
+        "org.jetbrains.kotlin.kotlin-scripting-jvm_2.4.20",
+        "org.jetbrains.kotlin.kotlin-scripting-compiler-impl-embeddable_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-scripting-compiler-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-compiler-embeddable/2.5.0-Beta2/kotlin-scripting-compiler-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-compiler-embeddable/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-scripting-jvm_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-scripting-compiler-impl-embeddable_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -103926,14 +105072,28 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-scripting-compiler-impl-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-scripting-compiler-impl-embeddable/2.5.0-Beta1/kotlin-scripting-compiler-impl-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-scripting-compiler-impl-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-compiler-impl-embeddable/2.4.20/kotlin-scripting-compiler-impl-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-scripting-compiler-impl-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-compiler-impl-embeddable/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-scripting-jvm_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-scripting-common_2.4.20",
+        "org.jetbrains.kotlin.kotlin-scripting-jvm_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-scripting-compiler-impl-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-compiler-impl-embeddable/2.5.0-Beta2/kotlin-scripting-compiler-impl-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-compiler-impl-embeddable/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-scripting-jvm_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -104199,14 +105359,27 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-scripting-jvm_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-Beta1/kotlin-scripting-jvm-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-scripting-jvm_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-jvm/2.4.20/kotlin-scripting-jvm-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-jvm/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-script-runtime_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+        "org.jetbrains.kotlin.kotlin-scripting-common_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-scripting-jvm_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-Beta2/kotlin-scripting-jvm-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-scripting-jvm/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-scripting-common_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-script-runtime_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -104236,10 +105409,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-serialization-compiler-plugin-embeddable_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0-Beta1/kotlin-serialization-compiler-plugin-embeddable-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-serialization-compiler-plugin-embeddable_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.4.20/kotlin-serialization-compiler-plugin-embeddable-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-serialization-compiler-plugin-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0-Beta2/kotlin-serialization-compiler-plugin-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -104276,13 +105457,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-serialization_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-serialization/2.5.0-Beta1/kotlin-serialization-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-serialization_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-serialization/2.4.20/kotlin-serialization-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-serialization/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-serialization/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.4.20",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-serialization_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-serialization/2.5.0-Beta2/kotlin-serialization-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-serialization/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-gradle-plugins-bom_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -104704,10 +105897,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib-common_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib-common/2.5.0-Beta1/kotlin-stdlib-common-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-stdlib-common_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-common/2.4.20/kotlin-stdlib-common-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-common/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-common/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-stdlib-common_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-common/2.5.0-Beta2/kotlin-stdlib-common-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-common/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -105171,12 +106372,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.5.0-Beta1/kotlin-stdlib-jdk7-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.4.20/kotlin-stdlib-jdk7-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.5.0-Beta2/kotlin-stdlib-jdk7-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -105685,13 +106897,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0-Beta1/kotlin-stdlib-jdk8-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.4.20/kotlin-stdlib-jdk8-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+        "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0-Beta2/kotlin-stdlib-jdk8-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -105732,10 +106956,26 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib-js_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib-js/2.5.0-Beta1/kotlin-stdlib-js-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-stdlib-js_2.2.10",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-js/2.2.10/kotlin-stdlib-js-2.2.10.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-js/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-js/2.2.10",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-stdlib-js_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-js/2.4.20/kotlin-stdlib-js-2.4.20.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-js/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-stdlib-js_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib-js/2.5.0-Beta2/kotlin-stdlib-js-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib-js/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -106494,10 +107734,10 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-stdlib/2.5.0-Beta1/kotlin-stdlib-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-stdlib/2.5.0-Beta2/kotlin-stdlib-2.5.0-Beta2.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-stdlib/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-stdlib/2.5.0-Beta2",
     deps = [
         "org.jetbrains.annotations_13.0",
     ],
@@ -106590,12 +107830,24 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-test-junit_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-test-junit/2.5.0-Beta1/kotlin-test-junit-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-test-junit_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-test-junit/2.4.20/kotlin-test-junit-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-test-junit/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-test-junit/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-test_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-test_2.4.20",
+        "junit.junit_4.13.2",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-test-junit_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-test-junit/2.5.0-Beta2/kotlin-test-junit-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-test-junit/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-test_2.5.0-Beta2",
         "junit.junit_4.13.2",
     ],
     visibility = ["//visibility:public"],
@@ -106668,12 +107920,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-test_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-test/2.5.0-Beta1/kotlin-test-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-test_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-test/2.4.20/kotlin-test-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-test/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-test/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-test_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-test/2.5.0-Beta2/kotlin-test-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-test/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -106841,10 +108104,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-tooling-core/2.5.0-Beta1/kotlin-tooling-core-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-tooling-core_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-tooling-core/2.4.20/kotlin-tooling-core-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-tooling-core/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-tooling-core/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-tooling-core_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-tooling-core/2.5.0-Beta2/kotlin-tooling-core-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-tooling-core/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -107091,10 +108362,18 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-util-io/2.5.0-Beta1/kotlin-util-io-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-util-io_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-util-io/2.4.20/kotlin-util-io-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-util-io/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-util-io/2.4.20",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-util-io/2.5.0-Beta2/kotlin-util-io-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-util-io/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -107191,13 +108470,25 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-util-klib-metadata_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-util-klib-metadata/2.5.0-Beta1/kotlin-util-klib-metadata-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-util-klib-metadata_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-util-klib-metadata/2.4.20/kotlin-util-klib-metadata-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-util-klib-metadata/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-util-klib-metadata/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta1",
-        "org.jetbrains.kotlin.kotlin-util-klib_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-util-io_2.4.20",
+        "org.jetbrains.kotlin.kotlin-util-klib_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-util-klib-metadata_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-util-klib-metadata/2.5.0-Beta2/kotlin-util-klib-metadata-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-util-klib-metadata/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta2",
+        "org.jetbrains.kotlin.kotlin-util-klib_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -107470,12 +108761,23 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.jetbrains.kotlin.kotlin-util-klib_2.5.0-Beta1",
-    pom = "org/jetbrains/kotlin/kotlin-util-klib/2.5.0-Beta1/kotlin-util-klib-2.5.0-Beta1.pom",
+    name = "org.jetbrains.kotlin.kotlin-util-klib_2.4.20",
+    pom = "org/jetbrains/kotlin/kotlin-util-klib/2.4.20/kotlin-util-klib-2.4.20.pom",
     repo_root_path = "",
-    repo_path = "org/jetbrains/kotlin/kotlin-util-klib/2.5.0-Beta1",
+    repo_path = "org/jetbrains/kotlin/kotlin-util-klib/2.4.20",
     deps = [
-        "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta1",
+        "org.jetbrains.kotlin.kotlin-util-io_2.4.20",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.kotlin-util-klib_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/kotlin-util-klib/2.5.0-Beta2/kotlin-util-klib-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/kotlin-util-klib/2.5.0-Beta2",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-util-io_2.5.0-Beta2",
     ],
     visibility = ["//visibility:public"],
 )
@@ -107488,6 +108790,14 @@ maven_artifact(
     deps = [
         "org.jetbrains.kotlin.kotlin-util-io_2.5.20-dev-2076",
     ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.kotlin.typescript-export-standalone-embeddable_2.5.0-Beta2",
+    pom = "org/jetbrains/kotlin/typescript-export-standalone-embeddable/2.5.0-Beta2/typescript-export-standalone-embeddable-2.5.0-Beta2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlin/typescript-export-standalone-embeddable/2.5.0-Beta2",
     visibility = ["//visibility:public"],
 )
 
@@ -108440,6 +109750,19 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.kotlinx.kotlinx-coroutines-swing_1.10.2",
+    pom = "org/jetbrains/kotlinx/kotlinx-coroutines-swing/1.10.2/kotlinx-coroutines-swing-1.10.2.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlinx/kotlinx-coroutines-swing/1.10.2",
+    deps = [
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.10.2",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.1.0",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-bom_1.10.2",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.kotlinx.kotlinx-coroutines-swing_1.5.2",
     pom = "org/jetbrains/kotlinx/kotlinx-coroutines-swing/1.5.2/kotlinx-coroutines-swing-1.5.2.pom",
     repo_root_path = "",
@@ -109041,6 +110364,19 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jetbrains.kotlinx.kotlinx-serialization-json-jvm_1.9.0",
+    pom = "org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.9.0/kotlinx-serialization-json-jvm-1.9.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.9.0",
+    deps = [
+        "org.jetbrains.kotlin.kotlin-stdlib_2.2.0",
+        "org.jetbrains.kotlinx.kotlinx-serialization-core-jvm_1.9.0",
+        "org.jetbrains.kotlinx.kotlinx-serialization-bom_1.9.0",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jetbrains.kotlinx.kotlinx-serialization-json_1.5.1",
     pom = "org/jetbrains/kotlinx/kotlinx-serialization-json/1.5.1/kotlinx-serialization-json-1.5.1.pom",
     repo_root_path = "",
@@ -109110,6 +110446,27 @@ maven_artifact(
     deps = [
         "org.jetbrains.kotlinx.kotlinx-serialization-protobuf-jvm_1.6.3",
         "org.jetbrains.kotlinx.kotlinx-serialization-bom_1.6.3",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.runtime.jbr-api_1.9.0",
+    pom = "org/jetbrains/runtime/jbr-api/1.9.0/jbr-api-1.9.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/runtime/jbr-api/1.9.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jetbrains.skiko.skiko-awt_0.150.1",
+    pom = "org/jetbrains/skiko/skiko-awt/0.150.1/skiko-awt-0.150.1.pom",
+    repo_root_path = "",
+    repo_path = "org/jetbrains/skiko/skiko-awt/0.150.1",
+    deps = [
+        "org.jetbrains.runtime.jbr-api_1.5.0",
+        "org.jetbrains.kotlin.kotlin-stdlib_2.3.20",
+        "org.jetbrains.kotlinx.kotlinx-coroutines-core-jvm_1.8.0",
     ],
     visibility = ["//visibility:public"],
 )
@@ -109279,10 +110636,26 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.jsoup.jsoup_1.16.1",
+    pom = "org/jsoup/jsoup/1.16.1/jsoup-1.16.1.pom",
+    repo_root_path = "",
+    repo_path = "org/jsoup/jsoup/1.16.1",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.jspecify.jspecify_0.2.0",
     pom = "org/jspecify/jspecify/0.2.0/jspecify-0.2.0.pom",
     repo_root_path = "",
     repo_path = "org/jspecify/jspecify/0.2.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.jspecify.jspecify_1.0.0",
+    pom = "org/jspecify/jspecify/1.0.0/jspecify-1.0.0.pom",
+    repo_root_path = "",
+    repo_path = "org/jspecify/jspecify/1.0.0",
     visibility = ["//visibility:public"],
 )
 
@@ -109619,6 +110992,14 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "org.junit.junit-bom_5.14.4",
+    pom = "org/junit/junit-bom/5.14.4/junit-bom-5.14.4.pom",
+    repo_root_path = "",
+    repo_path = "org/junit/junit-bom/5.14.4",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
     name = "org.junit.junit-bom_5.7.0",
     pom = "org/junit/junit-bom/5.7.0/junit-bom-5.7.0.pom",
     repo_root_path = "",
@@ -109681,6 +111062,14 @@ maven_artifact(
     pom = "org/khronos/opengl-api/gl1.1-android-2.1_r1/opengl-api-gl1.1-android-2.1_r1.pom",
     repo_root_path = "",
     repo_path = "org/khronos/opengl-api/gl1.1-android-2.1_r1",
+    visibility = ["//visibility:public"],
+)
+
+maven_artifact(
+    name = "org.mockito.mockito-bom_4.11.0",
+    pom = "org/mockito/mockito-bom/4.11.0/mockito-bom-4.11.0.pom",
+    repo_root_path = "",
+    repo_path = "org/mockito/mockito-bom/4.11.0",
     visibility = ["//visibility:public"],
 )
 
@@ -111249,13 +112638,6 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.fasterxml.oss-parent_4",
-    pom = "com/fasterxml/oss-parent/4/oss-parent-4.pom",
-    repo_root_path = "",
-    repo_path = "com/fasterxml/oss-parent/4",
-)
-
-maven_artifact(
     name = "com.fasterxml.oss-parent_41",
     pom = "com/fasterxml/oss-parent/41/oss-parent-41.pom",
     repo_root_path = "",
@@ -111345,14 +112727,6 @@ maven_artifact(
     repo_root_path = "",
     repo_path = "com/github/victools/jsonschema-generator-parent/4.38.0",
     parent = "com.github.victools.jsonschema-generator-bom_4.38.0",
-)
-
-maven_artifact(
-    name = "com.google.api-client.google-api-client-parent_1.22.0",
-    pom = "com/google/api-client/google-api-client-parent/1.22.0/google-api-client-parent-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/api-client/google-api-client-parent/1.22.0",
-    parent = "org.sonatype.oss.oss-parent_7",
 )
 
 maven_artifact(
@@ -111945,6 +113319,13 @@ maven_artifact(
 )
 
 maven_artifact(
+    name = "com.google.errorprone.error_prone_parent_2.50.0",
+    pom = "com/google/errorprone/error_prone_parent/2.50.0/error_prone_parent-2.50.0.pom",
+    repo_root_path = "",
+    repo_path = "com/google/errorprone/error_prone_parent/2.50.0",
+)
+
+maven_artifact(
     name = "com.google.errorprone.error_prone_parent_2.7.1",
     pom = "com/google/errorprone/error_prone_parent/2.7.1/error_prone_parent-2.7.1.pom",
     repo_root_path = "",
@@ -111971,14 +113352,6 @@ maven_artifact(
     pom = "com/google/googlejavaformat/google-java-format-parent/1.5/google-java-format-parent-1.5.pom",
     repo_root_path = "",
     repo_path = "com/google/googlejavaformat/google-java-format-parent/1.5",
-    parent = "org.sonatype.oss.oss-parent_7",
-)
-
-maven_artifact(
-    name = "com.google.guava.guava-parent-jdk5_17.0",
-    pom = "com/google/guava/guava-parent-jdk5/17.0/guava-parent-jdk5-17.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/guava/guava-parent-jdk5/17.0",
     parent = "org.sonatype.oss.oss-parent_7",
 )
 
@@ -112372,11 +113745,17 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "com.google.http-client.google-http-client-parent_1.22.0",
-    pom = "com/google/http-client/google-http-client-parent/1.22.0/google-http-client-parent-1.22.0.pom",
+    name = "com.google.guava.guava-parent_33.7.2-android",
+    pom = "com/google/guava/guava-parent/33.7.2-android/guava-parent-33.7.2-android.pom",
     repo_root_path = "",
-    repo_path = "com/google/http-client/google-http-client-parent/1.22.0",
-    parent = "org.sonatype.oss.oss-parent_7",
+    repo_path = "com/google/guava/guava-parent/33.7.2-android",
+)
+
+maven_artifact(
+    name = "com.google.guava.guava-parent_33.7.2-jre",
+    pom = "com/google/guava/guava-parent/33.7.2-jre/guava-parent-33.7.2-jre.pom",
+    repo_root_path = "",
+    repo_path = "com/google/guava/guava-parent/33.7.2-jre",
 )
 
 maven_artifact(
@@ -112444,14 +113823,6 @@ maven_artifact(
     pom = "com/google/jimfs/jimfs-parent/1.2/jimfs-parent-1.2.pom",
     repo_root_path = "",
     repo_path = "com/google/jimfs/jimfs-parent/1.2",
-)
-
-maven_artifact(
-    name = "com.google.oauth-client.google-oauth-client-parent_1.22.0",
-    pom = "com/google/oauth-client/google-oauth-client-parent/1.22.0/google-oauth-client-parent-1.22.0.pom",
-    repo_root_path = "",
-    repo_path = "com/google/oauth-client/google-oauth-client-parent/1.22.0",
-    parent = "org.sonatype.oss.oss-parent_7",
 )
 
 maven_artifact(
@@ -112537,6 +113908,13 @@ maven_artifact(
     pom = "com/google/protobuf/protobuf-parent/3.25.2/protobuf-parent-3.25.2.pom",
     repo_root_path = "",
     repo_path = "com/google/protobuf/protobuf-parent/3.25.2",
+)
+
+maven_artifact(
+    name = "com.google.protobuf.protobuf-parent_3.25.3",
+    pom = "com/google/protobuf/protobuf-parent/3.25.3/protobuf-parent-3.25.3.pom",
+    repo_root_path = "",
+    repo_path = "com/google/protobuf/protobuf-parent/3.25.3",
 )
 
 maven_artifact(
@@ -113120,11 +114498,11 @@ maven_artifact(
 )
 
 maven_artifact(
-    name = "org.apache.commons.commons-parent_17",
-    pom = "org/apache/commons/commons-parent/17/commons-parent-17.pom",
+    name = "org.apache.commons.commons-parent_105",
+    pom = "org/apache/commons/commons-parent/105/commons-parent-105.pom",
     repo_root_path = "",
-    repo_path = "org/apache/commons/commons-parent/17",
-    parent = "org.apache.apache_7",
+    repo_path = "org/apache/commons/commons-parent/105",
+    parent = "org.apache.apache_39",
 )
 
 maven_artifact(
@@ -113645,6 +115023,13 @@ maven_artifact(
     pom = "org/apache/apache/33/apache-33.pom",
     repo_root_path = "",
     repo_path = "org/apache/apache/33",
+)
+
+maven_artifact(
+    name = "org.apache.apache_39",
+    pom = "org/apache/apache/39/apache-39.pom",
+    repo_root_path = "",
+    repo_path = "org/apache/apache/39",
 )
 
 maven_artifact(

@@ -24,6 +24,7 @@ import com.android.build.gradle.integration.common.truth.TruthHelper.assertThatA
 import com.android.build.gradle.options.BooleanOption
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import java.util.Properties
 import org.junit.Rule
 import org.junit.Test
 
@@ -222,6 +223,80 @@ class TestSuiteApkIntegrationTest {
       doesNotContainClass("Lcom/android/tools/coverage/CoverageAgentAttacher;")
       doesNotContain("lib/x86_64/coverage_agent.so")
     }
+  }
+
+  @Test
+  fun testJavaSourceReferencesSuiteKotlinClass() {
+    val build = rule.build {
+      androidApplication(":app") {
+        files {
+          add(
+            "src/customTest/kotlin/com/example/test/SuiteKotlinHelper.kt",
+            """
+            package com.example.test
+
+            class SuiteKotlinHelper {
+              fun value(): String = "ok"
+            }
+            """
+              .trimIndent(),
+          )
+          add(
+            "src/customTest/java/com/example/test/SuiteJavaCaller.java",
+            """
+            package com.example.test;
+
+            public class SuiteJavaCaller {
+              public String callKotlin() {
+                return new SuiteKotlinHelper().value();
+              }
+            }
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+
+    build.executor.run(":app:packageDebugCustomTest")
+
+    assertThatApk(customTestApk()).apply {
+      containsClass("Lcom/example/test/SuiteKotlinHelper;")
+      containsClass("Lcom/example/test/SuiteJavaCaller;")
+    }
+  }
+
+  @Test
+  fun testRunnerSynchronizedBetweenMergedManifestAndEngineInputs() {
+    val build = rule.build {
+      androidApplication(":app") {
+        android {
+          defaultConfig { testInstrumentationRunner = "com.example.DefaultRunner" }
+          testOptions.customSuites.named("customTest") {
+            it.useJunitEngine.inputs.clear()
+            it.useJunitEngine.addInputProperty("android-test.instrumentation-runner-class", "com.example.SuiteRunner")
+          }
+        }
+      }
+    }
+
+    build.executor.run(":app:packageDebugCustomTest", ":app:testDebugCustomTestT1TestSuite")
+
+    ApkSubject.assertThat(customTestApk()) { manifest().contains("android:name=\"com.example.SuiteRunner\"") }
+    val inputsFile =
+      File(build.androidApplication(":app").buildDir.toFile(), "intermediates/debug/testDebugCustomTestT1TestSuite/junit_inputs.txt")
+    val inputs = Properties().also { props -> inputsFile.reader(Charsets.UTF_8).use { props.load(it) } }
+    assertThat(inputs.getProperty("android-test.instrumentation-runner-class")).isEqualTo("com.example.SuiteRunner")
+  }
+
+  @Test
+  fun testOfflineJacocoTransformsAppWhenDeviceSuiteEnablesCoverage() {
+    val build = rule.build {
+      androidApplication(":app") { android { testOptions.customSuites.named("customTest") { it.codeCoverage = true } } }
+    }
+
+    val result = build.executor.run(":app:assembleDebug", ":app:packageDebugCustomTest")
+    assertThat(result.didWorkTasks).contains(":app:jacocoDebug")
   }
 
   private fun customTestApk(): File {

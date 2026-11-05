@@ -16,7 +16,9 @@
 
 package com.android.tools.render
 
+import com.android.SdkConstants
 import com.android.ide.common.rendering.api.Result
+import com.android.ide.common.resources.Locale
 import com.android.testutils.TestUtils
 import com.android.tools.configurations.Wallpaper
 import com.android.tools.preview.ConfigurablePreviewElement
@@ -35,24 +37,36 @@ import com.android.tools.rendering.compose.PxBounds
 import com.android.tools.rendering.compose.SourceLocationImpl
 import com.android.tools.res.FrameworkOverlay
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import com.intellij.openapi.util.Disposer
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.ref.GCUtil
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
+import java.lang.ref.WeakReference
+import java.lang.reflect.InvocationTargetException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.Base64
 import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 import javax.tools.ToolProvider
 import kotlin.io.path.absolutePathString
@@ -64,6 +78,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -880,6 +895,20 @@ class RendererTest {
           Boolean::class.javaPrimitiveType,
           Int::class.javaPrimitiveType,
           Any::class.java,
+        )
+    )
+    assertNotNull(
+      RenderEnvironmentBootstrapper::class
+        .java
+        .getConstructor(
+          String::class.java,
+          String::class.java,
+          String::class.java,
+          List::class.java,
+          List::class.java,
+          String::class.java,
+          List::class.java,
+          List::class.java,
         )
     )
   }
@@ -1958,15 +1987,76 @@ class RendererTest {
     return outDir
   }
 
+  @Test
+  fun testAllowShowDecorationsHonorsPreviewShowSystemUiOnlyWhenOptedIn() {
+    // language=xml
+    val xmlLayout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="100dp"
+          android:layout_height="50dp"
+          android:orientation="vertical" />
+      """
+        .trimIndent()
+
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+    val outputDir = tmpFolder.newFolder("output_show_decorations")
+
+    val previewWithSystemUi =
+      xmlPreviewScreenshot(
+        fqn = "com.example.DecorPreviewKt.WithSystemUi",
+        xmlLayout = xmlLayout,
+        previewParams = mapOf("showSystemUi" to "true"),
+      )
+    val previewWithoutSystemUi =
+      xmlPreviewScreenshot(
+        fqn = "com.example.DecorPreviewKt.WithoutSystemUi",
+        xmlLayout = xmlLayout,
+        previewParams = mapOf("showSystemUi" to "false"),
+      )
+
+    bootstrapper.bootstrap().use { renderer ->
+      // 1. Default (allowShowDecorations = false) ignores showSystemUi = true and renders shrink-wrapped content.
+      val defaultResult = renderer.render(previewWithSystemUi, outputDir.absolutePath).single()
+      assertNull(defaultResult.error)
+      val defaultImg = ImageIO.read(File(outputDir, defaultResult.imagePath))
+      assertThat(defaultImg.height).isLessThan(300)
+
+      // 2. Opting in (allowShowDecorations = true) does NOT add system UI when showSystemUi = false.
+      val noSysUiResult = renderer.render(previewWithoutSystemUi, outputDir.absolutePath, allowShowDecorations = true).single()
+      assertNull(noSysUiResult.error)
+      val noSysUiImg = ImageIO.read(File(outputDir, noSysUiResult.imagePath))
+      assertThat(noSysUiImg.height).isLessThan(300)
+
+      // 3. Opting in (allowShowDecorations = true) renders full device frame + decorations when showSystemUi = true.
+      val sysUiResult = renderer.render(previewWithSystemUi, outputDir.absolutePath, allowShowDecorations = true).single()
+      assertNull(sysUiResult.error)
+      val sysUiImg = ImageIO.read(File(outputDir, sysUiResult.imagePath))
+      assertThat(sysUiImg.width).isEqualTo(1080)
+      assertThat(sysUiImg.height).isEqualTo(2400)
+    }
+  }
+
   private fun xmlPreviewScreenshot(
     fqn: String,
     xmlLayout: String,
     previewId: String = "${fqn}_screenshot",
     displayName: String? = null,
+    previewParams: Map<String, String> = emptyMap(),
   ): PreviewScreenshot =
     object : PreviewScreenshot {
       override val methodFQN = fqn
-      override val previewParams = emptyMap<String, String>()
+      override val previewParams = previewParams
       override val previewId = previewId
       override val previewWrapperFqn: String? = null
 
@@ -1980,6 +2070,243 @@ class RendererTest {
         }
       }
     }
+
+  @Test
+  fun testCloseDisposesModuleAndProjectIdempotently() {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val renderer =
+      RenderEnvironmentBootstrapper(
+          fontsPath = null,
+          resourceApkPath = null,
+          namespace = "",
+          classPath = emptyList(),
+          projectClassPath = emptyList(),
+          layoutlibPath = layoutlibPath.absolutePathString(),
+        )
+        .bootstrap()
+
+    var moduleChildDisposed = false
+    Disposer.register(renderer.module.parentDisposable) { moduleChildDisposed = true }
+    assertThat(renderer.module.isDisposed).isFalse()
+    assertThat(renderer.project.isDisposed).isFalse()
+
+    renderer.close()
+
+    assertThat(renderer.module.isDisposed).isTrue()
+    assertThat(moduleChildDisposed).isTrue()
+    assertThat(renderer.project.isDisposed).isTrue()
+
+    // A second close() (or closing after module/project was already disposed) must be a safe no-op.
+    renderer.close()
+  }
+
+  @Test
+  fun testRenderPropagatesInterruptedExceptionAndFatalVirtualMachineError() {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val enteredKey = "renderer.test.interrupt.entered.${System.nanoTime()}"
+    val releaseKey = "renderer.test.interrupt.release.${System.nanoTime()}"
+    val secondInflatedKey = "renderer.test.interrupt.second.${System.nanoTime()}"
+    val enteredLatch = CountDownLatch(1)
+    val releaseLatch = CountDownLatch(1)
+    val secondInflated = AtomicInteger(0)
+    System.getProperties()[enteredKey] = enteredLatch
+    System.getProperties()[releaseKey] = releaseLatch
+    System.getProperties()[secondInflatedKey] = secondInflated
+
+    val customDir =
+      compileCustomClasses(
+        Triple(
+          "com.example.custom",
+          "OomView",
+          """
+          package com.example.custom;
+          import android.content.Context;
+          import android.graphics.Canvas;
+          import android.util.AttributeSet;
+          import android.view.View;
+          public class OomView extends View {
+            public OomView(Context context, AttributeSet attrs) { super(context, attrs); }
+            @Override protected void onDraw(Canvas canvas) {
+              throw new OutOfMemoryError("simulated render-thread OOM");
+            }
+          }
+          """
+            .trimIndent(),
+        ),
+        Triple(
+          "com.example.custom",
+          "BlockingView",
+          """
+          package com.example.custom;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.view.View;
+          import java.util.concurrent.CountDownLatch;
+          import java.util.concurrent.TimeUnit;
+          public class BlockingView extends View {
+            public BlockingView(Context context, AttributeSet attrs) {
+              super(context, attrs);
+              CountDownLatch entered = (CountDownLatch) System.getProperties().get("$enteredKey");
+              CountDownLatch release = (CountDownLatch) System.getProperties().get("$releaseKey");
+              entered.countDown();
+              try {
+                release.await(10, TimeUnit.SECONDS);
+              } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+              }
+            }
+          }
+          """
+            .trimIndent(),
+        ),
+        Triple(
+          "com.example.custom",
+          "TrackingView",
+          """
+          package com.example.custom;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.view.View;
+          import java.util.concurrent.atomic.AtomicInteger;
+          public class TrackingView extends View {
+            public TrackingView(Context context, AttributeSet attrs) {
+              super(context, attrs);
+              ((AtomicInteger) System.getProperties().get("$secondInflatedKey")).incrementAndGet();
+            }
+          }
+          """
+            .trimIndent(),
+        ),
+      )
+
+    val oomLayout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <com.example.custom.OomView xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+    val blockingLayout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <com.example.custom.BlockingView xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+    val trackingLayout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <com.example.custom.TrackingView xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+
+    val executor = Executors.newSingleThreadExecutor()
+    try {
+      RenderEnvironmentBootstrapper(
+          fontsPath = null,
+          resourceApkPath = null,
+          namespace = "com.example.custom",
+          classPath = emptyList(),
+          projectClassPath = listOf(customDir.absolutePath),
+          layoutlibPath = layoutlibPath.absolutePathString(),
+        )
+        .bootstrap()
+        .use { renderer ->
+          val outputDir = tmpFolder.newFolder().absolutePath
+
+          // 1. Recoverable Errors (StackOverflowError, LinkageError) remain isolated per-preview errors.
+          val stackOverflowResults =
+            renderer.render(
+              FailingPreviewScreenshot("com.example.PreviewKt.Recursive", "Recursive") { StackOverflowError("unbounded recursion") },
+              outputDir,
+            )
+          assertThat(stackOverflowResults.single().error).isNotNull()
+
+          val linkageResults =
+            renderer.render(
+              FailingPreviewScreenshot("com.example.PreviewKt.Linkage", "Linkage") { LinkageError("missing symbol") },
+              outputDir,
+            )
+          assertThat(linkageResults.single().error).isNotNull()
+
+          // 2. Direct and reflection-wrapped OutOfMemoryErrors during preview setup propagate out of Renderer.render().
+          assertThrows(OutOfMemoryError::class.java) {
+            renderer.render(FailingPreviewScreenshot("com.example.PreviewKt.Oom", "Oom") { OutOfMemoryError("direct OOM") }, outputDir)
+          }
+          assertThrows(OutOfMemoryError::class.java) {
+            renderer.render(
+              FailingPreviewScreenshot("com.example.PreviewKt.WrappedOom", "WrappedOom") {
+                InvocationTargetException(OutOfMemoryError("wrapped OOM"))
+              },
+              outputDir,
+            )
+          }
+
+          // 3. OutOfMemoryError thrown on the Layoutlib render thread propagates out of Renderer.render() instead of being swallowed.
+          val renderThreadOom =
+            assertThrows(OutOfMemoryError::class.java) {
+              renderer.render(xmlPreviewScreenshot("com.example.PreviewKt.RenderThreadOom", oomLayout), outputDir)
+            }
+          assertThat(renderThreadOom).hasMessageThat().contains("simulated render-thread OOM")
+
+          // 4. Interrupting the caller thread aborts multi-layout rendering immediately and preserves the thread's interrupt status.
+          val multiLayoutScreenshot =
+            object : PreviewScreenshot {
+              override val methodFQN = "com.example.PreviewKt.Multi"
+              override val previewParams = emptyMap<String, String>()
+              override val previewId = "Multi"
+              override val previewWrapperFqn: String? = null
+
+              override fun toPreviewElement(module: StandaloneRenderModelModule): ScreenshotPreviewElement {
+                val delegate = ComposeScreenshot(methodFQN, emptyList(), previewParams, previewId).toPreviewElement(module)
+                return object : ScreenshotPreviewElement, ConfigurablePreviewElement<Unit> by delegate {
+                  override fun resolveXmlLayouts(): Sequence<String> = sequenceOf(blockingLayout, trackingLayout)
+
+                  override fun resolveLayouts(): Sequence<ResolvedScreenshotLayout> =
+                    sequenceOf(ResolvedScreenshotLayout(blockingLayout, "first"), ResolvedScreenshotLayout(trackingLayout, "second"))
+                }
+              }
+            }
+
+          val callerThreadRef = AtomicReference<Thread>(null)
+          val callerInterruptedFlag = AtomicReference<Boolean>(null)
+          val renderFuture =
+            executor.submit(
+              Callable<Throwable?> {
+                callerThreadRef.set(Thread.currentThread())
+                try {
+                  renderer.render(multiLayoutScreenshot, outputDir)
+                  null
+                } catch (t: Throwable) {
+                  callerInterruptedFlag.set(Thread.currentThread().isInterrupted)
+                  Thread.interrupted()
+                  t
+                }
+              }
+            )
+
+          assertWithMessage("Render thread did not enter BlockingView").that(enteredLatch.await(5, TimeUnit.SECONDS)).isTrue()
+          callerThreadRef.get()!!.interrupt()
+          val thrown = renderFuture.get(5, TimeUnit.SECONDS)
+          assertThat(thrown).isInstanceOf(InterruptedException::class.java)
+          assertWithMessage("Caller thread interrupt status must remain set").that(callerInterruptedFlag.get()).isTrue()
+          releaseLatch.countDown()
+          RenderService.getRenderAsyncActionExecutor().runAsyncAction {}.get(10, TimeUnit.SECONDS)
+          assertWithMessage("Second layout must not be inflated after interruption").that(secondInflated.get()).isEqualTo(0)
+        }
+    } finally {
+      releaseLatch.countDown()
+      executor.shutdownNow()
+      RenderService.getRenderAsyncActionExecutor().runAsyncAction {}.get(10, TimeUnit.SECONDS)
+      System.getProperties().remove(enteredKey)
+      System.getProperties().remove(releaseKey)
+      System.getProperties().remove(secondInflatedKey)
+    }
+  }
 
   private fun renderFailingScreenshot(screenshot: FailingPreviewScreenshot): PreviewScreenshotResult {
     val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
@@ -1999,6 +2326,786 @@ class RendererTest {
     assertEquals(1, results.size)
     return results[0]
   }
+
+  // Regression test for b/575469767
+  @Test
+  fun testRtlLayoutRendering_enabledWithSupportsRtlInManifestFile() {
+    // Layout with a View aligned to start (top-left in LTR, top-right in RTL).
+    val layout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent">
+          <View
+              android:layout_width="40dp"
+              android:layout_height="40dp"
+              android:layout_gravity="start|top"
+              android:background="#FFFF0000" />
+      </FrameLayout>
+      """
+        .trimIndent()
+
+    val manifestFile = tmpFolder.newFile("AndroidManifest.xml")
+    manifestFile.writeText(
+      """
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.test">
+          <application android:supportsRtl="true" />
+      </manifest>
+      """
+        .trimIndent()
+    )
+
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapperWithRtl =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        manifest = StandaloneRenderModelManifest.fromPath(manifestFile.absolutePath),
+        namespace = "com.example.test",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    val requestRtl = RenderRequest({ setLocale(Locale.create("ar")) }, { sequenceOf(layout) })
+
+    var outputImageRtl: BufferedImage? = null
+    bootstrapperWithRtl.bootstrap().use {
+      val (_, result) = it.render(requestRtl).single()
+      outputImageRtl = result.renderedImage.copy
+      result.dispose()
+    }
+
+    assertNotNull(outputImageRtl)
+    val redColor = 0xFFFF0000.toInt()
+    // In RTL with supportsRtl="true", the 40dp View with layout_gravity="start" mirrors to the right side of the screen.
+    // Left side (x=10, y=10) should not be red.
+    // Right side (x=width-10, y=10) should be red (#FFFF0000).
+    assertNotEquals(redColor, outputImageRtl!!.getRGB(10, 10))
+    assertEquals(redColor, outputImageRtl!!.getRGB(outputImageRtl!!.width - 10, 10))
+
+    // When the manifest does not support RTL (supportsRtl="false"), RTL layout is not enabled even with RTL locale.
+    val manifestNoRtlFile = tmpFolder.newFile("AndroidManifest_no_rtl.xml")
+    manifestNoRtlFile.writeText(
+      """
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.test">
+          <application android:supportsRtl="false" />
+      </manifest>
+      """
+        .trimIndent()
+    )
+
+    val bootstrapperNoRtl =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        manifest = StandaloneRenderModelManifest.fromPath(manifestNoRtlFile.absolutePath),
+        namespace = "com.example.test",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    var outputImageNoRtl: BufferedImage? = null
+    bootstrapperNoRtl.bootstrap().use {
+      val (_, result) = it.render(requestRtl).single()
+      outputImageNoRtl = result.renderedImage.copy
+      result.dispose()
+    }
+
+    assertNotNull(outputImageNoRtl)
+    // Without RTL support, the View remains on the left side (x=10 is red, x=width-10 is not red).
+    assertEquals(redColor, outputImageNoRtl!!.getRGB(10, 10))
+    assertNotEquals(redColor, outputImageNoRtl!!.getRGB(outputImageNoRtl!!.width - 10, 10))
+  }
+
+  // Regression test for b/575469767
+  @Test
+  fun testRtlLayoutRendering_enabledWithBinaryManifestInApk() {
+    val layout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="match_parent"
+          android:layout_height="match_parent">
+          <View
+              android:layout_width="40dp"
+              android:layout_height="40dp"
+              android:layout_gravity="start|top"
+              android:background="#FFFF0000" />
+      </FrameLayout>
+      """
+        .trimIndent()
+
+    val apkFile = tmpFolder.newFile("app_binary_rtl.apk")
+    val binaryManifestBytes = Base64.getDecoder().decode(StandaloneRenderModelManifestTest.BXML_SUPPORTS_RTL_BASE64)
+    ZipOutputStream(FileOutputStream(apkFile)).use { zos ->
+      zos.putNextEntry(ZipEntry(SdkConstants.FN_ANDROID_MANIFEST_XML))
+      zos.write(binaryManifestBytes)
+      zos.closeEntry()
+    }
+
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = apkFile.absolutePath,
+        namespace = "com.example.myapplication",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    val requestRtl = RenderRequest({ setLocale(Locale.create("ar")) }, { sequenceOf(layout) })
+
+    var outputImage: BufferedImage? = null
+    bootstrapper.bootstrap().use {
+      val (_, result) = it.render(requestRtl).single()
+      outputImage = result.renderedImage.copy
+      result.dispose()
+    }
+
+    assertNotNull(outputImage)
+    val redColor = 0xFFFF0000.toInt()
+    assertNotEquals(redColor, outputImage!!.getRGB(10, 10))
+    assertEquals(redColor, outputImage!!.getRGB(outputImage!!.width - 10, 10))
+  }
+
+  @Test
+  fun testWarmRendersDoNotLeakClassLoaders() {
+    val layout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+
+    val request = RenderRequest({}, { sequenceOf(layout) })
+    assertWarmRendersReleaseClassLoaders { renderer ->
+      val (_, result) = renderer.render(request).single()
+      Disposer.dispose(result)
+      renderer.disposeCompletedRenders()
+    }
+  }
+
+  @Test
+  fun testWarmComposeRendersDoNotLeakClassLoaders() {
+    val classesDir =
+      compileCustomClasses(
+        Triple(
+          "androidx.compose.ui.tooling",
+          "ComposeViewAdapter",
+          """
+          package androidx.compose.ui.tooling;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.widget.TextView;
+          public class ComposeViewAdapter extends TextView {
+            public ComposeViewAdapter(Context context, AttributeSet attrs) {
+              super(context, attrs);
+              setText("Preview");
+            }
+            public void dispose() {}
+          }
+          """
+            .trimIndent(),
+        )
+      )
+    val classPath = listOf(classesDir.absolutePath)
+    val outputDir = tmpFolder.newFolder("warm_compose_screenshots").absolutePath
+    val screenshot =
+      ComposeScreenshot(
+        previewId = "preview_auto_discover",
+        methodFQN = "${SamplePreviewTarget::class.java.name}.SampleAnnotatedPreview",
+        previewParams = emptyMap(),
+        methodParams = emptyList(),
+      )
+
+    assertWarmRendersReleaseClassLoaders(classPath = classPath, projectClassPath = classPath) { renderer ->
+      val results = renderer.render(screenshot, outputDir)
+      assertThat(results).hasSize(1)
+      assertThat(results.single().error).isNull()
+      renderer.disposeCompletedRenders()
+    }
+  }
+
+  @Test
+  fun testWarmRendersWithThreadLocalEventLoopDoNotLeakClassLoaders() {
+    // Compile _layoutlib_._internal_.kotlinx.coroutines.* directly rather than going through DefaultModuleClassLoader's bytecode
+    // repackaging; this exercises the same ThreadLocalEventLoop -> BlockingEventLoop -> ClassLoader pinning cycle.
+    val classesDir =
+      compileCustomClasses(
+        Triple(
+          "_layoutlib_._internal_.kotlinx.coroutines",
+          "BlockingEventLoop",
+          """
+          package _layoutlib_._internal_.kotlinx.coroutines;
+          public final class BlockingEventLoop {}
+          """
+            .trimIndent(),
+        ),
+        Triple(
+          "_layoutlib_._internal_.kotlinx.coroutines",
+          "ThreadLocalEventLoop",
+          """
+          package _layoutlib_._internal_.kotlinx.coroutines;
+          public final class ThreadLocalEventLoop {
+            public static final ThreadLocalEventLoop INSTANCE = new ThreadLocalEventLoop();
+            private static final ThreadLocal<Object> ref = new ThreadLocal<>();
+            private ThreadLocalEventLoop() {}
+            public static void cacheOnCurrentThread() {
+              ref.set(new BlockingEventLoop());
+            }
+          }
+          """
+            .trimIndent(),
+        ),
+        Triple(
+          "com.example.myapplication",
+          "CoroutineEventLoopView",
+          """
+          package com.example.myapplication;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.view.View;
+          import _layoutlib_._internal_.kotlinx.coroutines.ThreadLocalEventLoop;
+          public class CoroutineEventLoopView extends View {
+            public CoroutineEventLoopView(Context context, AttributeSet attrs) {
+              super(context, attrs);
+              ThreadLocalEventLoop.cacheOnCurrentThread();
+            }
+          }
+          """
+            .trimIndent(),
+        ),
+      )
+
+    val layout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <com.example.myapplication.CoroutineEventLoopView xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+
+    val classPath = listOf(classesDir.absolutePath)
+    val request = RenderRequest({}, { sequenceOf(layout) })
+
+    assertWarmRendersReleaseClassLoaders(classPath = classPath, projectClassPath = classPath) { renderer ->
+      val (_, result) = renderer.render(request).single()
+      assertEquals(Result.Status.SUCCESS, result.renderResult.status)
+      Disposer.dispose(result)
+      renderer.disposeCompletedRenders()
+    }
+  }
+
+  @Test
+  fun testWarmComposeRendersRetainWarmDepsClassLoaderReleaseChildLoadersAndPreserveGlobalSnapshotManager() {
+    val childLoaderKey = "RendererTest.warmDeps.childLoader.${System.nanoTime()}"
+    val warmLoaderKey = "RendererTest.warmDeps.warmLoader.${System.nanoTime()}"
+    val snapshotClassKey = "RendererTest.warmDeps.snapshotClass.${System.nanoTime()}"
+    val appliedEventsKey = "RendererTest.warmDeps.appliedEvents.${System.nanoTime()}"
+    val disposedAdaptersKey = "RendererTest.warmDeps.disposedAdapters.${System.nanoTime()}"
+
+    val childLoaderHolder = AtomicReference<WeakReference<ClassLoader>>()
+    val warmLoaderHolder = AtomicReference<WeakReference<ClassLoader>>()
+    val snapshotClassHolder = AtomicReference<WeakReference<Class<*>>>()
+    val appliedEvents = CopyOnWriteArrayList<String>()
+    val disposedAdapters = AtomicInteger(0)
+
+    System.getProperties()[childLoaderKey] = childLoaderHolder
+    System.getProperties()[warmLoaderKey] = warmLoaderHolder
+    System.getProperties()[snapshotClassKey] = snapshotClassHolder
+    System.getProperties()[appliedEventsKey] = appliedEvents
+    System.getProperties()[disposedAdaptersKey] = disposedAdapters
+
+    try {
+      val composeDepsJars = extractComposeRuntimeAndUiDepsJars()
+      val mutableDepJar = File(tmpFolder.root, "mutable-dep.jar")
+      writeMinimalEmptyJar(mutableDepJar, lastModifiedMs = 1_000_000L)
+      val depsClassPath = composeDepsJars + mutableDepJar.absolutePath
+
+      val projectDirV1 =
+        compileWarmComposeAdapterClasses(
+          composeDepsJars,
+          versionTag = "v1",
+          childLoaderKey = childLoaderKey,
+          warmLoaderKey = warmLoaderKey,
+          snapshotClassKey = snapshotClassKey,
+          appliedEventsKey = appliedEventsKey,
+          disposedAdaptersKey = disposedAdaptersKey,
+        )
+      val projectDirV2 =
+        compileWarmComposeAdapterClasses(
+          composeDepsJars,
+          versionTag = "v2",
+          childLoaderKey = childLoaderKey,
+          warmLoaderKey = warmLoaderKey,
+          snapshotClassKey = snapshotClassKey,
+          appliedEventsKey = appliedEventsKey,
+          disposedAdaptersKey = disposedAdaptersKey,
+        )
+
+      // language=xml
+      val adapterLayout =
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="100dp"
+            android:layout_height="50dp"
+            android:orientation="vertical" >
+            <androidx.compose.ui.tooling.ComposeViewAdapter
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+        """
+          .trimIndent()
+
+      val classPathV1 = depsClassPath + projectDirV1.absolutePath
+      val projectClassPathV1 = listOf(projectDirV1.absolutePath)
+      val classPathV2 = depsClassPath + projectDirV2.absolutePath
+      val projectClassPathV2 = listOf(projectDirV2.absolutePath)
+
+      val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+      val bootstrapper =
+        RenderEnvironmentBootstrapper(
+          fontsPath = null,
+          resourceApkPath = null,
+          namespace = "com.example",
+          classPath = classPathV1,
+          projectClassPath = projectClassPathV1,
+          layoutlibPath = layoutlibPath.absolutePathString(),
+        )
+      val outputDir = tmpFolder.newFolder("output_warm_deps_gsm")
+
+      bootstrapper.bootstrap().use { renderer ->
+        // Batch 1: initializes AndroidUiDispatcher.Main + GlobalSnapshotManager in WarmDepsClassLoader,
+        // mutates a MutableState inside a posted main-looper callback (modeling LaunchedEffect), and
+        // verifies GlobalSnapshotManager dispatches Snapshot.sendApplyNotifications().
+        val batch1Refs =
+          renderWarmComposeBatchAndCaptureRefs(
+            renderer = renderer,
+            adapterLayout = adapterLayout,
+            outputDir = outputDir,
+            methodFqn = "com.example.PreviewKt.Batch1Preview",
+            childLoaderHolder = childLoaderHolder,
+            warmLoaderHolder = warmLoaderHolder,
+            snapshotClassHolder = snapshotClassHolder,
+          )
+        renderer.disposeCompletedRenders()
+        assertThat(appliedEvents).containsExactly("v1:v1-effect")
+
+        // Refreshing projectClassPath drains RenderTask.disposeAsync() (which runs RenderSessionCleaner.dispose
+        // and clears SnapshotKt.globalWriteObservers), retires child DefaultModuleClassLoader #1, retains
+        // WarmDepsClassLoader, and restores GlobalSnapshotManager's write observer.
+        renderer.refreshClassPath(classPathV2, projectClassPathV2)
+        assertThat(disposedAdapters.get()).isEqualTo(1)
+
+        // Batch 2: reloads ComposeViewAdapter in a fresh child DefaultModuleClassLoader while retaining
+        // the same WarmDepsClassLoader and Snapshot class, and verifies MutableState mutation inside a
+        // posted main-looper callback still triggers GlobalSnapshotManager apply notifications!
+        val batch2Refs =
+          renderWarmComposeBatchAndCaptureRefs(
+            renderer = renderer,
+            adapterLayout = adapterLayout,
+            outputDir = outputDir,
+            methodFqn = "com.example.PreviewKt.Batch2Preview",
+            childLoaderHolder = childLoaderHolder,
+            warmLoaderHolder = warmLoaderHolder,
+            snapshotClassHolder = snapshotClassHolder,
+          )
+        renderer.disposeCompletedRenders()
+        assertThat(appliedEvents).containsExactly("v1:v1-effect", "v2:v2-effect").inOrder()
+        assertThat(batch2Refs.warmLoaderRef.get()).isNotNull()
+        assertThat(batch2Refs.warmLoaderRef.get()).isSameInstanceAs(batch1Refs.warmLoaderRef.get())
+        assertThat(batch2Refs.snapshotClassRef.get()).isSameInstanceAs(batch1Refs.snapshotClassRef.get())
+
+        // Retired child DefaultModuleClassLoader from batch 1 must be garbage-collected while
+        // WarmDepsClassLoader remains alive.
+        awaitWeakRefCollected("retired batch-1 child DefaultModuleClassLoader", batch1Refs.childLoaderRef)
+        assertThat(batch1Refs.warmLoaderRef.get()).isNotNull()
+
+        // Updating a library JAR timestamp evicts and closes WarmDepsClassLoader #1 (even after
+        // ThreadLocalEventLoop was populated on the render thread); verify both batch-2 child loader
+        // and evicted WarmDepsClassLoader #1 are garbage-collected while Renderer remains open.
+        writeMinimalEmptyJar(mutableDepJar, lastModifiedMs = 2_000_000L)
+        renderer.refreshClassPath(classPathV2, projectClassPathV2)
+        assertThat(disposedAdapters.get()).isEqualTo(2)
+
+        val batch3Refs =
+          renderWarmComposeBatchAndCaptureRefs(
+            renderer = renderer,
+            adapterLayout = adapterLayout,
+            outputDir = outputDir,
+            methodFqn = "com.example.PreviewKt.Batch3Preview",
+            childLoaderHolder = childLoaderHolder,
+            warmLoaderHolder = warmLoaderHolder,
+            snapshotClassHolder = snapshotClassHolder,
+          )
+        renderer.disposeCompletedRenders()
+        assertThat(appliedEvents).containsExactly("v1:v1-effect", "v2:v2-effect", "v2:v2-effect").inOrder()
+        assertThat(batch3Refs.warmLoaderRef.get()).isNotNull()
+        assertThat(batch3Refs.warmLoaderRef.get()).isNotSameInstanceAs(batch1Refs.warmLoaderRef.get())
+
+        awaitWeakRefCollected("retired batch-2 child DefaultModuleClassLoader", batch2Refs.childLoaderRef)
+        awaitWeakRefCollected("evicted batch-1 WarmDepsClassLoader", batch1Refs.warmLoaderRef)
+      }
+      assertThat(disposedAdapters.get()).isEqualTo(3)
+    } finally {
+      System.getProperties().remove(childLoaderKey)
+      System.getProperties().remove(warmLoaderKey)
+      System.getProperties().remove(snapshotClassKey)
+      System.getProperties().remove(appliedEventsKey)
+      System.getProperties().remove(disposedAdaptersKey)
+      LibraryClassBinaryCache.clearForTest()
+    }
+  }
+
+  private class WarmComposeBatchRefs(
+    val childLoaderRef: WeakReference<ClassLoader>,
+    val warmLoaderRef: WeakReference<ClassLoader>,
+    val snapshotClassRef: WeakReference<Class<*>>,
+  )
+
+  private fun renderWarmComposeBatchAndCaptureRefs(
+    renderer: Renderer,
+    adapterLayout: String,
+    outputDir: File,
+    methodFqn: String,
+    childLoaderHolder: AtomicReference<WeakReference<ClassLoader>>,
+    warmLoaderHolder: AtomicReference<WeakReference<ClassLoader>>,
+    snapshotClassHolder: AtomicReference<WeakReference<Class<*>>>,
+  ): WarmComposeBatchRefs {
+    val results =
+      renderer.render(
+        xmlPreviewScreenshot(methodFqn, adapterLayout),
+        outputDir.absolutePath,
+        includeComponentTree = false,
+        renderImage = true,
+      )
+    assertThat(results).hasSize(1)
+    assertThat(results.single().error).isNull()
+    val childRef = childLoaderHolder.getAndSet(null)
+    val warmRef = warmLoaderHolder.getAndSet(null)
+    val snapshotRef = snapshotClassHolder.getAndSet(null)
+    assertThat(childRef).isNotNull()
+    assertThat(warmRef).isNotNull()
+    assertThat(snapshotRef).isNotNull()
+    return WarmComposeBatchRefs(childRef!!, warmRef!!, snapshotRef!!)
+  }
+
+  private fun awaitWeakRefCollected(description: String, ref: WeakReference<*>) {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+    while (System.nanoTime() < deadline && ref.get() != null) {
+      GCUtil.tryGcSoftlyReachableObjects()
+      System.gc()
+      Thread.sleep(10)
+    }
+    assertWithMessage("Expected $description to be garbage-collected").that(ref.get()).isNull()
+  }
+
+  private fun extractComposeRuntimeAndUiDepsJars(): List<String> {
+    val aarPaths =
+      listOf(
+        "androidx/compose/ui/ui-android/1.9.5/ui-android-1.9.5.aar",
+        "androidx/compose/runtime/runtime-android/1.9.5/runtime-android-1.9.5.aar",
+        "androidx/core/core/1.15.0/core-1.15.0.aar",
+      )
+    val extractedAarJars =
+      aarPaths.mapIndexed { index, mavenPath ->
+        val aarFile = TestUtils.getLocalMavenRepoFile(mavenPath).toFile()
+        assertWithMessage("Missing prebuilt AAR: $aarFile").that(aarFile.isFile).isTrue()
+        val outJar = File(tmpFolder.root, "compose_dep_$index.jar")
+        ZipFile(aarFile).use { zip ->
+          val entry = zip.getEntry("classes.jar")
+          assertWithMessage("Missing classes.jar in $aarFile").that(entry).isNotNull()
+          zip.getInputStream(entry).use { input ->
+            Files.copy(input, outJar.toPath())
+          }
+        }
+        outJar.absolutePath
+      }
+    val directJarPaths =
+      listOf(
+        "androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0.jar",
+        "org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.jar",
+        "org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.1/kotlinx-coroutines-core-jvm-1.8.1.jar",
+        "org/jetbrains/kotlinx/kotlinx-coroutines-android/1.8.1/kotlinx-coroutines-android-1.8.1.jar",
+      ).map { mavenPath ->
+        val jarFile = TestUtils.getLocalMavenRepoFile(mavenPath).toFile()
+        assertWithMessage("Missing prebuilt JAR: $jarFile").that(jarFile.isFile).isTrue()
+        jarFile.absolutePath
+      }
+    return extractedAarJars + directJarPaths
+  }
+
+  private fun writeMinimalEmptyJar(jarFile: File, lastModifiedMs: Long) {
+    ZipOutputStream(FileOutputStream(jarFile)).use { zos ->
+      zos.putNextEntry(ZipEntry("META-INF/MANIFEST.MF"))
+      zos.write("Manifest-Version: 1.0\n".toByteArray(StandardCharsets.UTF_8))
+      zos.closeEntry()
+    }
+    jarFile.setLastModified(lastModifiedMs)
+  }
+
+  private fun compileWarmComposeAdapterClasses(
+    composeDepsJars: List<String>,
+    versionTag: String,
+    childLoaderKey: String,
+    warmLoaderKey: String,
+    snapshotClassKey: String,
+    appliedEventsKey: String,
+    disposedAdaptersKey: String,
+  ): File {
+    val srcDir = tmpFolder.newFolder()
+    val outDir = tmpFolder.newFolder()
+    val pkgDir = File(srcDir, "androidx/compose/ui/tooling").apply { mkdirs() }
+    val javaFile =
+      File(pkgDir, "ComposeViewAdapter.java").apply {
+        writeText(
+          """
+          package androidx.compose.ui.tooling;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.widget.TextView;
+          import androidx.compose.runtime.MutableState;
+          import androidx.compose.runtime.SnapshotStateKt;
+          import androidx.compose.runtime.snapshots.ObserverHandle;
+          import androidx.compose.runtime.snapshots.Snapshot;
+          import androidx.compose.ui.platform.AndroidUiDispatcher;
+          import androidx.compose.ui.platform.GlobalSnapshotManager;
+          import java.lang.ref.WeakReference;
+          import java.util.List;
+          import java.util.Set;
+          import java.util.concurrent.atomic.AtomicInteger;
+          import java.util.concurrent.atomic.AtomicReference;
+          import kotlin.Unit;
+          import kotlin.coroutines.ContinuationInterceptor;
+          import kotlin.coroutines.CoroutineContext;
+          import kotlin.jvm.functions.Function2;
+          import kotlinx.coroutines.CoroutineDispatcher;
+          import kotlinx.coroutines.ThreadLocalEventLoop;
+
+          public class ComposeViewAdapter extends TextView {
+            private final ObserverHandle applyObserverHandle;
+
+            @SuppressWarnings("unchecked")
+            public ComposeViewAdapter(Context context, AttributeSet attrs) {
+              super(context, attrs);
+              setText("$versionTag");
+
+              ClassLoader childLoader = ComposeViewAdapter.class.getClassLoader();
+              ((AtomicReference<WeakReference<ClassLoader>>) System.getProperties().get("$childLoaderKey"))
+                  .set(new WeakReference<>(childLoader));
+              ((AtomicReference<WeakReference<ClassLoader>>) System.getProperties().get("$warmLoaderKey"))
+                  .set(new WeakReference<>(childLoader.getParent()));
+              ((AtomicReference<WeakReference<Class<?>>>) System.getProperties().get("$snapshotClassKey"))
+                  .set(new WeakReference<>(Snapshot.class));
+
+              // Populate ThreadLocalEventLoop on the Layoutlib render thread inside WarmDepsClassLoader.
+              ThreadLocalEventLoop.INSTANCE.getEventLoop${'$'}kotlinx_coroutines_core();
+
+              // Initialize AndroidUiDispatcher.Main and start GlobalSnapshotManager (no-op on warm render #2+).
+              CoroutineContext mainContext = AndroidUiDispatcher.Companion.getMain();
+              GlobalSnapshotManager.INSTANCE.ensureStarted();
+
+              final MutableState<String> state =
+                  SnapshotStateKt.mutableStateOf("init", SnapshotStateKt.structuralEqualityPolicy());
+              final List<String> appliedEvents =
+                  (List<String>) System.getProperties().get("$appliedEventsKey");
+
+              applyObserverHandle =
+                  Snapshot.Companion.registerApplyObserver(
+                      new Function2<Set<?>, Snapshot, Unit>() {
+                        @Override
+                        public Unit invoke(Set<?> changed, Snapshot snapshot) {
+                          if (changed.contains(state)) {
+                            appliedEvents.add("$versionTag:" + state.getValue());
+                          }
+                          return Unit.INSTANCE;
+                        }
+                      });
+
+              // Dispatch a task onto AndroidUiDispatcher.Main that mutates MutableState (modeling LaunchedEffect),
+              // which relies on GlobalSnapshotManager's write observer to trigger Snapshot.sendApplyNotifications().
+              CoroutineDispatcher mainDispatcher =
+                  (CoroutineDispatcher) mainContext.get(ContinuationInterceptor.Key);
+              mainDispatcher.dispatch(
+                  mainContext,
+                  new Runnable() {
+                    @Override
+                    public void run() {
+                      state.setValue("$versionTag-effect");
+                    }
+                  });
+            }
+
+            public void dispose() {
+              applyObserverHandle.dispose();
+              ((AtomicInteger) System.getProperties().get("$disposedAdaptersKey")).incrementAndGet();
+            }
+          }
+          """
+            .trimIndent()
+        )
+      }
+    val compiler = ToolProvider.getSystemJavaCompiler()
+    assertWithMessage("System Java compiler is required").that(compiler).isNotNull()
+    val layoutlibJar = Paths.get(Class.forName("android.view.View").protectionDomain.codeSource.location.toURI()).toString()
+    val classpath = (listOf(layoutlibJar) + composeDepsJars).joinToString(File.pathSeparator)
+    val args = arrayOf("-cp", classpath, "-d", outDir.absolutePath, javaFile.absolutePath)
+    assertThat(compiler.run(null, null, null, *args)).isEqualTo(0)
+    return outDir
+  }
+
+  private fun assertWarmRendersReleaseClassLoaders(
+    classPath: List<String> = emptyList(),
+    projectClassPath: List<String> = emptyList(),
+    renderOnce: (Renderer) -> Unit,
+  ) {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "com.example.myapplication",
+        classPath = classPath,
+        projectClassPath = projectClassPath,
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    val oldClassLoaderRefs = mutableListOf<WeakReference<ClassLoader>>()
+
+    bootstrapper.bootstrap().use { renderer ->
+      repeat(5) {
+        renderOnce(renderer)
+        oldClassLoaderRefs.add(captureSharedClassLoaderRef(renderer))
+        renderer.refreshClassPath(classPath, projectClassPath)
+        assertThat(renderer.module.isDisposed).isFalse()
+      }
+
+      // Trigger one more render so the last reset's classloader is no longer the active shared classloader.
+      renderOnce(renderer)
+      assertThat(renderer.module.isDisposed).isFalse()
+
+      // Wait for async RenderTask disposal, render-thread cleanup, and GC to collect all previous module classloaders.
+      val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+      while (System.nanoTime() < deadline && oldClassLoaderRefs.any { it.get() != null }) {
+        GCUtil.tryGcSoftlyReachableObjects()
+        Thread.sleep(50)
+      }
+
+      val surviving = oldClassLoaderRefs.mapNotNull { it.get() }
+      assertWithMessage("Expected all retired module classloaders to be collected, but ${surviving.size} survived: $surviving")
+        .that(surviving)
+        .isEmpty()
+    }
+  }
+
+  @Test
+  fun testSlowInFlightDisposalSurvivesEndOfBatchTimeoutAndIsAwaitedOnRefresh() {
+    val propertyKey = "com.android.tools.render.test.slowComposeDispose"
+    val classesDir =
+      compileCustomClasses(
+        Triple(
+          "androidx.compose.ui.tooling",
+          "ComposeViewAdapter",
+          """
+          package androidx.compose.ui.tooling;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.widget.TextView;
+          import java.util.concurrent.CountDownLatch;
+          import java.util.concurrent.TimeUnit;
+          import java.util.concurrent.atomic.AtomicBoolean;
+          public class ComposeViewAdapter extends TextView {
+            public ComposeViewAdapter(Context context, AttributeSet attrs) {
+              super(context, attrs);
+              setText("Preview");
+            }
+            public void dispose() {
+              Object raw = System.getProperties().get("$propertyKey");
+              if (raw instanceof Object[]) {
+                Object[] sync = (Object[]) raw;
+                ((CountDownLatch) sync[0]).countDown();
+                try {
+                  ((CountDownLatch) sync[1]).await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                ((AtomicBoolean) sync[2]).set(true);
+              }
+            }
+          }
+          """
+            .trimIndent(),
+        )
+      )
+    val classPath = listOf(classesDir.absolutePath)
+    val outputDir = tmpFolder.newFolder("slow_compose_dispose").absolutePath
+    val screenshot =
+      ComposeScreenshot(
+        previewId = "preview_slow_dispose",
+        methodFQN = "${SamplePreviewTarget::class.java.name}.SampleAnnotatedPreview",
+        previewParams = emptyMap(),
+        methodParams = emptyList(),
+      )
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "com.example.myapplication",
+        classPath = classPath,
+        projectClassPath = classPath,
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    val disposeStarted = CountDownLatch(1)
+    val allowDisposeToFinish = CountDownLatch(1)
+    val disposeFinished = AtomicBoolean(false)
+    val executor = Executors.newSingleThreadExecutor()
+    System.getProperties()[propertyKey] = arrayOf<Any>(disposeStarted, allowDisposeToFinish, disposeFinished)
+    try {
+      bootstrapper.bootstrap().use { renderer ->
+        val firstResults = renderer.render(screenshot, outputDir)
+        assertThat(firstResults).hasSize(1)
+        assertThat(firstResults.single().error).isNull()
+        assertThat(disposeStarted.await(5, TimeUnit.SECONDS)).isTrue()
+
+        // End-of-batch disposal times out after 250ms while ComposeViewAdapter.dispose() is still blocked on allowDisposeToFinish.
+        renderer.disposeCompletedRenders()
+        assertThat(disposeFinished.get()).isFalse()
+
+        // Non-destructive snapshotting must keep the in-flight disposal queued so refreshClassPath() still waits for it to finish.
+        val refreshFuture = executor.submit { renderer.refreshClassPath(classPath, classPath) }
+        Thread.sleep(50)
+        assertThat(refreshFuture.isDone).isFalse()
+        allowDisposeToFinish.countDown()
+        refreshFuture.get(5, TimeUnit.SECONDS)
+        assertThat(disposeFinished.get()).isTrue()
+
+        // Also verify rendering again directly after disposeCompletedRenders() awaits any outstanding RenderTask disposal cleanly.
+        System.getProperties().remove(propertyKey)
+        val secondResults = renderer.render(screenshot, outputDir)
+        assertThat(secondResults.single().error).isNull()
+        renderer.disposeCompletedRenders()
+        val thirdResults = renderer.render(screenshot, outputDir)
+        assertThat(thirdResults.single().error).isNull()
+      }
+    } finally {
+      allowDisposeToFinish.countDown()
+      System.getProperties().remove(propertyKey)
+      executor.shutdownNow()
+    }
+  }
+
+  private fun captureSharedClassLoaderRef(renderer: Renderer): WeakReference<ClassLoader> =
+    WeakReference(renderer.module.environment.moduleClassLoaderManager.getShared(null).classLoader)
 }
 
 /** A [PreviewScreenshot] whose preview element cannot be created: [toPreviewElement] throws the result of [failure]. */

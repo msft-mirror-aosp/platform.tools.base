@@ -361,8 +361,21 @@ internal class StaticPreviewCallbackRunner(
    * concurrent batches of other runners are not affected.
    */
   fun onRefreshClassPath() {
+    unrecoveredRenderThreadReason = null
     probeOnceIfPoisoned.set(true)
   }
+
+  /**
+   * Reason why the render thread did not recover from a previous request's timed-out work, or `null` if it is available.
+   *
+   * Set when the first [ensureRenderThreadAvailable] call of a request (after [onRefreshClassPath], or of a freshly bootstrapped runner)
+   * probes the render thread and the probe does not complete within [renderThreadRecoveryTimeoutMs]. A probe that fails within the same
+   * request that timed out does not set it, so the stuck work still has until the next request (plus the probe window) to finish, in which
+   * case the render thread recovers in place. Reset by [onRefreshClassPath].
+   */
+  @Volatile
+  var unrecoveredRenderThreadReason: String? = null
+    private set
 
   /**
    * Checks whether a previous preview's timed-out work is still blocking the single layoutlib render thread.
@@ -377,6 +390,9 @@ internal class StaticPreviewCallbackRunner(
    * `probe.isDone` and recover automatically. If another timeout is recorded while the probe is in flight, a successful probe does not
    * clear it, so the next preview probes again.
    *
+   * If the probe made by the first call of a request fails, the reason is also exposed in [unrecoveredRenderThreadReason] so that a
+   * long-lived host can replace the process instead of failing every later request.
+   *
    * @return `true` if the render thread is ready to run the next preview, or `false` if it is poisoned (in which case an error naming the
    *   culprit preview has been reported to [reportError]).
    */
@@ -384,7 +400,8 @@ internal class StaticPreviewCallbackRunner(
     runAsyncOnRenderThread: (Runnable) -> CompletableFuture<Void?>,
     reportError: (String, Throwable) -> Unit,
   ): Boolean {
-    val decision = timeoutState.evaluateBeforeRender(probeIfPoisoned = probeOnceIfPoisoned.getAndSet(false))
+    val firstCheckOfRequest = probeOnceIfPoisoned.getAndSet(false)
+    val decision = timeoutState.evaluateBeforeRender(probeIfPoisoned = firstCheckOfRequest)
     // Errors are reported outside of the timeoutState monitor so that no logger callback runs while holding it.
     val needsProbe =
       when (decision) {
@@ -395,16 +412,33 @@ internal class StaticPreviewCallbackRunner(
         }
         is ProbeDecision.NeedsProbe -> decision
       }
+    val poisonedMessage = probeRenderThread(needsProbe, runAsyncOnRenderThread) ?: return true
+    if (firstCheckOfRequest) {
+      // The timed-out work of a previous request is still running after the whole recovery window of this request's probe.
+      unrecoveredRenderThreadReason = poisonedMessage
+    }
+    reportError(poisonedMessage, TimeoutException(poisonedMessage))
+    return false
+  }
+
+  /**
+   * Probes the render thread for [needsProbe] by submitting a no-op via [runAsyncOnRenderThread] and waiting up to
+   * [renderThreadRecoveryTimeoutMs]. Updates [timeoutState] and returns the formatted poisoned-thread message if the probe does not
+   * complete, or `null` if the render thread recovered.
+   */
+  private fun probeRenderThread(
+    needsProbe: ProbeDecision.NeedsProbe,
+    runAsyncOnRenderThread: (Runnable) -> CompletableFuture<Void?>,
+  ): String? {
     val probe = runAsyncOnRenderThread(Runnable {})
-    fun markPoisoned(keepPendingProbe: Boolean): Boolean {
+    fun markPoisoned(keepPendingProbe: Boolean): String {
       timeoutState.markPoisoned(needsProbe, probe, keepPendingProbe)
-      reportPoisonedRenderThread(needsProbe.culprit, needsProbe.budgetMs, reportError)
-      return false
+      return formatPoisonedRenderThreadMessage(needsProbe.culprit, needsProbe.budgetMs)
     }
     return try {
       probe.get(maxOf(renderThreadRecoveryTimeoutMs, 0L), TimeUnit.MILLISECONDS)
       timeoutState.onProbeSucceeded(needsProbe)
-      true
+      null
     } catch (_: TimeoutException) {
       // Keep `probe` queued on the render thread without cancelling it: if the slow callback finishes while the batch is still running,
       // `probe` will complete normally and a later preview in the same batch will observe `probe.isDone` and recover automatically.
@@ -420,15 +454,18 @@ internal class StaticPreviewCallbackRunner(
     }
   }
 
+  private fun formatPoisonedRenderThreadMessage(culpritPreview: String, budgetMs: Long): String {
+    val effectiveTimeoutMs = budgetMs.coerceAtLeast(1L)
+    return "The layoutlib render thread is still blocked by a previous preview ($culpritPreview) whose main thread work did not complete " +
+      "within ${effectiveTimeoutMs}ms."
+  }
+
   private fun reportPoisonedRenderThread(
     culpritPreview: String,
     budgetMs: Long,
     reportError: (String, Throwable) -> Unit,
   ) {
-    val effectiveTimeoutMs = budgetMs.coerceAtLeast(1L)
-    val message =
-      "The layoutlib render thread is still blocked by a previous preview ($culpritPreview) whose main thread work did not complete " +
-        "within ${effectiveTimeoutMs}ms."
+    val message = formatPoisonedRenderThreadMessage(culpritPreview, budgetMs)
     reportError(message, TimeoutException(message))
   }
 
@@ -615,7 +652,9 @@ internal class StaticPreviewCallbackRunner(
     } catch (e: CancellationException) {
       logger.log(Level.FINE, "Resetting Compose UI dispatcher was cancelled before executing layoutlib callbacks", e)
     } catch (e: ExecutionException) {
-      logger.log(Level.FINE, "Unable to reset the Compose UI dispatcher before executing layoutlib callbacks", e.cause ?: e)
+      val cause = e.cause ?: e
+      if (cause is VirtualMachineError && cause !is StackOverflowError) throw cause
+      logger.log(Level.FINE, "Unable to reset the Compose UI dispatcher before executing layoutlib callbacks", cause)
     }
     return CallbacksOutcome.Settled(hasMoreWork = false, sessionTimeNanos = sessionTimeNanos)
   }
@@ -685,6 +724,7 @@ internal class StaticPreviewCallbackRunner(
           hasMoreWork = true
           logger.log(Level.FINE, "Executing layoutlib callbacks took longer than expected", cause)
         } else {
+          if (cause is VirtualMachineError && cause !is StackOverflowError) throw cause
           session.reportError("Error while executing layoutlib callbacks: $cause", cause)
           return CallbacksOutcome.Failed
         }
@@ -713,6 +753,7 @@ internal class StaticPreviewCallbackRunner(
           return CallbacksOutcome.Failed
         } catch (e: ExecutionException) {
           val cause = e.cause ?: e
+          if (cause is VirtualMachineError && cause !is StackOverflowError) throw cause
           session.reportError("Error while executing layoutlib callbacks: $cause", cause)
           return CallbacksOutcome.Failed
         }
@@ -747,6 +788,7 @@ internal class StaticPreviewCallbackRunner(
       CallbacksOutcome.Failed
     } catch (e: ExecutionException) {
       val cause = e.cause ?: e
+      if (cause is VirtualMachineError && cause !is StackOverflowError) throw cause
       session.reportError("Error while executing layoutlib callbacks: $cause", cause)
       CallbacksOutcome.Failed
     }
@@ -814,6 +856,7 @@ internal class StaticPreviewCallbackRunner(
           thread.uncaughtExceptionHandler = handler
         }
       )
+    var blockCompleted = false
     var installTimedOut = false
     try {
       try {
@@ -825,6 +868,7 @@ internal class StaticPreviewCallbackRunner(
         throw e
       }
       block(uncaughtExceptionReported::get)
+      blockCompleted = true
     } finally {
       active.set(false)
       try {
@@ -835,7 +879,7 @@ internal class StaticPreviewCallbackRunner(
               if (thread.uncaughtExceptionHandler === handler) thread.uncaughtExceptionHandler = previousHandler.get()
             }
           )
-        if (installTimedOut || renderThreadMayBeBusy()) {
+        if (installTimedOut || !blockCompleted || renderThreadMayBeBusy()) {
           restored.whenComplete { _, t ->
             if (t != null) logger.log(Level.FINE, "Unable to restore the uncaught exception handler of the render thread", t)
           }
@@ -843,6 +887,9 @@ internal class StaticPreviewCallbackRunner(
           restored.get(RENDER_THREAD_ACTION_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         }
       } catch (e: Exception) {
+        if (e is InterruptedException) {
+          Thread.currentThread().interrupt()
+        }
         logger.log(Level.FINE, "Unable to restore the uncaught exception handler of the render thread", e)
       }
     }

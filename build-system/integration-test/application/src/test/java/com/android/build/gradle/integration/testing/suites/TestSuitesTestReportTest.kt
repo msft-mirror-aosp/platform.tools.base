@@ -21,9 +21,11 @@ import com.android.build.api.dsl.AgpTestSuite
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.testsuites.TestEngineInputProperty
 import com.android.build.api.testsuites.TestSuiteExecutionClient
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.GradleBuild
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.AndroidProjectDefinition.Companion.DEFAULT_LIB_PATH
+import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.integration.common.truth.TruthHelper.assertThat
 import com.android.build.gradle.options.BooleanOption
 import com.google.gson.Gson
@@ -31,6 +33,9 @@ import com.google.gson.annotations.SerializedName
 import java.io.File
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
+import org.gradle.api.Project
+import org.gradle.api.tasks.testing.Test as GradleTestTask
+import org.gradle.jvm.toolchain.JavaToolchainService
 import org.junit.Rule
 import org.junit.Test
 import org.junit.platform.engine.EngineDiscoveryRequest
@@ -113,6 +118,17 @@ class TestSuitesTestReportTest {
 
     val coverageReportDir = build.androidApplication().buildDir.resolve("reports/coverage/first")
     assertThat(coverageReportDir.toFile().exists()).isFalse()
+
+    val standardJunitXmlFiles =
+      build
+        .androidApplication()
+        .buildDir
+        .resolve("test-results/testDebugFirstT1TestSuite")
+        .toFile()
+        .listFiles()
+        ?.filter { it.isFile && it.extension == "xml" }
+        .orEmpty()
+    assertThat(standardJunitXmlFiles).isNotEmpty()
   }
 
   @Test
@@ -264,6 +280,44 @@ class TestSuitesTestReportTest {
   }
 
   @Test
+  fun testPreExecutionFailureDoesNotReportStaleXmlResults() {
+    fun File.xmlFiles() = listFiles()?.filter { it.isFile && it.extension == "xml" }.orEmpty()
+
+    val build = rule.build { androidApplication { pluginCallbacks += FailBeforeWorkerStartCallback::class.java } }
+
+    build.executor.run(":app:testDebugFirstT1TestSuite")
+
+    val junitXmlDir = build.androidApplication().buildDir.resolve("test-results/testDebugFirstT1TestSuite").toFile()
+    val suiteResultsDir = build.androidApplication().intermediatesDir.resolve("test_suite_results/debug/testDebugFirstT1TestSuite").toFile()
+    val suiteReportData = build.androidApplication().buildDir.resolve("reports/tests/testDebugFirstT1TestSuite/data.js").toFile()
+
+    assertThat(junitXmlDir.xmlFiles()).isNotEmpty()
+    assertThat(suiteResultsDir.xmlFiles()).isNotEmpty()
+    assertThat(suiteReportData.readText()).contains("testClassName")
+
+    build.executor.withArgument("-PbadExecutable=true").expectFailure().run(":app:testDebugFirstT1TestSuite")
+
+    assertThat(junitXmlDir.xmlFiles()).isEmpty()
+    assertThat(suiteResultsDir.xmlFiles()).isEmpty()
+    assertThat(suiteReportData.readText()).doesNotContain("testClassName")
+  }
+
+  class FailBeforeWorkerStartCallback : ApplicationComponentCallback {
+    override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
+      val badExec = project.providers.gradleProperty("badExecutable")
+      val defaultLauncher = project.extensions.getByType(JavaToolchainService::class.java).launcherFor {}
+      val missingExec = project.layout.projectDirectory.file("nonexistent-java").asFile.absolutePath
+      project.tasks.withType(GradleTestTask::class.java).configureEach { task ->
+        // Keep javaLauncher valid for pre-task input snapshotting while missingExec fails inside Test.executeTests().
+        task.javaLauncher.set(defaultLauncher)
+        if (badExec.isPresent) {
+          task.executable = missingExec
+        }
+      }
+    }
+  }
+
+  @Test
   fun testTestSuiteCodeCoverageEnabled() {
     val build = rule.build {
       androidApplication {
@@ -393,6 +447,56 @@ class TestSuitesTestReportTest {
     build.executor.run(":app:updateDebugUpdateCoverageSuiteT1TestSuite")
 
     assertThat(coverageReportDir.toFile().exists()).isFalse()
+  }
+
+  @Test
+  fun testTargetDevicesIgnoredForHostSuiteAndGroupsResolvedForDeviceSuite() {
+    val build = rule.build {
+      androidApplication {
+        pluginCallbacks += CreateManagedDeviceGroupCallback::class.java
+        android {
+          testOptions.managedDevices.localDevices.create("pixel6") {
+            it.device = "Pixel 6"
+            it.apiLevel = 33
+            it.systemImageSource = "aosp-atd"
+          }
+          testOptions.customSuites.named("first") { suite -> suite.targets.named("t1") { it.targetDevices.add("ciGroup") } }
+          testOptions.customSuites.create("deviceGroupSuite") { suite ->
+            suite.useJunitEngine.apply {
+              inputs.add(AgpTestSuiteInputParameters.TEST_APKS)
+              includeEngines.add("[engine:custom-junit-engine-for-tests]")
+            }
+            suite.testApk {}
+            suite.targetVariants.add("debug")
+            suite.targets.create("t1") { it.targetDevices.add("ciGroup") }
+          }
+        }
+      }
+    }
+
+    val hostResult = build.executor.run(":app:testDebugFirstT1TestSuite")
+    assertThat(hostResult.didWorkTasks).contains(":app:testDebugFirstT1TestSuite")
+
+    val tasksResult = build.executor.run(":app:tasks", "--all")
+    tasksResult.assertOutputContains("testDebugDeviceGroupSuiteT1CiGroupTestSuite")
+  }
+
+  class CreateManagedDeviceGroupCallback : ApplicationComponentCallback {
+    override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
+      androidComponents.finalizeDsl { extension ->
+        extension.testOptions.managedDevices.apply {
+          groups.create("ciGroup") { group -> group.targetDevices.add(allDevices.getByName("pixel6")) }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun testMissingOptInFailsOnRepeatedBuilds() {
+    val build = rule.build { gradleProperties { add(BooleanOption.TEST_SUITE_SUPPORT, false) } }
+
+    build.executor.expectFailure().run(":app:tasks").assertErrorContains(BooleanOption.TEST_SUITE_SUPPORT.propertyName)
+    build.executor.expectFailure().run(":app:tasks").assertErrorContains(BooleanOption.TEST_SUITE_SUPPORT.propertyName)
   }
 
   private val gson = Gson()

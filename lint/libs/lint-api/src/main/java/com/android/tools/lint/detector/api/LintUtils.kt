@@ -528,40 +528,7 @@ fun isEditableTo(s: String, t: String, max: Int): Boolean {
  *   `max` parameter
  */
 fun editDistance(s: String, t: String, max: Int = Integer.MAX_VALUE): Int {
-  if (s == t) {
-    return 0
-  }
-
-  if (Math.abs(s.length - t.length) > max) {
-    // The string lengths differ more than the allowed edit distance;
-    // no point in even attempting to compute the edit distance (requires
-    // O(n*m) storage and O(n*m) speed, where n and m are the string lengths)
-    return Integer.MAX_VALUE
-  }
-
-  val m = s.length
-  val n = t.length
-  val d = Array(m + 1) { IntArray(n + 1) }
-  for (i in 0..m) {
-    d[i][0] = i
-  }
-  for (j in 0..n) {
-    d[0][j] = j
-  }
-  for (j in 1..n) {
-    for (i in 1..m) {
-      if (s[i - 1] == t[j - 1]) {
-        d[i][j] = d[i - 1][j - 1]
-      } else {
-        val deletion = d[i - 1][j] + 1
-        val insertion = d[i][j - 1] + 1
-        val substitution = d[i - 1][j - 1] + 1
-        d[i][j] = Math.min(deletion, Math.min(insertion, substitution))
-      }
-    }
-  }
-
-  return d[m][n]
+  return com.android.utils.text.editDistance(s, t, max)
 }
 
 /**
@@ -1104,7 +1071,7 @@ fun getStyleAttributes(
     val front = queue.remove()
     val name = front.name
     seen.add(name)
-    val items = resources.getResources(ResourceNamespace.TODO(), front.resourceType, name)
+    val items = resources.getResources(ResourceNamespace.RES_AUTO, front.resourceType, name)
     if (!acceptMissing && items.isEmpty()) {
       // Failed to resolve the given resource: return null since it's possible that
       // we'll have false positives
@@ -1114,7 +1081,7 @@ fun getStyleAttributes(
       val rv = item.resourceValue
       if (rv is StyleResourceValue) {
         val srv = rv as StyleResourceValue?
-        val namespace = MoreObjects.firstNonNull(ResourceNamespace.fromNamespaceUri(namespaceUri), ResourceNamespace.TODO())
+        val namespace = MoreObjects.firstNonNull(ResourceNamespace.fromNamespaceUri(namespaceUri), ResourceNamespace.RES_AUTO)
         val frameworkResource: String? =
           if (!attribute.startsWith(ANDROID_NS_NAME_PREFIX) && namespace == ResourceNamespace.ANDROID) {
             ANDROID_NS_NAME_PREFIX + attribute
@@ -1129,7 +1096,6 @@ fun getStyleAttributes(
           }
         }
 
-        // TODO: namespaces
         val parent = srv.parentStyleName
         if (parent != null && !parent.startsWith(ANDROID_PREFIX)) {
           val p = ResourceUrl.parse(parent)
@@ -1178,7 +1144,7 @@ fun getInheritedStyles(project: Project, client: LintClient, styleUrl: String): 
     val front = queue.remove()
     val name = front.name
     seen.add(name)
-    val items = resources.getResources(ResourceNamespace.TODO(), front.resourceType, name)
+    val items = resources.getResources(ResourceNamespace.RES_AUTO, front.resourceType, name)
     for (item in items) {
       val rv = item.resourceValue
       if (rv is StyleResourceValue) {
@@ -1187,7 +1153,6 @@ fun getInheritedStyles(project: Project, client: LintClient, styleUrl: String): 
         }
         result.add(rv)
 
-        // TODO: namespaces
         val parent = rv.parentStyleName
         if (parent != null && !parent.startsWith(ANDROID_PREFIX)) {
           val p = ResourceUrl.parse(parent)
@@ -1541,11 +1506,7 @@ fun findGradleRootDir(projectDir: File): File? {
   while (true) {
     // The settings file is the best marker for the root of the
     // Gradle project.
-    if (
-      File(parent, SdkConstants.FN_SETTINGS_GRADLE).exists() ||
-        File(parent, SdkConstants.FN_SETTINGS_GRADLE_KTS).exists() ||
-        File(parent, SdkConstants.FN_SETTINGS_GRADLE_DECLARATIVE).exists()
-    ) {
+    if (File(parent, SdkConstants.FN_SETTINGS_GRADLE).exists() || File(parent, SdkConstants.FN_SETTINGS_GRADLE_KTS).exists()) {
       return parent
     }
     parent = parent.parentFile ?: break

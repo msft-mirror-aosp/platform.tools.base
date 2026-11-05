@@ -65,7 +65,7 @@ Example JSON output:
           "id": 2,
           "className": "androidx.compose.material3.Text",
           "bounds": { "x": 48, "y": 96, "width": 200, "height": 48 },
-          "sourceLocation": { "filename": "MainActivity.kt", "lineNumber": 18 },
+          "sourceLocation": { "fileName": "MainActivity.kt", "lineNumber": 18 },
           "parameters": [
             { "name": "text", "value": "Hello World" }
           ]
@@ -317,6 +317,22 @@ the compose inspector jar:
     version 1.5.0+, the host automatically resolves the artifact ID to `ui`
     for versions < 1.5.0, and to `ui-android` for versions >= 1.5.0.
 
+Before resolving the jar, the host refuses the Compose 1.x versions that
+Android Studio's Layout Inspector refuses, failing with "Compose version not
+supported":
+
+* Before 1.11.0-beta01 on Android 17 and later: the inspector sets a static
+  final field, which Android 17 forbids in apps that target it, so it fails to
+  load. Like Android Studio, the host refuses it whatever the app's target SDK,
+  on API level 36.2 and later, and at API level 36.1 on the builds whose
+  codename is CinnamonBun or comes after it alphabetically, like DEV. The 36.1
+  releases (Android 16 QPR2) and canaries are not refused.
+* 1.1.x and 1.2.x before 1.2.1, and the 1.3.0 pre-releases: the inspector can
+  crash the app.
+
+Locally built versions (`-SNAPSHOT`, `-dev`) are not checked, and neither is
+the app's version when `--compose-inspector` gives the jar.
+
 The host keeps the extracted jars in its own cache, so each Compose
 version is downloaded once. Like Android Studio's Layout Inspector, it
 only downloads from Google Maven: on a machine without access to it,
@@ -365,7 +381,9 @@ taking one or more comma-separated facets (the option is also repeatable):
 * `attributes`: view attributes and composable parameters.
 * `resolution-stack`: attribute style/theme resolution traces (implies `attributes`).
 * `semantics`: Compose accessibility and semantics properties.
-* `system-composables`: system/framework Composable nodes.
+* `system-composables`: Composable nodes called from framework code. Composables
+  called from code compiled without Compose source information are always
+  included, since their call site is unknown.
 * `all`: everything above.
 
 ### Truncated parameter values
@@ -425,6 +443,18 @@ name or `"value"` (e.g. a list with another size), or is no longer a collection
 when continuing one. A value at the same place with the same name and
 `"value"` is returned as is, e.g. a list of the same size with other elements,
 or a `Sequence` or `Iterable`, whose `"value"` has no size.
+
+## Warnings
+
+The dump starts with `"warnings"`: what makes it incomplete or less precise, or
+an empty list. Each warning has a stable `"id"` and a `"message"`, which
+`dump-ui` also prints on stderr:
+
+* `noComposeSourceInformation`: the app was built without Compose source
+  information, the default in google3. Composables have no `sourceLocation`,
+  the composables the app defines are missing, some of the composables it calls
+  are left out or show a library file as their location, and semantics are
+  unavailable.
 
 ## Change detection
 

@@ -78,14 +78,14 @@ public class LeakCanaryReflectionHelperTest {
     }
 
     /**
-     * Verifies that swapping the object retained listener returns false and doesn't crash when
+     * Verifies that setting the object retained listeners returns false and doesn't crash when
      * LeakCanary is missing.
      */
     @Test
-    public void testSwapOnObjectRetainedListenerFailsGracefully() {
+    public void testSetOnObjectRetainedListenersFailsGracefully() {
         // Should return false and not throw
         boolean result =
-                LeakCanaryReflectionHelper.swapOnObjectRetainedListener(new Object(), true);
+                LeakCanaryReflectionHelper.setOnObjectRetainedListeners(new Object(), true);
         assertThat(result).isFalse();
     }
 
@@ -104,5 +104,19 @@ public class LeakCanaryReflectionHelperTest {
     public void testGetRetainedVisibleThresholdFailsGracefully() {
         int threshold = LeakCanaryReflectionHelper.getRetainedVisibleThreshold();
         assertThat(threshold).isEqualTo(HelperConfig.REFLECTION_FAILED_THRESHOLD);
+    }
+
+    /** Without LeakCanary, adding the event listener doesn't crash. */
+    @Test
+    public void testAddEventListenerFailsGracefully() {
+        // Should not throw
+        LeakCanaryReflectionHelper.addEventListener(new Object());
+    }
+
+    /** Without LeakCanary, reading the progress returns NO_ANALYSIS_PROGRESS and doesn't crash. */
+    @Test
+    public void testGetHeapAnalysisProgressPercentFailsGracefully() {
+        assertThat(LeakCanaryReflectionHelper.getHeapAnalysisProgressPercent(new Object()))
+                .isEqualTo(HelperConfig.NO_ANALYSIS_PROGRESS);
     }
 }

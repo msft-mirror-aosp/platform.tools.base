@@ -189,13 +189,6 @@ java_binary(
     deps = ["@maven//:com.google.guava.guava"],
 )
 
-java_binary(
-    name = "properties_merger",
-    main_class = "com.android.tools.utils.PropertiesMerger",
-    visibility = ["//visibility:public"],
-    runtime_deps = [":utils"],
-)
-
 java_library(
     name = "maven",
     srcs = glob(["src/com/android/tools/maven/**/*.java"]),
@@ -250,34 +243,6 @@ coverage_java_test(
         ":pom_generator",
         "@maven//:junit.junit",
         "@maven//:org.apache.maven.maven-aether-provider",
-    ],
-)
-
-java_library(
-    name = "repo_builder_lib",
-    srcs = ["src/com/android/tools/binaries/RepoBuilder.java"],
-    deps = [
-        ":utils",
-        "@maven//:com.google.guava.guava",
-        "@maven//:org.apache.maven.maven-model-builder",
-    ],
-)
-
-java_binary(
-    name = "repo_builder",
-    main_class = "com.android.tools.binaries.RepoBuilder",
-    visibility = ["//visibility:public"],
-    runtime_deps = [":repo_builder_lib"],
-)
-
-java_test(
-    name = "repo_builder_test",
-    srcs = ["testSrc/com/android/tools/binaries/RepoBuilderTest.java"],
-    test_class = "com.android.tools.binaries.RepoBuilderTest",
-    deps = [
-        ":repo_builder_lib",
-        "@maven//:com.google.truth.truth",
-        "@maven//:junit.junit",
     ],
 )
 

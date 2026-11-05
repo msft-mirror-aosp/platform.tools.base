@@ -37,8 +37,9 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.util.Locale
 
-private val GSON_COMPACT: Gson = GsonBuilder().serializeNulls().create()
-private val GSON_PRETTY: Gson = GsonBuilder().serializeNulls().setPrettyPrinting().create()
+// No HTML escaping (e.g. "=" as "\u003d"): it is only needed to embed JSON in HTML, and makes strings harder to read.
+private val GSON_COMPACT: Gson = GsonBuilder().serializeNulls().disableHtmlEscaping().create()
+private val GSON_PRETTY: Gson = GsonBuilder().serializeNulls().disableHtmlEscaping().setPrettyPrinting().create()
 
 /**
  * Runs [block] with a JSON printer targeting the destination selected by [output]: the given file, or standard output when null. File
@@ -116,6 +117,8 @@ private object JsonKeys {
   const val START_LINE_NUMBER = "startLineNumber"
   const val THEME = "theme"
   const val DISPLAYS = "displays"
+  const val WARNINGS = "warnings"
+  const val MESSAGE = "message"
   const val WIDTH_PX = "widthPx"
   const val HEIGHT_PX = "heightPx"
   const val ORIENTATION = "orientation"
@@ -206,6 +209,16 @@ internal class JsonUiDumpPrinter(private val out: PrintStream, private val prett
 
   private fun serializeUiDump(uiDump: UiDump): JsonObject {
     val root = JsonObject()
+
+    // First, so that a reader of only the beginning of a large dump sees them.
+    val warningsArray = JsonArray()
+    uiDump.warnings.forEach { warning ->
+      val warningObj = JsonObject()
+      warningObj.addProperty(JsonKeys.ID, warning.id)
+      warningObj.addProperty(JsonKeys.MESSAGE, warning.message)
+      warningsArray.add(warningObj)
+    }
+    root.add(JsonKeys.WARNINGS, warningsArray)
 
     val displaysArray = JsonArray()
     uiDump.displays.forEach { display ->

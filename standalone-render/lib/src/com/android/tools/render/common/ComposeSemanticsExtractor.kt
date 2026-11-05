@@ -19,7 +19,8 @@ package com.android.tools.render.common
 import com.android.tools.render.common.ComponentTreeExtractor.findZeroArgMethod
 import com.android.tools.render.common.ComponentTreeExtractor.invokeGetter
 import java.lang.reflect.Method
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -43,8 +44,11 @@ internal object ComposeSemanticsExtractor {
   private const val COLOR_SPACE_UNSPECIFIED_ID = 16L
   private const val LEGACY_COLOR_UNSPECIFIED = 0x1000000000L
 
-  private val semanticsMethodCache = ConcurrentHashMap<Class<*>, Method>()
-  private val noMethodSentinel: Method = Any::class.java.getDeclaredMethod("toString")
+  // Cached reflection lookup table keyed via ClassValue so cached Method handles do not prevent class loader unloading.
+  private val semanticsMethodCache =
+    object : ClassValue<Method?>() {
+      override fun computeValue(cls: Class<*>): Method? = resolveSemanticsConfigMethod(cls)
+    }
 
   fun extractSemantics(layoutNode: Any?): Map<String, String>? {
     if (layoutNode == null) return null
@@ -124,25 +128,23 @@ internal object ComposeSemanticsExtractor {
     }
   }
 
+  private fun findSemanticsConfigMethod(clazz: Class<*>): Method? = semanticsMethodCache.get(clazz)
+
   /**
    * Resolves the semantics configuration getter on `LayoutNode`.
    *
    * Compose 1.8+ exposes `getSemanticsConfiguration()` via `SemanticsInfo`, whereas Compose 1.5–1.7 exposes the internal mangled method
    * `getCollapsedSemantics$ui_release()`.
    */
-  private fun findSemanticsConfigMethod(clazz: Class<*>): Method? {
-    val cached =
-      semanticsMethodCache.computeIfAbsent(clazz) { cls ->
-        val found =
-          (cls.methods.asSequence() + cls.declaredMethods.asSequence()).firstOrNull { method ->
-            method.parameterCount == 0 &&
-              (method.name == "getSemanticsConfiguration" ||
-                method.name.startsWith("getSemanticsConfiguration$") ||
-                method.name.startsWith("getCollapsedSemantics"))
-          }
-        found?.apply { isAccessible = true } ?: noMethodSentinel
+  private fun resolveSemanticsConfigMethod(cls: Class<*>): Method? {
+    val found =
+      (cls.methods.asSequence() + cls.declaredMethods.asSequence()).firstOrNull { method ->
+        method.parameterCount == 0 &&
+          (method.name == "getSemanticsConfiguration" ||
+            method.name.startsWith("getSemanticsConfiguration$") ||
+            method.name.startsWith("getCollapsedSemantics"))
       }
-    return cached.takeIf { it !== noMethodSentinel }
+    return found?.apply { isAccessible = true }
   }
 
   fun extractModifiers(layoutNode: Any?, cl: ClassLoader?): Map<String, String>? {
@@ -297,12 +299,30 @@ internal object ComposeSemanticsExtractor {
       val alpha = (invokeGetter(view, "alpha") as? Number)?.toFloat()
       if (alpha != null && alpha != 1.0f) map["alpha"] = alpha.toString()
 
+      val elevation = (invokeGetter(view, "elevation") as? Number)?.toFloat()
+      if (elevation != null && elevation != 0f) map["elevation"] = elevation.toString()
+
       map.ifEmpty { null }
     } catch (e: Exception) {
       logger.log(Level.FINE, "Failed to extract View semantics", e)
       null
     }
   }
+
+  private class ColorKtMethods(val isSpecified: Method?, val toArgb: Method?)
+
+  private val missingColorKtLoaders =
+    Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<ClassLoader, Boolean>()))
+  private val colorKtMethodsByClass =
+    object : ClassValue<ColorKtMethods>() {
+      override fun computeValue(cls: Class<*>): ColorKtMethods {
+        val allMethods = cls.methods
+        return ColorKtMethods(
+          isSpecified = allMethods.firstOrNull { it.name.startsWith("isSpecified") && it.parameterCount == 1 },
+          toArgb = allMethods.firstOrNull { it.name.startsWith("toArgb") && it.parameterCount == 1 },
+        )
+      }
+    }
 
   internal fun formatColorValue(colorObj: Any, cl: ClassLoader?): String? {
     val value = (colorObj as? Number)?.toLong() ?: (invokeGetter(colorObj, "value") as? Number)?.toLong() ?: return colorObj.toString()
@@ -313,18 +333,28 @@ internal object ComposeSemanticsExtractor {
       return null
     }
 
-    if (cl != null) {
+    if (cl != null && !missingColorKtLoaders.contains(cl)) {
       try {
-        val colorKtClass = Class.forName("androidx.compose.ui.graphics.ColorKt", true, cl)
-        val isSpecifiedMethod = colorKtClass.methods.firstOrNull { it.name.startsWith("isSpecified") && it.parameterCount == 1 }
-        if (isSpecifiedMethod != null) {
-          val isSpecified = isSpecifiedMethod.invoke(null, value) as? Boolean
-          if (isSpecified == false) return null
-        }
-        val toArgbMethod = colorKtClass.methods.firstOrNull { it.name.startsWith("toArgb") && it.parameterCount == 1 }
-        if (toArgbMethod != null) {
-          val argb = (toArgbMethod.invoke(null, value) as? Number)?.toInt()
-          if (argb != null) return "#%08X".format(argb)
+        val colorKtClass =
+          try {
+            Class.forName("androidx.compose.ui.graphics.ColorKt", true, cl)
+          } catch (_: ClassNotFoundException) {
+            missingColorKtLoaders.add(cl)
+            null
+          } catch (_: LinkageError) {
+            missingColorKtLoaders.add(cl)
+            null
+          }
+        if (colorKtClass != null) {
+          val methods = colorKtMethodsByClass.get(colorKtClass)
+          if (methods.isSpecified != null) {
+            val isSpecified = methods.isSpecified.invoke(null, value) as? Boolean
+            if (isSpecified == false) return null
+          }
+          if (methods.toArgb != null) {
+            val argb = (methods.toArgb.invoke(null, value) as? Number)?.toInt()
+            if (argb != null) return "#%08X".format(argb)
+          }
         }
       } catch (e: Exception) {
         val msg = e.cause?.message ?: e.message ?: ""

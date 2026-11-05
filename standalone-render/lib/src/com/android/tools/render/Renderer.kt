@@ -17,6 +17,7 @@
 package com.android.tools.render
 
 import com.android.ide.common.rendering.api.Result
+import com.android.ide.common.rendering.api.SessionParams
 import com.android.resources.ResourceFolderType
 import com.android.sdklib.devices.screenShape
 import com.android.tools.configurations.Configuration
@@ -37,24 +38,35 @@ import com.android.tools.rendering.RenderTask
 import com.android.tools.rendering.compose.ComposeViewInfo
 import com.android.tools.rendering.compose.parseViewInfo
 import com.android.tools.rendering.parsers.RenderXmlFileSnapshot
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import java.awt.AlphaComposite
 import java.awt.Dimension
 import java.awt.Shape
 import java.awt.image.BufferedImage
+import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.lang.ref.WeakReference
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
+import javax.imageio.IIOImage
 import javax.imageio.ImageIO
+import javax.imageio.ImageWriteParam
+import javax.imageio.stream.MemoryCacheImageOutputStream
 
 /**
  * A renderer that can handle [RenderRequest].
@@ -77,17 +89,182 @@ class Renderer(
   private val discoveryEngine by lazy { PreviewDiscoveryEngine(module) }
   private val previewValidator = PreviewValidator()
   internal val callbackRunner = StaticPreviewCallbackRunner()
+  private val pendingDisposeTasks = ConcurrentLinkedQueue<() -> Future<*>>()
+  private val inFlightDisposals = ConcurrentLinkedQueue<CompletableFuture<Void>>()
+  private val outstandingDisposeFutures = ConcurrentLinkedQueue<Future<*>>()
+  private val retiredClassLoaders = ConcurrentLinkedQueue<WeakReference<ClassLoader>>()
+
+  private fun collectRetiredClassLoaders(): Boolean {
+    val drained = moduleClassLoaderManager.drainRetiredClassLoaders()
+    var added = false
+    for (ref in drained) {
+      if (ref.get() != null) {
+        retiredClassLoaders.add(ref)
+        added = true
+      }
+    }
+    return added
+  }
+
+  private fun snapshotInFlightDisposals(): List<CompletableFuture<Void>> {
+    inFlightDisposals.removeIf { it.isDone }
+    // Use ArrayList(queue) (ConcurrentLinkedQueue.toArray) rather than Kotlin's Iterable.toList(), whose `size == 1 -> iterator().next()`
+    // fast path throws NoSuchElementException when the render thread concurrently removes the sole element.
+    return ArrayList(inFlightDisposals)
+  }
+
+  private fun awaitOutstandingDisposals() {
+    outstandingDisposeFutures.removeIf { it.isDone }
+    val futures = ArrayList(outstandingDisposeFutures)
+    if (futures.isEmpty()) return
+    try {
+      awaitFutures(futures, DISPOSAL_DRAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS, "RenderTask disposals")
+    } finally {
+      outstandingDisposeFutures.removeIf { it.isDone }
+    }
+  }
+
+  private fun awaitFutures(futures: List<Future<*>>, timeout: Long, unit: TimeUnit, description: String) {
+    if (futures.isEmpty()) return
+    val deadlineNanos = System.nanoTime() + unit.toNanos(timeout)
+    for (i in futures.indices) {
+      val remainingNanos = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+      try {
+        futures[i].get(remainingNanos, TimeUnit.NANOSECONDS)
+      } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        logger.log(Level.WARNING, "Interrupted while waiting for $description", e)
+        return
+      } catch (_: TimeoutException) {
+        val pendingCount = futures.subList(i, futures.size).count { !it.isDone }
+        if (pendingCount > 0) {
+          logger.log(
+            Level.WARNING,
+            "Timed out after $timeout ${unit.name.lowercase()} waiting for $description ($pendingCount pending)",
+          )
+        }
+        return
+      } catch (t: Throwable) {
+        logger.log(Level.WARNING, "Failed while waiting for $description", t)
+      }
+    }
+  }
+
+  private fun disposePendingRenderTasks() {
+    while (true) {
+      val disposeAction = pendingDisposeTasks.poll() ?: break
+      logFailure("Unable to dispose RenderTask") {
+        outstandingDisposeFutures.add(disposeAction())
+      }
+    }
+  }
+
+  private fun sweepRetiredClassLoaders() {
+    collectRetiredClassLoaders()
+    val iter = retiredClassLoaders.iterator()
+    while (iter.hasNext()) {
+      val retired = iter.next().get()
+      if (retired == null) {
+        iter.remove()
+      } else {
+        clearThreadLocalEventLoop(retired)
+      }
+    }
+  }
+
+  /**
+   * Removes any `BlockingEventLoop` cached in `_layoutlib_._internal_.kotlinx.coroutines.ThreadLocalEventLoop` on the current thread (the
+   * Layoutlib render thread) for a retired [DefaultModuleClassLoader] or closed [WarmDepsClassLoader].
+   *
+   * `ThreadLocalEventLoop` stores a `ThreadLocal<EventLoop>` (`ref`) whose value is a `BlockingEventLoop` defined by [classLoader]. Because
+   * the `ThreadLocal` key is referenced by `ThreadLocalEventLoop` (which is kept alive by the `BlockingEventLoop` value's class ->
+   * [classLoader] -> static `ref` chain), leaving the entry in the render thread's `ThreadLocalMap` prevents [classLoader] from ever being
+   * garbage-collected or unloaded.
+   */
+  private fun clearThreadLocalEventLoop(classLoader: ClassLoader) {
+    val eventLoopClass =
+      when (classLoader) {
+        is WarmDepsClassLoader ->
+          if (classLoader.hasLoadedOnDiskClass(THREAD_LOCAL_EVENT_LOOP_FQN)) {
+            classLoader.findLoadedClassOrNull(THREAD_LOCAL_EVENT_LOOP_FQN)
+          } else {
+            null
+          }
+        is DefaultModuleClassLoader ->
+          if (classLoader.hasLoadedOwnClass(THREAD_LOCAL_EVENT_LOOP_FQN)) {
+            try {
+              Class.forName(THREAD_LOCAL_EVENT_LOOP_FQN, false, classLoader).takeIf { it.classLoader === classLoader }
+            } catch (t: Throwable) {
+              rethrowIfFatalOrCancelled(t)
+              null
+            }
+          } else {
+            null
+          }
+        else -> null
+      } ?: return
+    try {
+      val refField = eventLoopClass.getDeclaredField("ref").apply { isAccessible = true }
+      (refField.get(null) as? ThreadLocal<*>)?.remove()
+    } catch (t: Throwable) {
+      rethrowIfFatalOrCancelled(t)
+      logger.log(Level.FINE, "Unable to clear ThreadLocalEventLoop for retired classloader", t)
+    }
+  }
+
+  /**
+   * Drains and disposes completed [RenderTask]s from the finished batch.
+   *
+   * [RenderTask.disposeAsync] is deferred until after a batch finishes because it runs `RenderSessionCleaner.dispose`, which clears static
+   * state in the shared [DefaultModuleClassLoader] that later previews in the same batch still use. Callers that reuse this [Renderer] for
+   * another batch must call [refreshClassPath] before rendering again.
+   */
+  fun disposeCompletedRenders() {
+    awaitFutures(
+      snapshotInFlightDisposals(),
+      END_OF_BATCH_IN_FLIGHT_TIMEOUT_MS,
+      TimeUnit.MILLISECONDS,
+      "in-flight preview disposals",
+    )
+    disposePendingRenderTasks()
+  }
 
   /**
    * Refreshes the module classloader with updated [newClassPath] and [newProjectClassPath] so modified user `.class` files are loaded
    * freshly while keeping the warm Layoutlib environment and external library classes intact.
    */
   fun refreshClassPath(newClassPath: List<String>, newProjectClassPath: List<String>) {
-    moduleClassLoaderManager.refreshClassPath(newClassPath, newProjectClassPath)
+    awaitFutures(snapshotInFlightDisposals(), DISPOSAL_DRAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS, "in-flight preview disposals")
+    disposePendingRenderTasks()
+    awaitOutstandingDisposals()
+    val retiredClassLoader = moduleClassLoaderManager.refreshClassPath(newClassPath, newProjectClassPath)
+    val hasNewlyRetired = collectRetiredClassLoaders()
+    (retiredClassLoader?.parent as? WarmDepsClassLoader)?.let { warmParent ->
+      if (!warmParent.isClosed) {
+        restoreWarmGlobalSnapshotObserver(warmParent)
+      }
+    }
+    if (hasNewlyRetired || retiredClassLoaders.isNotEmpty()) {
+      logFailure("Unable to schedule ThreadLocalEventLoop cleanup") {
+        RenderService.getRenderAsyncActionExecutor().runAsyncAction {
+          sweepRetiredClassLoaders()
+        }
+      }
+    }
     callbackRunner.onRefreshClassPath()
   }
 
+  /**
+   * Reason why Layoutlib's single render thread is still blocked by the timed-out work of a previous request, or `null` if it is available
+   * or recovered in place. This only reports what the first preview of the current request observed when it probed the render thread (see
+   * [StaticPreviewCallbackRunner.unrecoveredRenderThreadReason]); it does not probe or block.
+   */
+  val renderThreadPoisonedReason: String?
+    get() = callbackRunner.unrecoveredRenderThreadReason
+
   companion object {
+    private const val END_OF_BATCH_IN_FLIGHT_TIMEOUT_MS = 250L
+    private const val DISPOSAL_DRAIN_TIMEOUT_SECONDS = 5L
     private val invalidCharsRegex = """[\u0000-\u001F\\/:*?"<>| ]+""".toRegex()
     private val invalidPathCharsRegex = """[\u0000-\u001F\\/:*?"<>|]+""".toRegex()
   }
@@ -105,6 +282,9 @@ class Renderer(
    *   extracted component tree reflects the settled post-callback hierarchy. When `false` (component-tree-only mode), the layout is only
    *   inflated without executing layoutlib callbacks or rendering a bitmap, so any extracted component tree reflects the initial
    *   post-inflation hierarchy before `LaunchedEffect`s or animations run.
+   * @param allowShowDecorations Whether to honor [com.android.tools.preview.PreviewDisplaySettings.showDecoration] (for example,
+   *   `@Preview(showSystemUi = true)`) by rendering device system decorations (status/navigation bars, device frame). Defaults to `false`
+   *   so existing screenshot tests render composable content only.
    * @return A list of [PreviewScreenshotResult]s, each detailing the outcome of a single render operation, including the output path and
    *   any potential errors.
    */
@@ -114,11 +294,18 @@ class Renderer(
     outputFolderPath: String,
     includeComponentTree: Boolean = false,
     renderImage: Boolean = true,
+    allowShowDecorations: Boolean = false,
   ): List<PreviewScreenshotResult> {
     // If the screenshot is non-Compose or its preview and method parameters have already been resolved/specified,
     // bypass bytecode preview discovery and render it directly.
     if (screenshot !is ComposeScreenshot || screenshot.previewParams.isNotEmpty() || screenshot.methodParams.isNotEmpty()) {
-      return renderResolvedScreenshot(screenshot, outputFolderPath, includeComponentTree, renderImage)
+      return renderResolvedScreenshot(
+        screenshot,
+        outputFolderPath,
+        includeComponentTree,
+        renderImage,
+        allowShowDecorations,
+      )
     }
 
     val packagePath = sanitizePackagePath(screenshot.methodFQN)
@@ -163,6 +350,7 @@ class Renderer(
               baseResultId,
               includeComponentTree,
               renderImage,
+              allowShowDecorations,
             ) {
               imageCounter++
             }
@@ -182,6 +370,7 @@ class Renderer(
     outputFolderPath: String,
     includeComponentTree: Boolean,
     renderImage: Boolean,
+    allowShowDecorations: Boolean = false,
   ): List<PreviewScreenshotResult> {
     val packagePath = sanitizePackagePath(screenshot.methodFQN)
     val baseResultId = sanitizeBaseResultId(screenshot.previewId)
@@ -197,7 +386,17 @@ class Renderer(
         logger.log(Level.WARNING, "Preview parameter validation warning for ${screenshot.methodFQN}: $warningMessages")
       }
       var imageCounter = 0
-      renderScreenshotElement(screenshot, outputFolderPath, packagePath, baseResultId, includeComponentTree, renderImage) { imageCounter++ }
+      renderScreenshotElement(
+        screenshot,
+        outputFolderPath,
+        packagePath,
+        baseResultId,
+        includeComponentTree,
+        renderImage,
+        allowShowDecorations,
+      ) {
+        imageCounter++
+      }
     }
   }
 
@@ -208,6 +407,7 @@ class Renderer(
     baseResultId: String,
     includeComponentTree: Boolean,
     renderImage: Boolean,
+    allowShowDecorations: Boolean = false,
     nextImageIndex: () -> Int,
   ): List<PreviewScreenshotResult> {
     // Creating the preview element can fail for reasons specific to a single screenshot (e.g. a class that cannot be loaded). Report
@@ -217,6 +417,7 @@ class Renderer(
         val element = screenshot.toPreviewElement(module)
         element to element.resolveLayouts().toList()
       } catch (t: Throwable) {
+        rethrowIfFatalOrCancelled(t)
         // Catch Throwable rather than Exception: class loading failures surface as Errors (e.g. NoClassDefFoundError, LinkageError).
         val index = nextImageIndex()
         val defaultRelativeImagePath = if (renderImage) packagePath + File.separator + "${baseResultId}_$index.png" else ""
@@ -235,6 +436,7 @@ class Renderer(
       RenderRequest.withResolvedLayouts(
         configurationModifier = previewElement::applyTo,
         resolvedLayoutsProvider = { resolvedLayouts.asSequence() },
+        showDecorations = allowShowDecorations && previewElement.displaySettings.showDecoration,
       )
 
     val usedSuffixes = mutableSetOf<String>()
@@ -314,6 +516,7 @@ class Renderer(
             savedComponentTreePath,
           )
         } catch (t: Throwable) {
+          rethrowIfFatalOrCancelled(t)
           PreviewScreenshotResult(
             screenshot.previewId,
             screenshot.methodFQN,
@@ -376,6 +579,28 @@ class Renderer(
         return
       }
       Files.createDirectories(imagePath.parent)
+      val writers = ImageIO.getImageWritersByFormatName("png")
+      if (writers.hasNext()) {
+        val writer = writers.next()
+        try {
+          val writeParam = writer.defaultWriteParam
+          if (writeParam.canWriteCompressed()) {
+            writeParam.compressionMode = ImageWriteParam.MODE_EXPLICIT
+            // PNG is always 100% lossless; in JDK's PNGImageWriter, deflate level = 9 - round(9 * quality),
+            // so 0.89f selects Deflater.BEST_SPEED (level 1) instead of level 4, cutting PNG encode latency.
+            writeParam.compressionQuality = 0.89f
+          }
+          BufferedOutputStream(Files.newOutputStream(imagePath), 65_536).use { fileOut ->
+            MemoryCacheImageOutputStream(fileOut).use { imageOut ->
+              writer.output = imageOut
+              writer.write(null, IIOImage(image, null, null), writeParam)
+            }
+          }
+          return
+        } finally {
+          writer.dispose()
+        }
+      }
       val imgFile = imagePath.toFile()
       imgFile.createNewFile()
       ImageIO.write(image, "png", imgFile)
@@ -402,7 +627,13 @@ class Renderer(
     return request.xmlLayoutsProvider().map {
       val configuration = baseConfiguration.clone()
       request.configurationModifier(configuration)
-      configuration to render(configuration, it, renderImage)
+      configuration to
+        render(
+          configuration,
+          it,
+          renderImage,
+          allowShowDecorations = request.showDecorations,
+        )
     }
   }
 
@@ -439,7 +670,18 @@ class Renderer(
       val configuration = baseConfiguration.clone()
       request.configurationModifier(configuration)
       val layoutPreviewName = it.displayName?.let { displayName -> "$previewName [$displayName]" } ?: previewName
-      Triple(configuration, render(configuration, it.xmlLayout, renderImage, executeCallbacks = true, previewName = layoutPreviewName), it)
+      Triple(
+        configuration,
+        render(
+          configuration,
+          it.xmlLayout,
+          renderImage,
+          executeCallbacks = true,
+          previewName = layoutPreviewName,
+          allowShowDecorations = request.showDecorations,
+        ),
+        it,
+      )
     }
   }
 
@@ -453,7 +695,9 @@ class Renderer(
     renderImage: Boolean,
     executeCallbacks: Boolean = false,
     previewName: String? = null,
+    allowShowDecorations: Boolean = false,
   ): RenderResult {
+    awaitOutstandingDisposals()
     val disposable = Disposer.newCheckedDisposable()
     val logger = RenderLogger()
     val composeViewAdapters: MutableSet<Any> = ConcurrentHashMap.newKeySet()
@@ -481,6 +725,12 @@ class Renderer(
             return createRenderTaskErrorResult(logger)
           }
       val moduleClassLoader: ClassLoader = moduleClassLoaderManager.getShared(null).classLoader
+      restoreWarmGlobalSnapshotObserver(moduleClassLoader)
+
+      if (allowShowDecorations) {
+        renderTask.setDecorations(true)
+        renderTask.setRenderingMode(SessionParams.RenderingMode.NORMAL)
+      }
 
       // b/469819154: Release render and dispose Compose views after use to avoid accumulating heap memory usage
       // and leaving effects or animations from this preview running on the shared AndroidUiDispatcher.Main.
@@ -508,9 +758,16 @@ class Renderer(
           (renderTask.inflate().get(RENDER_TIMEOUT_SECONDS, TimeUnit.SECONDS) ?: createRenderTaskErrorResult(logger)).also(recordAdapters)
         }
       Disposer.register(result, disposable)
+      try {
+        result.rethrowIfFatalVirtualMachineError()
+      } catch (e: VirtualMachineError) {
+        Disposer.dispose(result)
+        throw e
+      }
       result
     } catch (t: Throwable) {
       Disposer.dispose(disposable)
+      rethrowIfFatalOrCancelled(t)
       createRenderTaskErrorResult(logger, t)
     }
   }
@@ -528,12 +785,27 @@ class Renderer(
    * render thread before the next preview's `inflate()`.
    */
   private fun releaseRender(renderTask: RenderTask, composeViewAdapters: Set<Any>, moduleClassLoader: ClassLoader) {
+    val disposalReady = CompletableFuture<Void>()
+    inFlightDisposals.add(disposalReady)
+    val completed = AtomicBoolean(false)
+    val onComplete = {
+      if (completed.compareAndSet(false, true)) {
+        pendingDisposeTasks.add { renderTask.disposeAsync() }
+        inFlightDisposals.remove(disposalReady)
+        disposalReady.complete(null)
+      }
+    }
+    var disposeScheduled = false
     try {
       logFailure("Unable to schedule ComposeViewAdapter disposal") {
-        disposeComposeViewsAndClearDispatcher(renderTask, composeViewAdapters, moduleClassLoader)
+        disposeComposeViewsAndClearDispatcher(renderTask, composeViewAdapters, moduleClassLoader, onComplete)
+        disposeScheduled = true
       }
     } finally {
       renderTask.releaseRender()
+      if (!disposeScheduled) {
+        onComplete()
+      }
     }
   }
 
@@ -541,6 +813,7 @@ class Renderer(
     renderTask: RenderTask,
     composeViewAdapters: Set<Any>,
     moduleClassLoader: ClassLoader,
+    onComplete: () -> Unit,
   ) {
     val composeClassLoaders =
       composeViewAdapters.mapNotNullTo(linkedSetOf(moduleClassLoader)) {
@@ -549,6 +822,17 @@ class Renderer(
     val clearDispatcherWork = Runnable {
       for (classLoader in composeClassLoaders) {
         clearComposeUiDispatcherWork(classLoader)
+      }
+      sweepRetiredClassLoaders()
+    }
+    val scheduleClearDispatcherWork = {
+      try {
+        RenderService.getRenderAsyncActionExecutor().runAsyncAction(clearDispatcherWork).whenComplete { _, _ ->
+          onComplete()
+        }
+      } catch (t: Throwable) {
+        onComplete()
+        throw t
       }
     }
     val disposeActions = composeViewAdapters.mapNotNull { adapter ->
@@ -579,14 +863,18 @@ class Renderer(
             if (t !is CancellationException && t.cause !is CancellationException) {
               logger.log(Level.WARNING, "Unable to dispose ComposeViewAdapter", t)
             }
-            RenderService.getRenderAsyncActionExecutor().runAsyncAction(clearDispatcherWork)
+            logFailure("Unable to schedule ComposeUiDispatcher cleanup") {
+              scheduleClearDispatcherWork()
+            }
+          } else {
+            onComplete()
           }
         }
       } else {
-        RenderService.getRenderAsyncActionExecutor().runAsyncAction(clearDispatcherWork)
+        scheduleClearDispatcherWork()
       }
     } else {
-      RenderService.getRenderAsyncActionExecutor().runAsyncAction(clearDispatcherWork)
+      scheduleClearDispatcherWork()
     }
   }
 
@@ -634,9 +922,86 @@ class Renderer(
   }
 
   override fun close() {
-    moduleClassLoaderManager.close()
-    if (!project.isDisposed) {
-      Disposer.dispose(project)
+    try {
+      awaitFutures(snapshotInFlightDisposals(), DISPOSAL_DRAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS, "in-flight preview disposals")
+      disposePendingRenderTasks()
+      awaitOutstandingDisposals()
+    } finally {
+      try {
+        if (!module.isDisposed) {
+          module.close()
+        }
+      } finally {
+        try {
+          moduleClassLoaderManager.closeAndReturnRetired()
+          collectRetiredClassLoaders()
+          if (retiredClassLoaders.isNotEmpty()) {
+            logFailure("Unable to schedule ThreadLocalEventLoop cleanup") {
+              RenderService.getRenderAsyncActionExecutor().runAsyncAction {
+                sweepRetiredClassLoaders()
+              }
+            }
+          }
+        } finally {
+          if (!project.isDisposed) {
+            Disposer.dispose(project)
+          }
+        }
+      }
     }
+  }
+}
+
+private const val THREAD_LOCAL_EVENT_LOOP_FQN = "_layoutlib_._internal_.kotlinx.coroutines.ThreadLocalEventLoop"
+
+/** Maximum number of causes inspected by [findFatalVirtualMachineError], guarding against cyclic cause chains. */
+private const val MAX_CAUSE_CHAIN_DEPTH = 16
+
+/**
+ * Returns the first [VirtualMachineError] other than [StackOverflowError] in [this] cause chain, or `null` if none is present.
+ *
+ * Reflection (`InvocationTargetException`), class initialization (`ExceptionInInitializerError`), and async futures (`ExecutionException` /
+ * `CompletionException`) wrap fatal JVM errors such as [OutOfMemoryError], so walking the cause chain ensures they are not mistaken for
+ * recoverable per-preview errors.
+ */
+private fun Throwable?.findFatalVirtualMachineError(): VirtualMachineError? {
+  var current = this
+  var depth = 0
+  while (current != null && depth < MAX_CAUSE_CHAIN_DEPTH) {
+    if (current is VirtualMachineError && current !is StackOverflowError) {
+      return current
+    }
+    current = current.cause
+    depth++
+  }
+  return null
+}
+
+/**
+ * Rethrows [t] when it represents caller-thread interruption/cancellation or wraps a fatal [VirtualMachineError] (other than
+ * [StackOverflowError]), restoring the thread's interrupt flag on [InterruptedException].
+ */
+private fun rethrowIfFatalOrCancelled(t: Throwable) {
+  when (t) {
+    is InterruptedException -> {
+      Thread.currentThread().interrupt()
+      throw t
+    }
+    is ProcessCanceledException,
+    is CancellationException -> throw t
+  }
+  t.findFatalVirtualMachineError()?.let { throw it }
+}
+
+/**
+ * Rethrows any fatal [VirtualMachineError] (other than [StackOverflowError]) that `RenderTask`, Layoutlib, or the render-thread uncaught
+ * exception handler captured inside [RenderResult] instead of propagating directly.
+ */
+private fun RenderResult.rethrowIfFatalVirtualMachineError() {
+  val allThrowables =
+    sequenceOf(renderResult.exception) + logger.messages.asSequence().map { it.throwable } + logger.brokenClasses.values.asSequence()
+  val fatal = allThrowables.mapNotNull { it.findFatalVirtualMachineError() }.firstOrNull()
+  if (fatal != null) {
+    throw fatal
   }
 }

@@ -23,11 +23,13 @@ import com.android.tools.ui.inspector.model.DeviceConfiguration
 import com.android.tools.ui.inspector.model.DeviceLocale
 import com.android.tools.ui.inspector.model.Dimension
 import com.android.tools.ui.inspector.model.DisplayInfo
+import com.android.tools.ui.inspector.model.DumpWarning
 import com.android.tools.ui.inspector.model.Orientation
 import com.android.tools.ui.inspector.model.ParameterReference
 import com.android.tools.ui.inspector.model.UiDump
 import com.android.tools.ui.inspector.model.UiNode
 import com.android.tools.ui.inspector.model.UiWindow
+import com.android.tools.ui.inspector.tree.NO_COMPOSE_SOURCE_INFORMATION_WARNING
 import com.google.common.truth.Truth.assertThat
 import com.google.gson.JsonParser
 import com.google.gson.Strictness
@@ -66,7 +68,7 @@ class JsonUiDumpPrinterTest {
 
     withJsonPrinter(output = outputFile, prettyPrint = false) { printer -> printer.printDump(EMPTY_DUMP) }
 
-    assertThat(String(Files.readAllBytes(outputFile), Charsets.UTF_8).trim()).isEqualTo("""{"displays":[],"windows":[]}""")
+    assertThat(String(Files.readAllBytes(outputFile), Charsets.UTF_8).trim()).isEqualTo("""{"warnings":[],"displays":[],"windows":[]}""")
   }
 
   @Test
@@ -76,7 +78,7 @@ class JsonUiDumpPrinterTest {
 
     withJsonPrinter(output = outputFile, prettyPrint = false) { printer -> printer.printDump(EMPTY_DUMP) }
 
-    assertThat(String(Files.readAllBytes(outputFile), Charsets.UTF_8).trim()).isEqualTo("""{"displays":[],"windows":[]}""")
+    assertThat(String(Files.readAllBytes(outputFile), Charsets.UTF_8).trim()).isEqualTo("""{"warnings":[],"displays":[],"windows":[]}""")
   }
 
   @Test
@@ -90,7 +92,7 @@ class JsonUiDumpPrinterTest {
       System.setOut(originalOut)
     }
 
-    assertThat(capturedOut.toString(Charsets.UTF_8.name()).trim()).isEqualTo("""{"displays":[],"windows":[]}""")
+    assertThat(capturedOut.toString(Charsets.UTF_8.name()).trim()).isEqualTo("""{"warnings":[],"displays":[],"windows":[]}""")
   }
 
   @Test
@@ -189,6 +191,7 @@ class JsonUiDumpPrinterTest {
       UiDump(
         windows = listOf(UiWindow(root = viewNodeWithChild, configuration = config, theme = "AppTheme")),
         displays = listOf(DisplayInfo(0, 1080, 1920, 0)),
+        warnings = emptyList(),
       )
 
     val printer = JsonUiDumpPrinter(out = printStream, prettyPrint = true)
@@ -198,7 +201,7 @@ class JsonUiDumpPrinterTest {
     assertThat(jsonString).isNotEmpty()
 
     val json = JsonParser.parseString(jsonString).asJsonObject
-    assertThat(json.keySet()).containsExactly("displays", "windows")
+    assertThat(json.keySet()).containsExactly("warnings", "displays", "windows").inOrder()
 
     val windows = json.getAsJsonArray("windows")
     assertThat(windows.size()).isEqualTo(1)
@@ -241,8 +244,60 @@ class JsonUiDumpPrinterTest {
     val jsonString = outputStream.toString(Charsets.UTF_8).trim()
     assertThat(jsonString).doesNotContain("\n")
     val json = JsonParser.parseString(jsonString).asJsonObject
-    assertThat(json.keySet()).containsExactly("displays", "windows")
+    assertThat(json.keySet()).containsExactly("warnings", "displays", "windows").inOrder()
     assertThat(json.getAsJsonArray("windows")[0].asJsonObject.keySet()).containsExactly("root")
+  }
+
+  @Test
+  fun testPrintDumpWarningsComeFirst() {
+    val node =
+      UiNode.ViewNode(
+        id = 1L,
+        className = "android.view.View",
+        bounds = UiNode.Bounds(0, 0, 10, 10),
+        idResource = null,
+        layoutResource = null,
+        attributes = emptyList(),
+        children = emptyList(),
+      )
+    val uiDump = dump(node).copy(warnings = listOf(DumpWarning(id = "someWarning", message = "Something is missing.")))
+
+    JsonUiDumpPrinter(out = printStream, prettyPrint = false).printDump(uiDump)
+
+    val json = JsonParser.parseString(outputStream.toString(Charsets.UTF_8)).asJsonObject
+    assertThat(json.keySet()).containsExactly("warnings", "displays", "windows").inOrder()
+    val warning = json.getAsJsonArray("warnings").single().asJsonObject
+    assertThat(warning.keySet()).containsExactly("id", "message").inOrder()
+    assertThat(warning.get("id").asString).isEqualTo("someWarning")
+    assertThat(warning.get("message").asString).isEqualTo("Something is missing.")
+  }
+
+  @Test
+  fun testStringsAreNotHtmlEscaped() {
+    val text = "a<b> & 'c' = d\u2028"
+    val parameter = UiNode.ComposeParameter.Single("text", UiNode.ComposeParameter.Value.StringVal(text))
+    val uiDump = EMPTY_DUMP.copy(warnings = listOf(NO_COMPOSE_SOURCE_INFORMATION_WARNING, DumpWarning(id = "someWarning", message = text)))
+
+    for (prettyPrint in listOf(false, true)) {
+      val dumpJson = printToString(prettyPrint) { it.printDump(uiDump) }
+      val parameterJson = printToString(prettyPrint) { it.printParameter(parameter) }
+
+      // The characters HTML escaping would write as \u003c, \u003e, \u0026, \u0027 and \u003d are written as they are.
+      assertThat(dumpJson).contains("includeSourceInformation = true")
+      assertThat(dumpJson).contains("a<b> & 'c' = d")
+      assertThat(parameterJson).contains("a<b> & 'c' = d")
+      assertThat(dumpJson + parameterJson).doesNotContainMatch("""\\u00(3c|3e|26|27|3d)""")
+      // U+2028 is still escaped, so that the output is also valid JavaScript.
+      assertThat(dumpJson).contains("\\u2028")
+      assertThat(parameterJson).contains("\\u2028")
+      assertParsesStrictly(dumpJson)
+      assertParsesStrictly(parameterJson)
+      val warnings = JsonParser.parseString(dumpJson).asJsonObject.getAsJsonArray("warnings")
+      assertThat(warnings.map { it.asJsonObject.get("message").asString })
+        .containsExactly(NO_COMPOSE_SOURCE_INFORMATION_WARNING.message, text)
+        .inOrder()
+      assertThat(JsonParser.parseString(parameterJson).asJsonObject.get("value").asString).isEqualTo(text)
+    }
   }
 
   @Test
@@ -269,6 +324,7 @@ class JsonUiDumpPrinterTest {
             UiWindow(root = node(2), configuration = configuration(density = Dimension.Dpi(420)), theme = null),
           ),
         displays = listOf(DisplayInfo(id = 0, widthPx = 1080, heightPx = 1920, orientation = null)),
+        warnings = emptyList(),
       )
 
     JsonUiDumpPrinter(out = printStream, prettyPrint = false).printDump(uiDump)
@@ -641,6 +697,13 @@ class JsonUiDumpPrinterTest {
     assertThat(emptyLocaleJson.has("locale")).isFalse()
   }
 
+  /** What [block] prints with a [JsonUiDumpPrinter]. */
+  private fun printToString(prettyPrint: Boolean, block: (JsonUiDumpPrinter) -> Unit): String {
+    val output = ByteArrayOutputStream()
+    PrintStream(output).use { block(JsonUiDumpPrinter(out = it, prettyPrint = prettyPrint)) }
+    return output.toString(Charsets.UTF_8)
+  }
+
   /** Parses [json] with a strict (spec-compliant) reader, failing on any non-JSON token such as a bare NaN or Infinity. */
   private fun assertParsesStrictly(json: String) {
     val reader = JsonReader(StringReader(json))
@@ -654,9 +717,14 @@ class JsonUiDumpPrinterTest {
     configuration: DeviceConfiguration? = null,
     theme: String? = null,
     displays: List<DisplayInfo> = emptyList(),
-  ): UiDump = UiDump(windows = listOf(UiWindow(root = root, configuration = configuration, theme = theme)), displays = displays)
+  ): UiDump =
+    UiDump(
+      windows = listOf(UiWindow(root = root, configuration = configuration, theme = theme)),
+      displays = displays,
+      warnings = emptyList(),
+    )
 
   private companion object {
-    val EMPTY_DUMP = UiDump(windows = emptyList(), displays = emptyList())
+    val EMPTY_DUMP = UiDump(windows = emptyList(), displays = emptyList(), warnings = emptyList())
   }
 }

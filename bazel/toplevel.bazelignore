@@ -6,6 +6,8 @@ tools/adt/idea/studio/monobuild/out
 tools/idea
 tools/vendor/intellij/cidr
 tools/adt/idea/aswb/testing/test_deps/projects
+# TODO(b/575483670): Re-enable; these tests build IntelliJ from source via @tools_idea (idea.MODULE.bazel).
+tools/adt/idea/ij-debugger-tests
 prebuilts/rust
 
 # Packages that are typically ignored in WORKSPACE due to a local_repository
@@ -17,3 +19,12 @@ prebuilts/tools/common/external-src-archives/bazel-skylib/bazel-skylib-1.6.1
 prebuilts/tools/common/external-src-archives/bazel-toolchains/bazel-toolchains-5.1.2
 prebuilts/tools/common/external-src-archives/bazelbuild-rules_android
 hardware/google/aemu
+
+# Selectively exclude packages that require build/bazel being imported as a
+# module.
+# TODO(b/500818780) exclude the entire subdirectory after importing as module.
+build/bazel/platforms
+build/bazel/registry
+build/bazel/tests
+build/bazel/toolchains
+build/bazel/utils
