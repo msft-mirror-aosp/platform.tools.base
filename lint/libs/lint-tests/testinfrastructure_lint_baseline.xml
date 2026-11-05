@@ -26,28 +26,6 @@
     <issue
         id="VisibleForTests"
         message="This method should only be accessed from tests or within private scope"
-        errorLine1="        LintDriver.clearCrashCount();"
-        errorLine2="                   ~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/android/tools/lint/checks/infrastructure/LintDetectorTest.java"
-            line="101"
-            column="20"/>
-    </issue>
-
-    <issue
-        id="VisibleForTests"
-        message="This method should only be accessed from tests or within private scope"
-        errorLine1="                if (LintDriver.getCrashCount() > 0) {"
-        errorLine2="                               ~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/android/tools/lint/checks/infrastructure/LintDetectorTest.java"
-            line="122"
-            column="32"/>
-    </issue>
-
-    <issue
-        id="VisibleForTests"
-        message="This method should only be accessed from tests or within private scope"
         errorLine1="        BuiltinIssueRegistry.reset();"
         errorLine2="                             ~~~~~">
         <location

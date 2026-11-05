@@ -118,6 +118,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URL
 import java.net.URLConnection
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.ArrayDeque
 import java.util.Arrays
 import java.util.Collections.emptyIterator
@@ -3468,15 +3469,21 @@ class LintDriver(
     /** Special key used to store [Constraint]s. */
     const val KEY_CONDITION = "_condition_"
 
+    private val crashCountValue = AtomicInteger(0)
+
     /**
-     * For testing only: returns the number of exceptions thrown during Java AST analysis
+     * Returns the process-global number of detector exceptions handled by [handleDetectorError]
+     * across all lint analysis phases since the last [clearCrashCount] call (excluding rethrown
+     * cancellation, disposal, and unit-test throwables, as well as direct `LINT_ERROR` reports
+     * that do not go through [handleDetectorError]).
      *
-     * @return the number of internal errors found
+     * Note that this counter is shared across all [LintDriver] instances in the JVM.
+     *
+     * @return the number of handled detector errors
      */
-    @get:VisibleForTesting
     @JvmStatic
-    var crashCount: Int = 0
-      private set
+    val crashCount: Int
+      get() = crashCountValue.get()
 
     /** Max number of logs to include. */
     private const val MAX_REPORTED_CRASHES = 20
@@ -3533,7 +3540,7 @@ class LintDriver(
         }
       }
 
-      if (crashCount++ > MAX_REPORTED_CRASHES) {
+      if (crashCountValue.getAndIncrement() > MAX_REPORTED_CRASHES) {
         // No need to keep spamming the user that a lot of the files
         // are tripping up ECJ, they get the picture.
         return
@@ -3747,11 +3754,10 @@ class LintDriver(
       }
     }
 
-    /** For testing only: clears the crash counter. */
+    /** Resets the process-global [crashCount] counter to zero. */
     @JvmStatic
-    @VisibleForTesting
     fun clearCrashCount() {
-      crashCount = 0
+      crashCountValue.set(0)
     }
 
     @Contract("!null,_->!null")
