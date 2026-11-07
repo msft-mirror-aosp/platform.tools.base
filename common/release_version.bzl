@@ -1,6 +1,6 @@
 #buildifier: disable=module-docstring
-BASE_VERSION = "32.6.0-alpha03"
-BUILD_VERSION = "9.6.0-alpha03"
+BASE_VERSION = "32.6.0-rc01"
+BUILD_VERSION = "9.6.0-rc01"
 COMMANDLINE_TOOLS_VERSION = "25.0-alpha01"
 
 # This is used to define
@@ -16,4 +16,4 @@ LAST_STABLE_BUILD_VERSION = "9.5.0"
 # This is to discriminate between release cycles with or without AGP.
 # Should be "true" on studio-main, and "false" on stabilization
 # branches except if we are going to release AGP from that branch.
-IS_AGP_RELEASE_BRANCH = "true"
+IS_AGP_RELEASE_BRANCH = "false"
