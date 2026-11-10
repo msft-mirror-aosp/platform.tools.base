@@ -78,7 +78,7 @@ class XmlStringBuilderTest {
   fun testStringBuilderMisplacedQuote() {
     val stringBuilder = XmlStringBuilder()
     stringBuilder.append("they're coming")
-    Truth.assertThat(stringBuilder.error).isNotEmpty()
+    Truth.assertThat(stringBuilder.error).isEqualTo("Unescaped apostrophe in string\n\"they're coming\"")
   }
 
   @Test

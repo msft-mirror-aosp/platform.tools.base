@@ -52,6 +52,8 @@ private class ParsedResource(var config: ConfigDescription, val source: Source, 
    * resources to this resource should be reflected in the [value] of the parsed resource.
    */
   val children = mutableListOf<ParsedResource>()
+
+  override fun toString(): String = "$name ($source)"
 }
 
 /**

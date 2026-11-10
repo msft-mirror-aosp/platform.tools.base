@@ -174,7 +174,7 @@ class XmlStringBuilder(private val preserveSpaces: Boolean = false) {
         }
         codePoint == '\''.code && !preserveSpaces && !inQuote -> {
           // this should be escaped when we are not preserving spaces
-          error = "Invalid unicode escape sequence in string\n\"{str}\""
+          error = "Unescaped apostrophe in string\n\"$str\""
           return this
         }
         else -> {
