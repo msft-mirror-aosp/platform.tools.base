@@ -76,7 +76,7 @@ abstract class AbstractAdbServices(
 
   override suspend fun withSetup(transport: BackupTransport, block: suspend () -> Unit) {
     verifyGmsCore()
-    withBmgr { withTestMode { withTransport(transport) { block() } } }
+    withBmgr { state -> withTestMode { withTransport(transport, state) { block() } } }
   }
 
   override suspend fun initializeTransport(transport: String): Boolean {
@@ -160,11 +160,13 @@ abstract class AbstractAdbServices(
     return applicationId
   }
 
-  private suspend fun withBmgr(block: suspend () -> Unit) {
+  /** Runs [block] with backup enabled. [block] receives the backup state from before that, or null if it could not be read. */
+  private suspend fun withBmgr(block: suspend (BackupState?) -> Unit) {
     reportProgress("Checking if BMGR is enabled")
-    val bmgrEnabled = isBmgrEnabled()
+    val state = getBackupState()
+    val bmgrEnabled = state?.enabled ?: isBmgrEnabled()
     if (bmgrEnabled) {
-      block()
+      block(state)
       return
     }
     totalSteps += 2
@@ -176,7 +178,7 @@ abstract class AbstractAdbServices(
       cleanup = { enableBmgr(false) },
     ) {
       enableBmgr(true)
-      block()
+      block(state)
     }
   }
 
@@ -302,9 +304,9 @@ abstract class AbstractAdbServices(
     }
   }
 
-  private suspend fun withTransport(transport: BackupTransport, block: suspend () -> Unit) {
+  private suspend fun withTransport(transport: BackupTransport, state: BackupState?, block: suspend () -> Unit) {
     reportProgress("Setting backup transport")
-    val oldTransport = getCurrentTransport()
+    val oldTransport = if (state != null) state.transport else getCurrentTransport()
     if (oldTransport == transport.className) {
       block()
       return
@@ -414,15 +416,11 @@ abstract class AbstractAdbServices(
   }
 
   override suspend fun setTransport(transport: BackupTransport) {
-    val selectTransportOut = executeCommand("bmgr transport -c ${transport.componentName}", TRANSPORT_NOT_SELECTED).stdout.trim()
-    if (!selectTransportOut.startsWith(SELECT_TRANSPORT_COMPONENT_SUCCESS)) {
-      throw BackupException(TRANSPORT_NOT_SELECTED, "Unexpected result from 'bmgr transport -c' command: $selectTransportOut")
-    }
-    val listTransportsOut = executeCommand("bmgr list transports", TRANSPORT_NOT_SELECTED).stdout
-    val transports = listTransportsOut.lines()
-    val currentTransport = transports.find { it.startsWith("  *") }?.dropPrefix("  * ")
-    if (currentTransport != transport.className) {
-      throw BackupException(TRANSPORT_NOT_SELECTED, "Requested transport was not set: $listTransportsOut")
+    val output = executeCommand("bmgr transport -c ${transport.componentName}", TRANSPORT_NOT_SELECTED)
+    val selectTransportOut = output.stdout.trim()
+    if (selectTransportOut != "$SELECT_TRANSPORT_COMPONENT_SUCCESS${transport.className}") {
+      val detail = selectTransportOut.ifEmpty { output.stderr.trim() }
+      throw BackupException(TRANSPORT_NOT_SELECTED, "Unexpected result from 'bmgr transport -c' command: $detail")
     }
   }
 
@@ -437,6 +435,40 @@ abstract class AbstractAdbServices(
     val listTransportsOut = executeCommand("bmgr list transports").stdout
     val transports = listTransportsOut.lines()
     return transports.find { it.startsWith("  *") }?.dropPrefix("  * ")
+  }
+
+  /**
+   * Reads the backup state of the system user from `dumpsys backup`
+   *
+   * @return The state, or null if the command fails (except with [DEVICE_DISCONNECTED]) or its output is not in the expected format
+   */
+  private suspend fun getBackupState(): BackupState? {
+    val stdout =
+      try {
+        executeCommand("dumpsys backup").stdout
+      } catch (e: BackupException) {
+        if (e.errorCode == DEVICE_DISCONNECTED) {
+          logger.warn("Failed to read backup state from 'dumpsys backup' on $serialNumber: device disconnected", e)
+          throw e
+        }
+        logger.warn("Failed to read backup state from 'dumpsys backup' on $serialNumber; falling back to bmgr", e)
+        return null
+      }
+    // These lines have a "User <id>:" prefix in the dump of any other user, so only those of the system user match.
+    val lines = stdout.lines()
+    val enabled =
+      when (lines.first().substringBefore(" /")) {
+        "Backup Manager is enabled" -> true
+        "Backup Manager is disabled" -> false
+        else -> return null
+      }
+    val transports = lines.dropWhile { it != "Available transports:" }
+    if (transports.isEmpty()) {
+      return null
+    }
+    // Each transport is on a line of its own, followed by more indented lines with its details.
+    val transport = transports.drop(1).takeWhile { it.startsWith(" ") }.find { it.startsWith("  * ") }?.dropPrefix("  * ")
+    return BackupState(enabled, transport)
   }
 
   private suspend fun enableBmgr(enabled: Boolean) {
@@ -468,6 +500,9 @@ internal suspend fun AdbServices.reportCleanupProgress(text: String, onError: (E
     }
   }
 }
+
+/** Whether backup is enabled, and the name of the selected transport if there is one. */
+private class BackupState(val enabled: Boolean, val transport: String?)
 
 /** Get a named group value. Should only throw if the regex is bad. */
 private fun MatchResult.getGroup(name: String) = groups[name]?.value ?: throw BackupException(UNEXPECTED_ERROR, "Group $name not found")

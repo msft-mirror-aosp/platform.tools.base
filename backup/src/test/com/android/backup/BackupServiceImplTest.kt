@@ -93,12 +93,10 @@ class BackupServiceImplTest {
         "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "settings put secure backup_testing_flows_type 0",
         "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
@@ -135,12 +133,10 @@ class BackupServiceImplTest {
         "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "settings put secure backup_testing_flows_type 1",
         "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
@@ -177,12 +173,10 @@ class BackupServiceImplTest {
         "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "settings put secure backup_testing_flows_type 2",
         "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
@@ -263,16 +257,46 @@ class BackupServiceImplTest {
         "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "settings put secure backup_testing_flows_type 0",
         "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
         "bmgr transport com.google.android.gms/.backup.BackupTransportService",
         "settings put secure backup_enable_testing_flows 0",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun backup_unexpectedDumpsysBackup(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val adbServicesFactory = FakeAdbServicesFactory("com.app") { it.addCommandOverride(Output("dumpsys backup", "unexpected output")) }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    val adbServices = adbServicesFactory.adbServices
+    assertThat(result).isEqualTo(Success)
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "am get-current-user",
+        "dumpsys package com.app",
+        "dumpsys backup users",
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr enabled",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr list transports",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put secure backup_testing_flows_type 0",
+        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
       )
       .inOrder()
   }
@@ -308,10 +332,9 @@ class BackupServiceImplTest {
         "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "settings put secure backup_testing_flows_type 0",
         "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
@@ -565,15 +588,12 @@ class BackupServiceImplTest {
         "am get-current-user",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "bmgr list transports",
         "pm clear com.app",
         "settings put secure backup_testing_flows_type 1",
         "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
@@ -601,15 +621,12 @@ class BackupServiceImplTest {
         "am get-current-user",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "bmgr list transports",
         "pm clear com.app",
         "settings put secure backup_testing_flows_type 0",
         "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
@@ -643,15 +660,12 @@ class BackupServiceImplTest {
         "am get-current-user",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "bmgr list transports",
         "pm clear com.app",
         "settings put secure backup_testing_flows_type 0",
         "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
@@ -682,14 +696,11 @@ class BackupServiceImplTest {
         "am get-current-user",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
-        "bmgr enabled",
+        "dumpsys backup",
         "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "bmgr list transports",
         "pm clear com.app",
         "settings put secure backup_testing_flows_type 1",
         "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
@@ -714,19 +725,50 @@ class BackupServiceImplTest {
         "am get-current-user",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear com.app",
+        "settings put secure backup_testing_flows_type 1",
+        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
+        "bmgr transport com.android.localtransport/.LocalTransport",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun restore_unexpectedDumpsysBackup(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
+    val adbServicesFactory = FakeAdbServicesFactory("com.app") { it.addCommandOverride(Output("dumpsys backup", "unexpected output")) }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    val adbServices = adbServicesFactory.adbServices
+    assertThat(result).isEqualTo(Success)
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.app",
+        "am get-current-user",
+        "dumpsys backup users",
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
         "bmgr enabled",
         "bmgr enable true",
         "settings put secure backup_enable_testing_flows 1",
         "bmgr list transports",
         "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr list transports",
         "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
         "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "bmgr list transports",
         "pm clear com.app",
         "settings put secure backup_testing_flows_type 1",
         "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "bmgr transport com.android.localtransport/.LocalTransport",
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
         "settings put secure backup_enable_testing_flows 0",
         "bmgr enable false",
       )
@@ -860,7 +902,13 @@ class BackupServiceImplTest {
   @Test
   fun restore_enableBmgrFails(): Unit = runBlocking {
     val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
-    val backupService = BackupServiceImpl(FakeAdbServicesFactory("com.app") { it.addCommandOverride(Throw("bmgr enabled")) })
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.addCommandOverride(Throw("dumpsys backup"))
+          it.addCommandOverride(Throw("bmgr enabled"))
+        }
+      )
 
     val result = backupService.restore("serial", backupFile, null)
 
@@ -882,11 +930,18 @@ class BackupServiceImplTest {
   fun restore_setTransportFails(): Unit = runBlocking {
     val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
     val backupService =
-      BackupServiceImpl(FakeAdbServicesFactory("com.app") { it.addCommandOverride(Output("bmgr list transports", "unexpected output")) })
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.addCommandOverride(
+            Output("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService", "", "Failure. error=-2\n")
+          )
+        }
+      )
 
     val result = backupService.restore("serial", backupFile, null)
 
-    assertThat(result).isEqualTo(TRANSPORT_NOT_SELECTED.asBackupResult("Requested transport was not set: unexpected output"))
+    assertThat(result)
+      .isEqualTo(TRANSPORT_NOT_SELECTED.asBackupResult("Unexpected result from 'bmgr transport -c' command: Failure. error=-2"))
   }
 
   @Test
@@ -952,6 +1007,7 @@ class BackupServiceImplTest {
     val backupService =
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
+          it.addCommandOverride(Output("dumpsys backup", stdout = "", stderr = "Can't find service: backup\n"))
           it.addCommandOverride(
             Output("bmgr enabled", stdout = "", stderr = "Error: Could not access the Backup Manager.  Is the system running?\n")
           )
@@ -969,6 +1025,7 @@ class BackupServiceImplTest {
     val backupService =
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
+          it.addCommandOverride(Output("dumpsys backup", "Inactive\n"))
           it.addCommandOverride(Output("bmgr enabled", stdout = "", stderr = "Error: Backup Manager is not activated for user 0\n"))
         }
       )

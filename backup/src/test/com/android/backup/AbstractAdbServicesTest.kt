@@ -17,6 +17,7 @@ package com.android.backup
 
 import com.android.backup.ErrorCode.BACKUP_FAILED
 import com.android.backup.ErrorCode.CANNOT_ENABLE_BMGR
+import com.android.backup.ErrorCode.DEVICE_DISCONNECTED
 import com.android.backup.ErrorCode.GMSCORE_IS_TOO_OLD
 import com.android.backup.ErrorCode.GMSCORE_NOT_FOUND
 import com.android.backup.ErrorCode.PLAY_STORE_NOT_INSTALLED
@@ -55,6 +56,7 @@ private const val LAUNCH_COMMAND = "am start market://details?id=com.google.andr
 private const val DUMPSYS_ACTIVITY = "dumpsys activity activities"
 const val DUMPSYS_PACKAGE = "dumpsys package com.app"
 private const val GET_CURRENT_USER = "am get-current-user"
+private const val DUMPSYS_BACKUP = "dumpsys backup"
 private const val LAUNCH_COMMAND_STDOUT_VALID = "Starting: Intent { act=android.intent.action.VIEW dat=market://details/... }"
 private const val LAUNCH_COMMAND_STDERR_MISSING_STORE = "Error: Activity not started, unable to resolve Intent"
 
@@ -133,6 +135,233 @@ class AbstractAdbServicesTest {
     )
     val exception = assertThrows(BackupException::class.java) { runBlocking { backupServices.withSetup(BackupTransport.D2D) {} } }
     assertThat(exception.errorCode).isEqualTo(GMSCORE_IS_TOO_OLD)
+  }
+
+  @Test
+  fun withSetup_backupStateOfSystemUser(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output(
+        DUMPSYS_BACKUP,
+        """
+        Backup Manager is disabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        Transport whitelist:
+            com.google.android.gms/.backup.BackupTransportService
+        Available transports:
+          * com.android.localtransport/.LocalTransport
+               destination: Backing up to debug-only private cache
+               intent: null
+            com.google.android.gms/.backup.BackupTransportService
+               destination: ...
+               intent: null
+        Pending init: 0
+        User 10:Backup Manager is enabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        User 10:Transport whitelist:
+            com.google.android.gms/.backup.BackupTransportService
+        User 10:Available transports:
+            com.android.localtransport/.LocalTransport
+               destination: Backing up to debug-only private cache
+               intent: null
+          * com.google.android.gms/.backup.migrate.service.D2dTransport
+               destination: ...
+               intent: null
+        User 10:Pending init: 0
+        """
+          .trimIndent(),
+      )
+    )
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr transport com.android.localtransport/.LocalTransport",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_backupStateOfOtherUser(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output(
+        DUMPSYS_BACKUP,
+        """
+        User 10:Backup Manager is enabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        User 10:Transport whitelist:
+            com.google.android.gms/.backup.BackupTransportService
+        User 10:Available transports:
+          * com.google.android.gms/.backup.migrate.service.D2dTransport
+               destination: ...
+               intent: null
+        User 10:Pending init: 0
+        """
+          .trimIndent(),
+      )
+    )
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr enabled",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr list transports",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_backupStateWithoutTransports(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output(
+        DUMPSYS_BACKUP,
+        """
+        Backup Manager is enabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        """
+          .trimIndent(),
+      )
+    )
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr enabled",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr list transports",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_noTransportSelected(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.activeTransport = ""
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_dumpsysBackupDeviceDisconnectedRethrows() {
+    val disconnectError = BackupException(DEVICE_DISCONNECTED, "Device disconnected")
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        setCommandInterceptor { command ->
+          if (command == DUMPSYS_BACKUP) {
+            throw disconnectError
+          }
+        }
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    val exception = assertThrows(BackupException::class.java) { runBlocking { adbServices.withSetup(BackupTransport.D2D) {} } }
+    assertThat(exception).isSameAs(disconnectError)
+    assertThat(delegate.getCommands()).containsExactly("dumpsys package com.google.android.gms", DUMPSYS_BACKUP).inOrder()
+    assertThat(logger.warnings)
+      .containsExactly("Failed to read backup state from 'dumpsys backup' on serial: device disconnected" to disconnectError)
+  }
+
+  @Test
+  fun withSetup_dumpsysBackupFailureLogsAndFallsBack(): Unit = runBlocking {
+    val delegate = FakeAdbServices("serial", 10).apply { addCommandOverride(Throw(DUMPSYS_BACKUP)) }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(delegate.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        DUMPSYS_BACKUP,
+        "bmgr enabled",
+        "bmgr enable true",
+        "settings put secure backup_enable_testing_flows 1",
+        "bmgr list transports",
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+    assertThat(logger.warnings.map { it.first })
+      .containsExactly("Failed to read backup state from 'dumpsys backup' on serial; falling back to bmgr")
+    assertThat((logger.warnings.single().second as BackupException).errorCode).isEqualTo(UNEXPECTED_ERROR)
+  }
+
+  @Test
+  fun setTransport_wrongSelectedTransport() {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output(
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "Success. Selected transport: com.android.localtransport/.LocalTransport",
+      )
+    )
+
+    val exception = assertThrows(BackupException::class.java) { runBlocking { adbServices.setTransport(BackupTransport.D2D) } }
+    assertThat(exception.errorCode).isEqualTo(TRANSPORT_NOT_SELECTED)
+    assertThat(exception.message)
+      .isEqualTo(
+        "Unexpected result from 'bmgr transport -c' command: Success. Selected transport: com.android.localtransport/.LocalTransport"
+      )
+    assertThat(adbServices.getCommands()).containsExactly("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService")
+  }
+
+  @Test
+  fun setTransport_stderrFailure() {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService", "", "Failure. error=-2\n")
+    )
+
+    val exception = assertThrows(BackupException::class.java) { runBlocking { adbServices.setTransport(BackupTransport.D2D) } }
+    assertThat(exception.errorCode).isEqualTo(TRANSPORT_NOT_SELECTED)
+    assertThat(exception.message).isEqualTo("Unexpected result from 'bmgr transport -c' command: Failure. error=-2")
+    assertThat(adbServices.getCommands()).containsExactly("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService")
   }
 
   @Test
@@ -416,31 +645,29 @@ class AbstractAdbServicesTest {
 
   @Test
   fun withSetup_cancellationDuringSetTransportRestoresOriginalTransport() = runTest {
-    val enteredVerify = CompletableDeferred<Unit>()
-    var listCalls = 0
+    val enteredSetTransport = CompletableDeferred<Unit>()
     val adbServices =
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
         activeTransport = "com.google.android.gms/.backup.BackupTransportService"
         setCommandInterceptor { command ->
-          if (command == "bmgr list transports") {
-            listCalls++
-            if (listCalls == 2) {
-              enteredVerify.complete(Unit)
+          when {
+            command == "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService" -> {
+              activeTransport = BackupTransport.D2D.className
+              enteredSetTransport.complete(Unit)
               awaitCancellation()
             }
-          } else if (
             command.startsWith("bmgr transport ") ||
               command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false"
-          ) {
-            yield()
+              command == "bmgr enable false" -> {
+              yield()
+            }
           }
         }
       }
 
     val job = launch { adbServices.withSetup(BackupTransport.D2D) {} }
-    enteredVerify.await()
+    enteredSetTransport.await()
     job.cancel()
     job.join()
 

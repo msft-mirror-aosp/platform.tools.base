@@ -47,6 +47,7 @@ private const val DUMPSYS_PACKAGES = "dumpsys package"
 private const val GRANT_PERMISSION = "pm grant "
 private const val GET_CURRENT_USER = "am get-current-user"
 private const val DUMPSYS_BACKUP_USERS = "dumpsys backup users"
+private const val DUMPSYS_BACKUP = "dumpsys backup"
 
 /** A fake [com.android.backup.AdbServices] */
 class FakeAdbServices(
@@ -125,6 +126,7 @@ class FakeAdbServices(
         command.startsWith(GRANT_PERMISSION) -> handleGrantPermission()
         command == GET_CURRENT_USER -> handleGetCurrentUser()
         command == DUMPSYS_BACKUP_USERS -> handleDumpsysBackupUsers()
+        command == DUMPSYS_BACKUP -> handleDumpsysBackup()
         else -> throw NotImplementedError("Command '$command' is not implemented")
       }
     return out
@@ -271,6 +273,27 @@ class FakeAdbServices(
   }
 
   private fun handleDumpsysBackupUsers() = "Backup Manager is running for users: 0".asStdout()
+
+  private fun handleDumpsysBackup(): AdbOutput {
+    // Small extract of actual command
+    return buildString {
+      val enabled = if (bmgrEnabled) "enabled" else "disabled"
+      appendLine("Backup Manager is $enabled / setup complete / not pending init")
+      appendLine("Auto-restore is enabled")
+      appendLine("No backups running")
+      appendLine("Transport whitelist:")
+      appendLine("    com.google.android.gms/.backup.BackupTransportService")
+      appendLine("Available transports:")
+      transports.forEach {
+        val active = if (it == activeTransport) "*" else " "
+        appendLine("  $active $it")
+        appendLine("       destination: ...")
+        appendLine("       intent: null")
+      }
+      appendLine("Pending init: 0")
+    }
+      .asStdout()
+  }
 
   private fun handleDumpsysApp(command: String): AdbOutput {
     val applicationId = command.split(' ').last()
