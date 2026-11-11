@@ -34,9 +34,11 @@ import com.android.backup.ErrorCode.BMGR_ERROR_RESTORE
 import com.android.backup.ErrorCode.CANNOT_ENABLE_BMGR
 import com.android.backup.ErrorCode.GMSCORE_NOT_FOUND
 import com.android.backup.ErrorCode.INVALID_BACKUP_FILE
+import com.android.backup.ErrorCode.READ_CONTENT_FAILED
 import com.android.backup.ErrorCode.TRANSPORT_INIT_FAILED
 import com.android.backup.ErrorCode.TRANSPORT_NOT_SELECTED
 import com.android.backup.ErrorCode.UNEXPECTED_ERROR
+import com.android.backup.ErrorCode.WRITE_CONTENT_FAILED
 import com.android.backup.testing.BackupFileHelper
 import com.android.backup.testing.BackupFileHelper.FileInfo
 import com.android.backup.testing.FakeAdbServices
@@ -57,6 +59,7 @@ import java.util.zip.ZipFile
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.io.path.createFile
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.notExists
 import kotlin.io.path.pathString
 import kotlinx.coroutines.CancellationException
@@ -392,6 +395,163 @@ class BackupServiceImplTest {
     backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
 
     assertThat(backupFile.notExists()).isTrue()
+  }
+
+  @Test
+  fun backup_pullsFilesConcurrently(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    var transfers = 0
+    var maxTransfers = 0
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = {
+            maxTransfers = maxOf(maxTransfers, ++transfers)
+            yield()
+            transfers--
+          }
+        }
+      )
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(Success)
+    assertThat(maxTransfers).isEqualTo(4)
+  }
+
+  @Test
+  fun backup_zipEntryOrder(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val yields = mapOf("restore_token_file" to 3, "pm_backup" to 2, "app_backup" to 1, "auth_backup" to 0)
+    val pulled = mutableListOf<String>()
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            val name = uri.substringAfterLast('/')
+            repeat(yields.getValue(name)) { yield() }
+            pulled.add(name)
+          }
+        }
+      )
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(Success)
+    assertThat(pulled).containsExactly("auth_backup", "app_backup", "pm_backup", "restore_token_file").inOrder()
+    assertThat(backupFile.unzip().keys)
+      .containsExactly("restore_token_file", "pm_backup", "app_backup", "auth_backup", "metadata.txt", "permissions")
+      .inOrder()
+  }
+
+  @Test
+  fun backup_authReadFails(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            if (uri.endsWith("/auth_backup")) {
+              throw BackupException(READ_CONTENT_FAILED, "Fake failure")
+            }
+          }
+        }
+      )
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(Success)
+    val files = backupFile.unzip()
+    assertThat(files.keys)
+      .containsExactly("restore_token_file", "pm_backup", "app_backup", "auth_backup", "metadata.txt", "permissions")
+      .inOrder()
+    assertThat(files["auth_backup"]).isEmpty()
+    assertThat(files["app_backup"]).isEqualTo("content://com.google.android.gms.fileprovider/backup_testing_flows/app_backup")
+  }
+
+  @Test
+  fun backup_authReadFails_otherError(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            if (uri.endsWith("/auth_backup")) {
+              throw BackupException(UNEXPECTED_ERROR, "Fake failure")
+            }
+          }
+        }
+      )
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(UNEXPECTED_ERROR.asBackupResult())
+    assertThat(backupFile.notExists()).isTrue()
+  }
+
+  @Test
+  fun backup_appDataReadFails(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            if (uri.endsWith("/app_backup")) {
+              throw BackupException(READ_CONTENT_FAILED, "Fake failure")
+            }
+          }
+        }
+      )
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(READ_CONTENT_FAILED.asBackupResult())
+    assertThat(backupFile.notExists()).isTrue()
+  }
+
+  @Test
+  fun backup_pullFails_cancelsOtherTransfers(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val cancelled = mutableListOf<String>()
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            if (uri.endsWith("/pm_backup")) {
+              // Fails after the other transfers have started
+              yield()
+              throw BackupException(READ_CONTENT_FAILED, "Fake failure")
+            }
+            try {
+              repeat(10) { yield() }
+            } catch (e: CancellationException) {
+              cancelled.add(uri.substringAfterLast('/'))
+              throw e
+            }
+          }
+        }
+      )
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(READ_CONTENT_FAILED.asBackupResult())
+    assertThat(cancelled).containsExactly("restore_token_file", "app_backup", "auth_backup")
+  }
+
+  @Test
+  fun backup_deletesTemporaryFiles(): Unit = runBlocking {
+    val temporaryDir = Path.of(System.getProperty("java.io.tmpdir"))
+    val before = temporaryDir.listDirectoryEntries("backup*")
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+
+    val result = BackupServiceImpl(FakeAdbServicesFactory("com.app")).backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+    val failure =
+      BackupServiceImpl(FakeAdbServicesFactory("com.app") { it.failReadWriteContent = true })
+        .backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isEqualTo(Success)
+    assertThat(failure).isInstanceOf(Error::class.java)
+    assertThat(temporaryDir.listDirectoryEntries("backup*")).containsExactlyElementsIn(before)
   }
 
   @Test
@@ -813,6 +973,114 @@ class BackupServiceImplTest {
     val result = backupService.restore("serial", backupFile, null)
 
     assertThat(result).isEqualTo(Success)
+  }
+
+  @Test
+  fun restore_pushesFilesConcurrently(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
+    var transfers = 0
+    var maxTransfers = 0
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = {
+            maxTransfers = maxOf(maxTransfers, ++transfers)
+            yield()
+            transfers--
+          }
+        }
+      )
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    assertThat(result).isEqualTo(Success)
+    assertThat(maxTransfers).isEqualTo(4)
+  }
+
+  @Test
+  fun restore_authWriteFails(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") {
+        it.onContentTransfer = { uri ->
+          if (uri.endsWith("/auth_backup")) {
+            throw BackupException(WRITE_CONTENT_FAILED, "Fake failure")
+          }
+        }
+      }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    assertThat(result).isEqualTo(Success)
+    assertThat(adbServicesFactory.adbServices.getCommands()).contains("bmgr restore 9bc1546914997f6c com.app --monitor-verbose")
+  }
+
+  @Test
+  fun restore_authWriteFails_otherError(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            if (uri.endsWith("/auth_backup")) {
+              throw BackupException(UNEXPECTED_ERROR, "Fake failure")
+            }
+          }
+        }
+      )
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    assertThat(result).isEqualTo(UNEXPECTED_ERROR.asBackupResult())
+  }
+
+  @Test
+  fun restore_appDataWriteFails(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") {
+        it.onContentTransfer = { uri ->
+          if (uri.endsWith("/app_backup")) {
+            throw BackupException(WRITE_CONTENT_FAILED, "Fake failure")
+          }
+        }
+      }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    assertThat(result).isEqualTo(WRITE_CONTENT_FAILED.asBackupResult())
+    assertThat(adbServicesFactory.adbServices.getCommands()).doesNotContain("bmgr restore 9bc1546914997f6c com.app --monitor-verbose")
+  }
+
+  @Test
+  fun restore_pushFails_cancelsOtherTransfers(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900")
+    val cancelled = mutableListOf<String>()
+    val backupService =
+      BackupServiceImpl(
+        FakeAdbServicesFactory("com.app") {
+          it.onContentTransfer = { uri ->
+            if (uri.endsWith("/pm_backup")) {
+              // Fails after the other transfers have started
+              yield()
+              throw BackupException(WRITE_CONTENT_FAILED, "Fake failure")
+            }
+            try {
+              repeat(10) { yield() }
+            } catch (e: CancellationException) {
+              cancelled.add(uri.substringAfterLast('/'))
+              throw e
+            }
+          }
+        }
+      )
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    assertThat(result).isEqualTo(WRITE_CONTENT_FAILED.asBackupResult())
+    assertThat(cancelled).containsExactly("restore_token_file", "app_backup", "auth_backup")
   }
 
   @Test

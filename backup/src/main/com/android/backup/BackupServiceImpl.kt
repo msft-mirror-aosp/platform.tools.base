@@ -46,6 +46,8 @@ import java.util.zip.ZipOutputStream
 import kotlin.io.path.createDirectories
 import kotlin.io.path.outputStream
 import kotlin.io.path.pathString
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val CONTENT_URI = "content://com.google.android.gms.fileprovider/backup_testing_flows/"
@@ -194,44 +196,58 @@ internal class BackupServiceImpl(
   }
 
   private suspend fun pullBackup(adbServices: AdbServices, metadata: BackupMetadata, permissions: List<String>, backupFile: Path) {
-    ZipOutputStream(backupFile.outputStream()).use { zip ->
-      adbServices.pullFileIntoZip(zip, TOKEN_FILE)
-      adbServices.pullFileIntoZip(zip, PM_DATA_FILE)
-      adbServices.pullFileIntoZip(zip, APP_DATA_FILE)
-      try {
-        adbServices.pullFileIntoZip(zip, AUTH_DATA_FILE)
-      } catch (e: BackupException) {
-        // older versions of GmsCore may not have AUTH backup support
-        if (e.errorCode != READ_CONTENT_FAILED) {
-          throw e
+    // The files are pulled concurrently into a temporary directory, and then added to the backup file in this order.
+    val names = listOf(TOKEN_FILE, PM_DATA_FILE, APP_DATA_FILE, AUTH_DATA_FILE)
+    val dir = Files.createTempDirectory("backup")
+    try {
+      coroutineScope { names.forEach { launch { adbServices.pullFile(it, dir.resolve(it)) } } }
+      ZipOutputStream(backupFile.outputStream()).use { zip ->
+        withContext(adbServices.ioContext) {
+          names.forEach {
+            zip.putNextEntry(ZipEntry(it))
+            Files.copy(dir.resolve(it), zip)
+          }
         }
+        zip.putMetadata(adbServices, metadata)
+        zip.putPermissions(adbServices, permissions)
       }
-      zip.putMetadata(adbServices, metadata)
-      zip.putPermissions(adbServices, permissions)
+    } finally {
+      dir.toFile().deleteRecursively()
     }
   }
 
   private suspend fun AdbServices.pushBackup(zip: ZipFile) {
-    pushFileFromZip(zip, TOKEN_FILE)
-    pushFileFromZip(zip, PM_DATA_FILE)
-    pushFileFromZip(zip, APP_DATA_FILE)
-    val authEntry: ZipEntry? = zip.getEntry(AUTH_DATA_FILE)
-    if (authEntry != null) {
-      // Backup files from older version will not have the auth file and backups
-      try {
-        pushFileFromZip(zip, AUTH_DATA_FILE)
-      } catch (e: BackupException) {
-        // older versions of GmsCore may not have AUTH backup support
-        if (e.errorCode != WRITE_CONTENT_FAILED) {
-          throw e
+    // The files are pushed concurrently.
+    coroutineScope {
+      launch { pushFileFromZip(zip, TOKEN_FILE) }
+      launch { pushFileFromZip(zip, PM_DATA_FILE) }
+      launch { pushFileFromZip(zip, APP_DATA_FILE) }
+      val authEntry: ZipEntry? = zip.getEntry(AUTH_DATA_FILE)
+      if (authEntry != null) {
+        // Backup files from older version will not have the auth file and backups
+        launch {
+          try {
+            pushFileFromZip(zip, AUTH_DATA_FILE)
+          } catch (e: BackupException) {
+            // older versions of GmsCore may not have AUTH backup support
+            if (e.errorCode != WRITE_CONTENT_FAILED) {
+              throw e
+            }
+          }
         }
       }
     }
   }
 
-  private suspend fun AdbServices.pullFileIntoZip(zip: ZipOutputStream, name: String) {
-    withContext(ioContext) { zip.putNextEntry(ZipEntry(name)) }
-    readContent(zip, CONTENT_URI + name)
+  private suspend fun AdbServices.pullFile(name: String, file: Path) {
+    try {
+      file.outputStream().use { readContent(it, CONTENT_URI + name) }
+    } catch (e: BackupException) {
+      // older versions of GmsCore may not have AUTH backup support
+      if (name != AUTH_DATA_FILE || e.errorCode != READ_CONTENT_FAILED) {
+        throw e
+      }
+    }
   }
 
   private suspend fun AdbServices.pushFileFromZip(zip: ZipFile, name: String) {

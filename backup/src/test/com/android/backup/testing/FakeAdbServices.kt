@@ -81,6 +81,10 @@ class FakeAdbServices(
 
   var bmgrEnabled = false
   var failReadWriteContent = false
+
+  /** Runs at the start of each content transfer, with the URI of the content */
+  var onContentTransfer: suspend (String) -> Unit = {}
+
   var testMode = 0
   var transports =
     listOf(
@@ -137,6 +141,7 @@ class FakeAdbServices(
     if (failReadWriteContent) {
       throw IOException()
     }
+    onContentTransfer(uri)
     val content = contentOverrides[uri] ?: uri
     outputStream.write(content.toByteArray())
   }
@@ -145,6 +150,7 @@ class FakeAdbServices(
     if (failReadWriteContent) {
       throw IOException()
     }
+    onContentTransfer(uri)
     pushedFiles.add(uri)
   }
 
