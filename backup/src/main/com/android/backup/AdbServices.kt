@@ -18,6 +18,7 @@ package com.android.backup
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
 
 /** Provides backup services for a specific device */
 interface AdbServices {
@@ -48,6 +49,19 @@ interface AdbServices {
    * @throws BackupException on error
    */
   suspend fun executeCommand(command: String, errorCode: ErrorCode = ErrorCode.UNEXPECTED_ERROR): AdbOutput
+
+  /**
+   * Execute a command on a device, closing the shell stream once [lastLine] (and any output within [settleTime]) is printed so `adbd`
+   * terminates the finished process without waiting for JVM shutdown. A command that does not print [lastLine] runs until it exits.
+   *
+   * @param command A command to execute
+   * @param lastLine Matches the line that the command prints to stdout when all its work is done
+   * @param settleTime How long to wait for more output after the last line, for a command that also prints from other threads
+   * @return The output of the command.
+   * @throws BackupException on error
+   */
+  suspend fun executeCommand(command: String, errorCode: ErrorCode, lastLine: Regex, settleTime: Duration = Duration.ZERO): AdbOutput =
+    executeCommand(command, errorCode)
 
   /**
    * Reads a file from a Content Provider

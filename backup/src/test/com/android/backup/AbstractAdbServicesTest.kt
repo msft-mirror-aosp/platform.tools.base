@@ -29,6 +29,7 @@ import com.android.backup.testing.FakeAdbServices.CommandOverride.Throw
 import com.android.backup.testing.FakeProgressListener
 import com.android.tools.environment.Logger
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.coroutines.EmptyCoroutineContext
@@ -362,6 +363,91 @@ class AbstractAdbServicesTest {
     assertThat(exception.errorCode).isEqualTo(TRANSPORT_NOT_SELECTED)
     assertThat(exception.message).isEqualTo("Unexpected result from 'bmgr transport -c' command: Failure. error=-2")
     assertThat(adbServices.getCommands()).containsExactly("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService")
+  }
+
+  @Test
+  fun bmgrCommands_lastLine(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    // Without the backup state, bmgr checks if backup is enabled
+    adbServices.addCommandOverride(Output(DUMPSYS_BACKUP, "unexpected output"))
+
+    adbServices.withSetup(BackupTransport.D2D) {
+      adbServices.initializeTransport(BackupTransport.D2D.className)
+      adbServices.backupNow("com.app", BackupType.CLOUD, initOk = true)
+      adbServices.restore("1", "com.app", BackupType.CLOUD, initOk = true)
+    }
+
+    // What the commands print when they have done their work
+    val outputs =
+      mapOf(
+        "bmgr enabled" to listOf("Backup Manager currently enabled", "Backup Manager currently disabled"),
+        "bmgr enable true" to listOf("Backup Manager now enabled"),
+        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService" to
+          listOf("Success. Selected transport: com.google.android.gms/.backup.migrate.service.D2dTransport"),
+        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport" to
+          listOf(
+            """
+            Initializing transports: {com.google.android.gms/.backup.migrate.service.D2dTransport}
+            Initialization result: 0
+            """,
+            """
+            Initializing transports: {com.google.android.gms/.backup.migrate.service.D2dTransport}
+            Initialization result: -1000
+            """,
+          ),
+        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose" to
+          listOf(
+            """
+            Running non-incremental backup for 2 requested packages.
+            Package @pm@ with result: Success
+            Package com.app with progress: 512/1024
+            => Event{AGENT / AGENT_LOGGING_RESULTS : package = com.app(v1), results = []}
+            Package com.app with result: Success
+            Backup finished with result: Success
+            """,
+            """
+            Running non-incremental backup for 2 requested packages.
+            Package @pm@ with result: Success
+            => Event{BACKUP_MANAGER_POLICY / PACKAGE_STOPPED : package = com.app(v1)}
+            Package com.app with result: Backup is not allowed
+            Backup finished with result: Success
+            """,
+          ),
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService" to
+          listOf(
+            "Selected transport com.google.android.gms/.backup.BackupTransportService" +
+              " (formerly com.google.android.gms/.backup.migrate.service.D2dTransport)"
+          ),
+        "bmgr enable false" to listOf("Backup Manager now disabled"),
+      )
+    val lastLines = adbServices.getLastLines()
+    assertThat(lastLines.keys).containsExactlyElementsIn(outputs.keys)
+    outputs.forEach { (command, commandOutputs) ->
+      commandOutputs.forEach { output ->
+        val lines = output.trimIndent().lines()
+        assertWithMessage(output).that(lines.indexOfFirst { lastLines.getValue(command).regex.matches(it) }).isEqualTo(lines.lastIndex)
+      }
+    }
+    // Only the commands that print monitor events wait for more output
+    assertThat(lastLines.filterValues { it.settleTime.isPositive() }.keys)
+      .containsExactly("bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose")
+  }
+
+  @Test
+  fun bmgrCommands_lastLine_failures(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+
+    adbServices.withSetup(BackupTransport.D2D) { adbServices.backupNow("com.app", BackupType.CLOUD, initOk = true) }
+
+    val lastLines = adbServices.getLastLines()
+    // A cancelled backup prints one more line
+    val backupNow = lastLines.getValue("bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose").regex
+    assertThat(backupNow.matches("Backup finished with result: Backup cancelled")).isTrue()
+    assertThat(backupNow.matches("Backups can be cancelled if a backup is already running, check backup dumpsys")).isFalse()
+    // A transport that is not selected has no last line
+    val transport = lastLines.getValue("bmgr transport com.google.android.gms/.backup.BackupTransportService").regex
+    assertThat(transport.matches("Unknown transport 'com.google.android.gms/.backup.BackupTransportService' specified; no changes made."))
+      .isFalse()
   }
 
   @Test

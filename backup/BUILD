@@ -27,6 +27,7 @@ iml_module(
     test_deps = [
         "//tools/base/backup:studio.android.sdktools.backup",
         "@intellij//:intellij-sdk",
+        "//tools/base/adblib:studio.android.sdktools.adblib",
         "//tools/base/common:studio.android.sdktools.common",
         "//tools/base/environment-services:studio.intellij.android.environment-services",
         "//tools/adt/idea/.idea/libraries:jetbrains.kotlinx.coroutines.test",

@@ -39,6 +39,7 @@ import com.android.commands.bmgr.outputparser.BmgrError
 import com.android.commands.bmgr.outputparser.BmgrOutputParser
 import com.android.tools.environment.Logger
 import com.android.utils.text.dropPrefix
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -53,6 +54,9 @@ private const val SECURE_SETTING_ENABLE_TESTING = "backup_enable_testing_flows"
 private const val SECURE_SETTING_BACKUP_TYPE = "backup_testing_flows_type"
 internal val CLEANUP_PROGRESS_TIMEOUT = 2.seconds
 private val CLEANUP_TIMEOUT = 10.seconds
+
+/** How long to wait for monitor events after the last line of a bmgr command, which prints them from another thread */
+private val MONITOR_SETTLE_TIME = 100.milliseconds
 
 abstract class AbstractAdbServices(
   protected val serialNumber: String,
@@ -80,7 +84,7 @@ abstract class AbstractAdbServices(
   }
 
   override suspend fun initializeTransport(transport: String): Boolean {
-    val out = executeCommand("bmgr init $transport", TRANSPORT_INIT_FAILED).stdout
+    val out = executeCommand("bmgr init $transport", TRANSPORT_INIT_FAILED, "Initialization result: -?\\d+".toRegex()).stdout
     val last = out.lines().last()
     return when (last) {
       "Initialization result: 0" -> true
@@ -95,7 +99,7 @@ abstract class AbstractAdbServices(
   override suspend fun backupNow(applicationId: String, type: BackupType, initOk: Boolean) {
     setBackupType(type)
     val command = "bmgr backupnow @pm@ ${applicationId.quoted()} --non-incremental --monitor-verbose"
-    val out = executeCommand(command, BACKUP_FAILED).stdout
+    val out = executeCommand(command, BACKUP_FAILED, "Backup finished with result: .*".toRegex(), MONITOR_SETTLE_TIME).stdout
     val errors = BmgrOutputParser.parseBmgrErrors(out)
     if (errors.isEmpty()) {
       return
@@ -119,6 +123,8 @@ abstract class AbstractAdbServices(
   override suspend fun restore(token: String, applicationId: String, type: BackupType, initOk: Boolean) {
     setBackupType(type)
     val command = "bmgr restore $token ${applicationId.quoted()} --monitor-verbose"
+    // Let bmgr restore exit naturally: bare "done" can appear in unescaped monitor payloads, and
+    // async monitor callbacks can arrive after it.
     val out = executeCommand(command, RESTORE_FAILED).stdout
     val errors = BmgrOutputParser.parseBmgrErrors(out)
     if (errors.isEmpty()) {
@@ -401,7 +407,7 @@ abstract class AbstractAdbServices(
   }
 
   private suspend fun isBmgrEnabled(): Boolean {
-    val output = executeCommand("bmgr enabled", CANNOT_ENABLE_BMGR)
+    val output = executeCommand("bmgr enabled", CANNOT_ENABLE_BMGR, "Backup Manager currently (enabled|disabled)".toRegex())
     val stdout = output.stdout.trim()
     val stderr = output.stderr.trim()
     return when {
@@ -416,7 +422,8 @@ abstract class AbstractAdbServices(
   }
 
   override suspend fun setTransport(transport: BackupTransport) {
-    val output = executeCommand("bmgr transport -c ${transport.componentName}", TRANSPORT_NOT_SELECTED)
+    val lastLine = "Success\\. Selected transport: .*".toRegex()
+    val output = executeCommand("bmgr transport -c ${transport.componentName}", TRANSPORT_NOT_SELECTED, lastLine)
     val selectTransportOut = output.stdout.trim()
     if (selectTransportOut != "$SELECT_TRANSPORT_COMPONENT_SUCCESS${transport.className}") {
       val detail = selectTransportOut.ifEmpty { output.stderr.trim() }
@@ -428,7 +435,11 @@ abstract class AbstractAdbServices(
     if (transport == null) {
       return
     }
-    executeCommand("bmgr transport $transport", TRANSPORT_NOT_SELECTED)
+    executeCommand(
+      "bmgr transport $transport",
+      TRANSPORT_NOT_SELECTED,
+      "Selected transport .* \\(formerly .*\\)".toRegex(),
+    )
   }
 
   private suspend fun getCurrentTransport(): String? {
@@ -472,7 +483,7 @@ abstract class AbstractAdbServices(
   }
 
   private suspend fun enableBmgr(enabled: Boolean) {
-    executeCommand("bmgr enable $enabled", CANNOT_ENABLE_BMGR)
+    executeCommand("bmgr enable $enabled", CANNOT_ENABLE_BMGR, "Backup Manager now (enabled|disabled)".toRegex())
   }
 
   private suspend fun enableTestMode(enabled: Boolean) {

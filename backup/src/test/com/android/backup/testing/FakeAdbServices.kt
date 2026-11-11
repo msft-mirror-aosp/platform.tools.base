@@ -27,6 +27,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.time.Duration
 
 private const val BMGR_ENABLE = "bmgr enable "
 private const val SET_TEST_MODE = "settings put secure backup_enable_testing_flows "
@@ -75,6 +76,9 @@ class FakeAdbServices(
     abstract fun handle(errorCode: ErrorCode): AdbOutput
   }
 
+  /** The last line that a command ran with, and how long it waits for more output after that line */
+  class LastLine(val regex: Regex, val settleTime: Duration)
+
   private val commandOverrides = mutableMapOf<String, CommandOverride>()
   private val contentOverrides = mutableMapOf<String, String>()
   private var commandInterceptor: (suspend (command: String) -> Unit)? = null
@@ -94,9 +98,13 @@ class FakeAdbServices(
     )
   var activeTransport = "com.google.android.gms/.backup.BackupTransportService"
   private val commands = mutableListOf<String>()
+  private val lastLines = mutableMapOf<String, LastLine>()
   private val pushedFiles = mutableListOf<String>()
 
   fun getCommands(): List<String> = commands
+
+  /** Returns the commands that ran with a last line, and those last lines */
+  fun getLastLines(): Map<String, LastLine> = lastLines
 
   fun getProgress() = (progressListener as FakeProgressListener).getSteps()
 
@@ -134,6 +142,11 @@ class FakeAdbServices(
         else -> throw NotImplementedError("Command '$command' is not implemented")
       }
     return out
+  }
+
+  override suspend fun executeCommand(command: String, errorCode: ErrorCode, lastLine: Regex, settleTime: Duration): AdbOutput {
+    lastLines[command.replace("'", "")] = LastLine(lastLine, settleTime)
+    return executeCommand(command, errorCode)
   }
 
   @Suppress("BlockingMethodInNonBlockingContext")

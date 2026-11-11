@@ -17,11 +17,17 @@ package com.android.backup
 
 import com.android.adblib.AdbSession
 import com.android.adblib.OutputStreamCollector
+import com.android.adblib.ShellCommand
 import com.android.adblib.ShellCommandOutput
+import com.android.adblib.ShellCommandOutputElement
+import com.android.adblib.ShellCommandOutputElement.ExitCode
+import com.android.adblib.ShellCommandOutputElement.StderrLine
+import com.android.adblib.ShellCommandOutputElement.StdoutLine
 import com.android.adblib.TextShellV2Collector
 import com.android.adblib.connectedDevicesTracker
 import com.android.adblib.device
 import com.android.adblib.shellCommand
+import com.android.adblib.withLineCollector
 import com.android.adblib.withTextCollector
 import com.android.backup.AdbServices.AdbOutput
 import com.android.backup.ErrorCode.DEVICE_DISCONNECTED
@@ -31,7 +37,12 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlin.time.Duration
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Provides backup services for a specific device */
 internal class AdbServicesImpl(
@@ -45,10 +56,18 @@ internal class AdbServicesImpl(
 
   override val ioContext = adbSession.ioDispatcher
 
-  override suspend fun executeCommand(command: String, errorCode: ErrorCode): AdbOutput {
+  override suspend fun executeCommand(command: String, errorCode: ErrorCode): AdbOutput =
+    execute(command, errorCode) { withCollector(TextShellV2Collector()).execute().first() }
+
+  // TODO(b/594697192): Once bmgr exits promptly on newer Android releases, check the device API
+  // level and only close the shell stream early on older devices.
+  override suspend fun executeCommand(command: String, errorCode: ErrorCode, lastLine: Regex, settleTime: Duration): AdbOutput =
+    execute(command, errorCode) { withLineCollector().execute().collectUntil(lastLine, settleTime) }
+
+  private suspend fun execute(command: String, errorCode: ErrorCode, collect: suspend ShellCommand<*>.() -> ShellCommandOutput): AdbOutput {
     val output =
       try {
-        adbSession.deviceServices.shellCommand(deviceSelector, command).withCollector(TextShellV2Collector()).execute().first()
+        adbSession.deviceServices.shellCommand(deviceSelector, command).collect()
       } catch (e: IOException) {
         val connectedDevice = adbSession.connectedDevicesTracker.device(serialNumber)
         val code = if (connectedDevice != null) DEVICE_DISCONNECTED else UNEXPECTED_ERROR
@@ -95,6 +114,37 @@ internal class AdbServicesImpl(
     }
   }
 }
+
+/**
+ * Collects the output of a shell command until one of its stdout lines matches [lastLine], and after that for as long as more output
+ * arrives within [settleTime] of the previous one. Cancelling the stream closes the `shell,v2` channel so `adbd` sends `SIGHUP` and reaps
+ * the finished process instead of waiting for `app_process` JVM shutdown. Without a matching line, collects output until the command exits.
+ *
+ * @return The collected output, with exit code 0 when closed after [lastLine].
+ */
+internal suspend fun Flow<ShellCommandOutputElement>.collectUntil(lastLine: Regex, settleTime: Duration): ShellCommandOutput =
+  coroutineScope {
+    val stdout = mutableListOf<String>()
+    val stderr = mutableListOf<String>()
+    var exitCode = 0
+    var lastLineSeen = false
+    val elements = produceIn(this)
+    while (true) {
+      val result = if (lastLineSeen) withTimeoutOrNull(settleTime) { elements.receiveCatching() } else elements.receiveCatching()
+      // The output of a command that failed ends with the cause of the failure.
+      result?.exceptionOrNull()?.let { throw it }
+      when (val element = result?.getOrNull() ?: break) {
+        is StdoutLine -> {
+          stdout.add(element.contents)
+          lastLineSeen = lastLineSeen || lastLine.matches(element.contents)
+        }
+        is StderrLine -> stderr.add(element.contents)
+        is ExitCode -> exitCode = element.exitCode
+      }
+    }
+    elements.cancel()
+    ShellCommandOutput(stdout.joinToString("\n"), stderr.joinToString("\n"), exitCode)
+  }
 
 private fun ShellCommandOutput.describe() = buildString {
   append("Exit code: $exitCode\n")
