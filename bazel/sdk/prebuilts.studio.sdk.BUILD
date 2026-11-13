@@ -378,6 +378,25 @@ filegroup(
     srcs = sdk_glob(include = ["emulator-arm64/**"]),
 )
 
+filegroup(
+    name = "emulator_next",
+    srcs = select({
+        "//tools/base/bazel/platforms:macos-arm64": [":emulator_next-arm64"],
+        "//conditions:default": [":emulator_next-x86_64"],
+    }),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "emulator_next-x86_64",
+    srcs = sdk_glob(include = ["emulators/latest/**"]),
+)
+
+filegroup(
+    name = "emulator_next-arm64",
+    srcs = sdk_glob(include = ["emulators-arm64/latest/**"]),
+)
+
 alias(
     name = "system_image_android-30_default",
     actual = select({
