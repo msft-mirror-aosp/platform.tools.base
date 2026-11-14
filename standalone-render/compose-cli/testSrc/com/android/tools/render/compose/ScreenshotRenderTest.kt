@@ -232,8 +232,22 @@ class ScreenshotRenderTest {
       "com.example.composeapplication.PreviewsKt.PreviewInfiniteAnimation_screenshot",
     )
 
-  private fun readImage(outputFolder: File, screenshotResult: PreviewScreenshotResult): BufferedImage {
-    return ImageIO.read(Paths.get(outputFolder.absolutePath, screenshotResult.imagePath).toFile())
+  /** Reads the image of [screenshotResult] like [readImage]. */
+  private fun readImage(outputFolder: File, screenshotResult: PreviewScreenshotResult): BufferedImage =
+    readImage(Paths.get(outputFolder.absolutePath, screenshotResult.imagePath).toFile())
+
+  /**
+   * Reads [imageFile] as a [BufferedImage.TYPE_INT_ARGB] image with the exact colors of the PNG.
+   *
+   * [ImageDiffUtil.assertImageSimilar] converts the image it checks, but not the golden image, to this type by drawing it, which changes
+   * the colors of semi-transparent pixels, such as anti-aliased edges or shadows, by rounding. Converting both images exactly keeps the
+   * comparison of two renders, or of a render and its golden image, symmetric.
+   */
+  private fun readImage(imageFile: File): BufferedImage {
+    val image = ImageIO.read(imageFile)
+    return BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB).apply {
+      setRGB(0, 0, image.width, image.height, image.getRGB(0, 0, image.width, image.height, null, 0, image.width), 0, image.width)
+    }
   }
 
   private fun commonTest(screenshots: List<ComposeScreenshot>, goldenName: String, maxPercentDifferent: Double = 0.0) {
@@ -255,10 +269,9 @@ class ScreenshotRenderTest {
       assertEquals(File(outputFolder, screenshot.methodFQN.substringBeforeLast(".").replace(".", "/")), imageFile.parentFile)
       assertTrue(imagePath, imageFile.name.startsWith(screenshot.methodFQN.substringAfterLast(".")) && imageFile.name.endsWith("_0.png"))
       assertTrue("Expected stdout to contain ${imageFile.absolutePath}, but was:\n$stdout", stdout.contains(imageFile.absolutePath))
-      val img = ImageIO.read(imageFile)
       ImageDiffUtil.assertImageSimilar(
         TestUtils.resolveWorkspacePathUnchecked("tools/base/standalone-render/compose-cli/testData/goldens/$goldenName.png"),
-        img,
+        readImage(imageFile),
         maxPercentDifferent,
       )
     }

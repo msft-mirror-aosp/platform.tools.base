@@ -591,7 +591,7 @@ internal constructor(
         configurationModifier = previewElement::applyToConfiguration,
         resolvedLayoutsProvider = { resolvedLayouts.asSequence() },
         showDecorations = showDecorations,
-        transparentBackground = previewElement.transparentBackground,
+        transparentBackground = previewElement.usesTransparentBackground(showDecorations),
         expandToContent = previewElement.expandToContent,
         xmlLayoutResolver = previewElement::resolveXmlLayout,
       )

@@ -39,9 +39,11 @@ data class ResolvedScreenshotLayout(
 
 /** Interface required to be implemented for a [PreviewScreenshot] to be rendered. */
 interface ScreenshotPreviewElement : ConfigurablePreviewElement<Unit> {
-  /** Whether to render without the window background, so that areas the preview does not draw stay transparent. */
-  val transparentBackground: Boolean
-    get() = false
+  /**
+   * Whether to render without the window background, so that areas the preview does not draw stay transparent, when the preview is
+   * rendered with ([showDecorations] true) or without system UI decorations. By default, false.
+   */
+  fun usesTransparentBackground(showDecorations: Boolean): Boolean = false
 
   /**
    * Whether to expand the rendered canvas to fit the root view's bounds when decorations are disabled, rather than clamping it to the

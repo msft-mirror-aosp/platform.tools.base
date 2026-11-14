@@ -84,7 +84,8 @@ class DrawableScreenshotTest {
 
     val defaultElement = DrawableScreenshot(methodFQN = "R.drawable.ic_logo", previewId = "ic_logo").toPreviewElement(module)
     assertFalse(defaultElement.expandToContent)
-    assertTrue(defaultElement.transparentBackground)
+    assertTrue(defaultElement.usesTransparentBackground(showDecorations = false))
+    assertTrue(defaultElement.usesTransparentBackground(showDecorations = true))
     assertFalse(defaultElement.displaySettings.showDecoration)
     val defaultXml = defaultElement.xml()
     assertThat(defaultXml).contains("""android:layout_width="wrap_content"""")

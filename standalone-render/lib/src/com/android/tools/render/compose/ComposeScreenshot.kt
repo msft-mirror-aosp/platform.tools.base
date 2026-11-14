@@ -81,6 +81,12 @@ data class ComposeScreenshotPreviewElement(private val composePreviewElement: Co
     applyTo(configuration) { it.settings.getDefaultPreviewDevice() }
   }
 
+  /**
+   * Like the Android Studio Compose preview (`useTransparentRendering = !showDecorations`), a preview without decorations has no window
+   * background: the areas it doesn't draw stay transparent, unless `showBackground` paints a background.
+   */
+  override fun usesTransparentBackground(showDecorations: Boolean): Boolean = !showDecorations
+
   override fun resolveXmlLayouts() = composePreviewElement.resolve().map { it.toPreviewXml().buildString() }
 
   override fun resolveLayouts(): Sequence<ResolvedScreenshotLayout> =

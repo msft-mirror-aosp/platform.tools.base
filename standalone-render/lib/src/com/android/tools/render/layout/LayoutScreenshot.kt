@@ -202,7 +202,7 @@ private data class LayoutScreenshotPreviewElement(
 ) : ScreenshotPreviewElement {
 
   // The background is drawn by the layout's parent, so that it follows the theme and the showBackground and backgroundColor parameters.
-  override val transparentBackground: Boolean = true
+  override fun usesTransparentBackground(showDecorations: Boolean): Boolean = true
 
   override fun resolveXmlLayouts(): Sequence<String> = sequenceOf(xmlLayout)
 

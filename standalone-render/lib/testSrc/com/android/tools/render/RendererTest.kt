@@ -93,6 +93,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -533,6 +534,39 @@ class RendererTest {
   }
 
   @Test
+  fun testRenderAnimationsKeepsUndrawnAreasOfComposePreviewsTransparent() {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val adapterDir = compileMinimalComposeViewAdapter()
+
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "",
+        classPath = listOf(adapterDir.absolutePath),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+    val outputDir = tmpFolder.newFolder("output_animations_transparent_background")
+    // The "Light Mode" preview has no showBackground, and the minimal ComposeViewAdapter draws nothing.
+    val methodFQN = "${SamplePreviewTarget::class.java.name}.SampleMultiPreviewMethod"
+    val screenshot =
+      ComposeScreenshot(previewId = "multi_preview", methodFQN = methodFQN, previewParams = emptyMap(), methodParams = emptyList())
+
+    bootstrapper.bootstrap().use { renderer ->
+      val result = renderer.renderAnimations(screenshot, outputDir.absolutePath).first()
+
+      assertNull(result.error)
+      assertThat(result.framePaths).isNotEmpty()
+      // Like the static image, and Android Studio, animation frames are rendered without decorations, so they have no window background.
+      for (framePath in result.framePaths) {
+        val frame = ImageIO.read(File(outputDir, framePath))
+        assertEquals(framePath, 0, frame.getRGB(frame.width / 2, frame.height / 2) ushr 24)
+      }
+    }
+  }
+
+  @Test
   fun testRenderMixedMultiPreviewContinuesRenderingValidScreenshots() {
     val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
 
@@ -827,6 +861,70 @@ class RendererTest {
       ),
       "@android:style/Theme.Material.Light.NoActionBar",
     )
+  }
+
+  @Test
+  fun testComposePreviewWithoutDecorationsHasATransparentBackgroundLikeAndroidStudio() {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    bootstrapper.bootstrap().use { renderer ->
+      val composeElement =
+        ComposeScreenshot("com.example.PreviewKt.preview", emptyList(), emptyMap(), "com.example.PreviewKt.preview")
+          .toPreviewElement(renderer.module)
+      val drawableElement =
+        DrawableScreenshot(methodFQN = "@android:drawable/sym_def_app_icon", previewId = "sym_def_app_icon")
+          .toPreviewElement(renderer.module)
+
+      // Android Studio renders Compose previews with useTransparentRendering = !showDecorations.
+      assertTrue(composeElement.usesTransparentBackground(showDecorations = false))
+      assertFalse(composeElement.usesTransparentBackground(showDecorations = true))
+      // Drawables are always transparent.
+      assertTrue(drawableElement.usesTransparentBackground(showDecorations = false))
+
+      // The renderer draws the window background only with decorations, so the areas the preview doesn't draw stay transparent.
+      val outputDir = tmpFolder.newFolder("output_transparent_background")
+      fun centerAlpha(previewParams: Map<String, String>, renderConfiguration: RenderConfiguration): Int {
+        val screenshot =
+          object : PreviewScreenshot {
+            override val methodFQN = "com.example.BackgroundPreviewKt.preview${previewParams.hashCode()}"
+            override val previewParams = previewParams
+            override val previewId = "${methodFQN}_screenshot"
+            override val previewWrapperFqn: String? = null
+
+            override fun toPreviewElement(module: StandaloneRenderModelModule): ScreenshotPreviewElement {
+              val delegate = ComposeScreenshot(methodFQN, emptyList(), previewParams, previewId).toPreviewElement(module)
+              return object : ScreenshotPreviewElement, ConfigurablePreviewElement<Unit> by delegate {
+                override fun usesTransparentBackground(showDecorations: Boolean) = delegate.usesTransparentBackground(showDecorations)
+
+                override fun resolveXmlLayouts(): Sequence<String> =
+                  sequenceOf(
+                    """
+                    <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                        android:layout_width="100dp"
+                        android:layout_height="50dp" />
+                    """
+                      .trimIndent()
+                  )
+              }
+            }
+          }
+        val result = renderer.render(screenshot, outputDir.absolutePath, renderConfiguration).single()
+        assertNull(result.error)
+        val image = ImageIO.read(File(outputDir, result.imagePath))
+        return image.getRGB(image.width / 2, image.height / 2) ushr 24
+      }
+      assertEquals(0, centerAlpha(emptyMap(), RenderConfiguration()))
+      assertEquals(255, centerAlpha(mapOf("showSystemUi" to "true"), RenderConfiguration(allowShowDecorations = true)))
+    }
   }
 
   @Test

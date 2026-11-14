@@ -261,6 +261,63 @@ class ScreenshotEdgeCaseTestSuiteTest {
   }
 
   @Test
+  fun runPreviewScreenshotTestWithoutShowBackgroundKeepsUndrawnAreasTransparent() {
+    val build = rule.build {
+      androidApplication {
+        files {
+          add(
+            "src/screenshotTest/java/com/BackgroundTest.kt",
+            """
+            package pkg.name
+
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.size
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Alignment
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.tooling.preview.Preview
+            import androidx.compose.ui.unit.dp
+            import com.android.tools.screenshot.PreviewTest
+
+            @Composable
+            private fun SmallRedBox() {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(20.dp).background(Color.Red))
+                }
+            }
+
+            @PreviewTest
+            @Preview
+            @Composable
+            fun withoutBackground() = SmallRedBox()
+
+            @PreviewTest
+            @Preview(showBackground = true)
+            @Composable
+            fun withBackground() = SmallRedBox()
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+    val appProject = build.androidApplication()
+
+    build.updateReferenceImageWithTestSuite()
+
+    // Like the Android Studio preview, only showBackground paints a background behind the content.
+    val referenceDir = getTestSuiteReferenceDir(appProject, "pkg.name.BackgroundTestKt")
+    fun cornerAndCenterAlpha(methodName: String): Pair<Int, Int> {
+      val image = ImageIO.read(referenceDir.listDirectoryEntries("${methodName}_*.png").single().toFile())
+      return (image.getRGB(0, 0) ushr 24) to (image.getRGB(image.width / 2, image.height / 2) ushr 24)
+    }
+    assertThat(cornerAndCenterAlpha("withoutBackground")).isEqualTo(0 to 255)
+    assertThat(cornerAndCenterAlpha("withBackground")).isEqualTo(255 to 255)
+  }
+
+  @Test
   fun runPreviewScreenshotTestsWithMissingUiToolingDep() {
     val uiToolingDep = "androidx.compose.ui:ui-tooling:${TaskManager.COMPOSE_UI_VERSION}"
     val build = rule.build {

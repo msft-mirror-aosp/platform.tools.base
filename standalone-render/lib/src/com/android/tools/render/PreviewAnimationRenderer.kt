@@ -196,6 +196,8 @@ internal class PreviewAnimationRenderer(private val renderer: Renderer) {
         options = options,
         expandSettings = expandSettings,
         warning = warning,
+        // Animation frames are rendered without decorations.
+        transparentBackground = previewElement.usesTransparentBackground(showDecorations = false),
       )
     }
   }
@@ -213,6 +215,7 @@ internal class PreviewAnimationRenderer(private val renderer: Renderer) {
     options: AnimationRenderOptions,
     expandSettings: ExpandSettings? = null,
     warning: String? = null,
+    transparentBackground: Boolean = false,
   ): PreviewAnimationResult {
     renderer.awaitOutstandingDisposals()
     val disposable = Disposer.newCheckedDisposable()
@@ -278,6 +281,9 @@ internal class PreviewAnimationRenderer(private val renderer: Renderer) {
 
       val xmlFile = RenderXmlFileSnapshot(renderer.project, "layout.xml", ResourceFolderType.LAYOUT, xmlLayout)
       renderTask.setXmlFile(xmlFile)
+      if (transparentBackground) {
+        renderTask.setTransparentBackground()
+      }
 
       val settledInitial =
         renderer.callbackRunner.renderExecutingCallbacks(

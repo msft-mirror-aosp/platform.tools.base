@@ -164,7 +164,7 @@ private data class DrawableScreenshotPreviewElement(
 ) : ScreenshotPreviewElement {
 
   // Areas the drawable does not cover stay transparent, unless backgroundColor sets the view's background.
-  override val transparentBackground: Boolean = true
+  override fun usesTransparentBackground(showDecorations: Boolean): Boolean = true
 
   override fun resolveXmlLayouts(): Sequence<String> = sequenceOf(xmlLayout)
 }

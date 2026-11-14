@@ -83,7 +83,8 @@ class LayoutScreenshotTest {
     // Default: the layout's parent fills the device with the window background, and the image isn't expanded.
     val default = element()
     assertFalse(default.expandToContent)
-    assertTrue(default.transparentBackground)
+    assertTrue(default.usesTransparentBackground(showDecorations = false))
+    assertTrue(default.usesTransparentBackground(showDecorations = true))
     assertFalse(default.displaySettings.showDecoration)
     val defaultXml = default.xml()
     assertThat(defaultXml).startsWith("""<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"""")
