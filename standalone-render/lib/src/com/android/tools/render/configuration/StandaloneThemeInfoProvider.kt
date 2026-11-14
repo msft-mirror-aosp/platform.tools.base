@@ -22,19 +22,20 @@ import com.android.sdklib.devices.Device
 import com.android.tools.configurations.Configuration
 import com.android.tools.configurations.ThemeInfoProvider
 
-private const val DEFAULT_APP_THEME = "@android:style/Theme.Material.Light"
-
 /**
- * A simplified [ThemeInfoProvider] reduced to a single hard-coded theme. This is sufficient for the compose preview, but might need
+ * A simplified [ThemeInfoProvider] reduced to a single theme, [defaultTheme]. This is sufficient for the compose preview, but might need
  * improvement to fully support other cases (e.g. xml layout rendering).
+ *
+ * [defaultTheme] is also the preferred theme of configurations ([Configuration.getPreferredTheme]), which `PreviewConfiguration.applyTo`
+ * sets when it applies a device, so previews with a device keep the same theme as previews without one.
  */
-internal class StandaloneThemeInfoProvider : ThemeInfoProvider {
-  override val appThemeName: String = DEFAULT_APP_THEME
+internal class StandaloneThemeInfoProvider(private val defaultTheme: String) : ThemeInfoProvider {
+  override val appThemeName: String = defaultTheme
   override val allActivityThemeNames: Set<String> = emptySet()
 
   override fun getThemeNameForActivity(activityFqcn: String): String? = null
 
-  override fun getDeviceDefaultTheme(renderingTarget: IAndroidTarget?, screenSize: ScreenSize?, device: Device?): String = appThemeName
+  override fun getDeviceDefaultTheme(renderingTarget: IAndroidTarget?, screenSize: ScreenSize?, device: Device?): String = defaultTheme
 
-  override fun getDefaultTheme(configuration: Configuration): String = appThemeName
+  override fun getDefaultTheme(configuration: Configuration): String = defaultTheme
 }

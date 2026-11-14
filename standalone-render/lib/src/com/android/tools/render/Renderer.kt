@@ -24,7 +24,6 @@ import com.android.resources.ResourceFolderType
 import com.android.sdklib.devices.Device
 import com.android.sdklib.devices.screenShape
 import com.android.tools.configurations.Configuration
-import com.android.tools.preview.applyTo
 import com.android.tools.preview.config.ExpandAxis
 import com.android.tools.preview.config.ExpandSettings
 import com.android.tools.preview.config.Preview.DeviceSpec.DEFAULT_DPI
@@ -589,7 +588,7 @@ internal constructor(
 
     val renderRequest =
       RenderRequest.withResolvedLayouts(
-        configurationModifier = previewElement::applyTo,
+        configurationModifier = previewElement::applyToConfiguration,
         resolvedLayoutsProvider = { resolvedLayouts.asSequence() },
         showDecorations = showDecorations,
         transparentBackground = previewElement.transparentBackground,

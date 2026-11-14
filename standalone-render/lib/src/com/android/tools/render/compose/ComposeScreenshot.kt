@@ -16,12 +16,15 @@
 
 package com.android.tools.render.compose
 
+import com.android.tools.configurations.Configuration
 import com.android.tools.preview.ComposePreviewElement
 import com.android.tools.preview.ConfigurablePreviewElement
 import com.android.tools.preview.ParametrizedComposePreviewElementInstance
 import com.android.tools.preview.ParametrizedComposePreviewElementTemplate
 import com.android.tools.preview.PreviewParameter
 import com.android.tools.preview.SingleComposePreviewElementInstance
+import com.android.tools.preview.applyTo
+import com.android.tools.preview.config.getDefaultPreviewDevice
 import com.android.tools.preview.previewAnnotationToPreviewElement
 import com.android.tools.render.StandaloneRenderModelModule
 import com.android.tools.render.common.DeserializedAnnotatedMethod
@@ -70,6 +73,13 @@ data class ComposeScreenshot(
 
 data class ComposeScreenshotPreviewElement(private val composePreviewElement: ComposePreviewElement<Unit>) :
   ScreenshotPreviewElement, ConfigurablePreviewElement<Unit> by composePreviewElement {
+
+  /**
+   * Like the Android Studio Compose preview, a preview without a device, or with one that can't be found, uses the default preview device.
+   */
+  override fun applyToConfiguration(configuration: Configuration) {
+    applyTo(configuration) { it.settings.getDefaultPreviewDevice() }
+  }
 
   override fun resolveXmlLayouts() = composePreviewElement.resolve().map { it.toPreviewXml().buildString() }
 

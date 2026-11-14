@@ -23,6 +23,7 @@ import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.TestUtils
 import com.android.testutils.truth.PathSubject.assertThat
 import com.google.common.truth.Truth.assertThat
+import javax.imageio.ImageIO
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
@@ -215,6 +216,48 @@ class ScreenshotEdgeCaseTestSuiteTest {
     assertThat(referenceNames[0]).startsWith("blueBox_Devices.PHONE_")
     assertThat(referenceNames[1]).startsWith("redBox_Devices.PHONE_")
     build.validateScreenshotTestWithTestSuite()
+  }
+
+  @Test
+  fun runPreviewScreenshotTestWithoutDeviceUsesTheDefaultPreviewDevice() {
+    val build = rule.build {
+      androidApplication {
+        files {
+          add(
+            "src/screenshotTest/java/com/DefaultDeviceTest.kt",
+            """
+            package pkg.name
+
+            import androidx.compose.foundation.background
+            import androidx.compose.foundation.layout.Box
+            import androidx.compose.foundation.layout.fillMaxSize
+            import androidx.compose.runtime.Composable
+            import androidx.compose.ui.Modifier
+            import androidx.compose.ui.graphics.Color
+            import androidx.compose.ui.tooling.preview.Preview
+            import com.android.tools.screenshot.PreviewTest
+
+            @PreviewTest
+            @Preview
+            @Composable
+            fun fullScreen() {
+                Box(Modifier.fillMaxSize().background(Color.Red))
+            }
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+    val appProject = build.androidApplication()
+
+    build.updateReferenceImageWithTestSuite()
+
+    // Like the Android Studio preview, a preview without a device is rendered on pixel_5 (1080x2340 px), not on medium_phone (1080x2400).
+    val reference = getTestSuiteReferenceDir(appProject, "pkg.name.DefaultDeviceTestKt").listDirectoryEntries("*.png").single()
+    val image = ImageIO.read(reference.toFile())
+    assertThat(image.width).isEqualTo(1080)
+    assertThat(image.height).isEqualTo(2340)
   }
 
   @Test

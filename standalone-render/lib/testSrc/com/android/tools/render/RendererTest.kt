@@ -736,6 +736,100 @@ class RendererTest {
   }
 
   @Test
+  fun testComposePreviewWithoutDeviceUsesTheDefaultPreviewDeviceLikeAndroidStudio() {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+
+    bootstrapper.bootstrap().use { renderer ->
+      fun deviceIdOf(previewParams: Map<String, String>): String? {
+        val configuration = renderer.baseConfiguration.clone()
+        ComposeScreenshot("com.example.PreviewKt.preview", emptyList(), previewParams, "com.example.PreviewKt.preview")
+          .toPreviewElement(renderer.module)
+          .applyToConfiguration(configuration)
+        return configuration.device?.id
+      }
+
+      // Android Studio renders Compose previews without a device on getDefaultPreviewDevice() (pixel_5), not on the base device.
+      assertEquals("pixel_5", deviceIdOf(emptyMap()))
+      // Like in Android Studio, a device that can't be found also falls back to the default preview device.
+      assertEquals("pixel_5", deviceIdOf(mapOf("device" to "id:unknown_device")))
+      assertEquals("tv_1080p", deviceIdOf(mapOf("device" to "id:tv_1080p")))
+      // The base configuration, used by layouts and drawables, keeps its default device.
+      assertEquals("medium_phone", renderer.baseConfiguration.device?.id)
+      // Other preview kinds without a device keep the device of the base configuration.
+      val drawableConfiguration = renderer.baseConfiguration.clone()
+      DrawableScreenshot(methodFQN = "@android:drawable/sym_def_app_icon", previewId = "sym_def_app_icon")
+        .toPreviewElement(renderer.module)
+        .applyToConfiguration(drawableConfiguration)
+      assertEquals("medium_phone", drawableConfiguration.device?.id)
+    }
+  }
+
+  @Test
+  fun testComposePreviewsKeepTheDefaultThemeWithOrWithoutDevice() {
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib").absolutePathString()
+    val resFolder = tmpFolder.newFolder("res")
+    File(resFolder, "values")
+      .apply { mkdirs() }
+      .resolve("styles.xml")
+      .writeText(
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <resources>
+            <style name="Theme.Material3.DayNight.NoActionBar" parent="" />
+        </resources>
+        """
+          .trimIndent()
+      )
+
+    fun assertComposePreviewsUseTheme(bootstrapper: RenderEnvironmentBootstrapper, expectedTheme: String) {
+      bootstrapper.bootstrap().use { renderer ->
+        for (previewParams in listOf(emptyMap(), mapOf("device" to "id:tv_1080p"))) {
+          val configuration = renderer.baseConfiguration.clone()
+          ComposeScreenshot("com.example.PreviewKt.preview", emptyList(), previewParams, "com.example.PreviewKt.preview")
+            .toPreviewElement(renderer.module)
+            .applyToConfiguration(configuration)
+          // Applying a device resets the theme to the preferred theme, which must be the default theme of the base configuration.
+          assertEquals("Theme of a preview with $previewParams", expectedTheme, configuration.theme)
+        }
+        assertEquals(expectedTheme, renderer.baseConfiguration.theme)
+      }
+    }
+
+    assertComposePreviewsUseTheme(
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        resourceDirs = listOf(resFolder.absolutePath),
+        namespace = "com.example.test",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath,
+      ),
+      "@style/Theme.Material3.DayNight.NoActionBar",
+    )
+    assertComposePreviewsUseTheme(
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath,
+      ),
+      "@android:style/Theme.Material.Light.NoActionBar",
+    )
+  }
+
+  @Test
   fun testBaseConfigurationDefaults_withMaterial3InResources_usesMaterial3Theme() {
     val resFolder = tmpFolder.newFolder("res")
     val valuesFolder = File(resFolder, "values").apply { mkdirs() }

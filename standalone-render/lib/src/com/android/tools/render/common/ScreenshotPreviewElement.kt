@@ -18,6 +18,7 @@ package com.android.tools.render.common
 
 import com.android.tools.configurations.Configuration
 import com.android.tools.preview.ConfigurablePreviewElement
+import com.android.tools.preview.applyTo
 import com.android.tools.preview.config.ExpandSettings
 import com.android.tools.preview.config.parseExpandSettings
 
@@ -48,6 +49,15 @@ interface ScreenshotPreviewElement : ConfigurablePreviewElement<Unit> {
    */
   val expandToContent: Boolean
     get() = false
+
+  /**
+   * Applies the configuration of this preview, such as its device, to [configuration].
+   *
+   * By default, a preview without a device keeps the device of [configuration], like Android Studio does for this kind of preview.
+   */
+  fun applyToConfiguration(configuration: Configuration) {
+    applyTo(configuration)
+  }
 
   /**
    * This method returns a sequence of XML layouts for each preview.

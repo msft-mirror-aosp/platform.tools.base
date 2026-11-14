@@ -28,7 +28,11 @@ import com.android.tools.sdk.AndroidPlatform
 import com.android.tools.sdk.CompatibilityRenderTarget
 import com.android.tools.sdk.EmbeddedRenderTarget
 
-/** [ConfigurationModelModule] for standalone rendering. */
+/**
+ * [ConfigurationModelModule] for standalone rendering.
+ *
+ * @param defaultTheme the theme previews are rendered with, also when applying a device resets the theme of a configuration.
+ */
 internal class StandaloneConfigurationModelModule(
   override val resourceRepositoryManager: ResourceRepositoryManager,
   override val androidModuleInfo: AndroidModuleInfo,
@@ -38,8 +42,9 @@ internal class StandaloneConfigurationModelModule(
   override val resourcePackage: String,
   override val layoutlibContext: LayoutlibContext,
   private val layoutlibPath: String,
+  defaultTheme: String,
 ) : ConfigurationModelModule {
-  override val themeInfoProvider: ThemeInfoProvider = StandaloneThemeInfoProvider()
+  override val themeInfoProvider: ThemeInfoProvider = StandaloneThemeInfoProvider(defaultTheme)
   override val name: String = "Fake Module"
 
   override fun getCompatibilityTarget(target: IAndroidTarget): CompatibilityRenderTarget {

@@ -168,6 +168,13 @@ constructor(
     val moduleDependencies = StandaloneModuleDependencies(rClassPackages)
     val moduleKey = ModuleKey()
 
+    val defaultTheme =
+      if (resourcesRepo.hasResources(ResourceNamespace.RES_AUTO, ResourceType.STYLE, "Theme.Material3.DayNight.NoActionBar")) {
+        "@style/Theme.Material3.DayNight.NoActionBar"
+      } else {
+        "@android:style/Theme.Material.Light.NoActionBar" // Fallback if app does not depend on Material 3
+      }
+
     val configModule =
       StandaloneConfigurationModelModule(
         resourceRepositoryManager,
@@ -178,15 +185,10 @@ constructor(
         namespace,
         environment.layoutlibContext,
         layoutlibPath,
+        defaultTheme,
       )
 
     val configurationSettings = StandaloneConfigurationSettings(configModule, androidTarget)
-    val defaultTheme =
-      if (resourcesRepo.hasResources(ResourceNamespace.RES_AUTO, ResourceType.STYLE, "Theme.Material3.DayNight.NoActionBar")) {
-        "@style/Theme.Material3.DayNight.NoActionBar"
-      } else {
-        "@android:style/Theme.Material.Light.NoActionBar" // Fallback if app does not depend on Material 3
-      }
 
     // Standalone rendering runs headlessly without the IDE ConfigurationManager.
     // Providing these defaults matches Android Studio and PreviewConfiguration.applyTo,

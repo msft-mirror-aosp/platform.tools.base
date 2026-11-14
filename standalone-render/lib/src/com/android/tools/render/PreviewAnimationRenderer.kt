@@ -19,7 +19,6 @@ package com.android.tools.render
 import com.android.ide.common.rendering.api.Result
 import com.android.resources.ResourceFolderType
 import com.android.tools.configurations.Configuration
-import com.android.tools.preview.applyTo
 import com.android.tools.preview.config.ExpandSettings
 import com.android.tools.render.animation.AnimationPreviewRunner
 import com.android.tools.render.animation.AnimationRenderOptions
@@ -172,7 +171,7 @@ internal class PreviewAnimationRenderer(private val renderer: Renderer) {
       val layoutPreviewName = idAllocator.previewNameFor(layout)
 
       val configuration = renderer.baseConfiguration.clone()
-      previewElement.applyTo(configuration)
+      previewElement.applyToConfiguration(configuration)
       val expandSettings = layout.expandSettings?.takeIf { supportedParameters.supportsExpand() }
       val warning =
         unsupportedComposePreviewDeviceSpecWarning(layout.deviceSpec, hasExpandSettings = layout.expandSettings != null) {
