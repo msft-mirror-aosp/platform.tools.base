@@ -85,11 +85,11 @@ internal class AdbServicesImpl(
     return AdbOutput(output.stdout.trimEnd('\n'), output.stderr.trimEnd('\n'))
   }
 
-  override suspend fun readContent(outputStream: OutputStream, uri: String) {
+  override suspend fun readContent(outputStream: OutputStream, uri: String, user: String) {
     val stderrStream = ByteArrayOutputStream()
     stderrStream.use {
       adbSession.deviceServices
-        .shellCommand(deviceSelector, "content read --uri $uri")
+        .shellCommand(deviceSelector, contentCommand("read", uri, user))
         .withCollector(OutputStreamCollector(adbSession, outputStream, stderrStream))
         .execute()
         .first()
@@ -100,10 +100,10 @@ internal class AdbServicesImpl(
     }
   }
 
-  override suspend fun writeContent(inputStream: InputStream, uri: String) {
+  override suspend fun writeContent(inputStream: InputStream, uri: String, user: String) {
     val output =
       adbSession.deviceServices
-        .shellCommand(deviceSelector, "content write --uri $uri")
+        .shellCommand(deviceSelector, contentCommand("write", uri, user))
         .withStdin(adbSession.channelFactory.wrapInputStream(inputStream))
         .withTextCollector()
         .execute()
@@ -113,6 +113,11 @@ internal class AdbServicesImpl(
       throw BackupException(ErrorCode.WRITE_CONTENT_FAILED, "Error writing content $uri: $stderr")
     }
   }
+}
+
+internal fun contentCommand(operation: String, uri: String, user: String): String {
+  checkUserId(user)
+  return "content $operation --user $user --uri $uri"
 }
 
 /**

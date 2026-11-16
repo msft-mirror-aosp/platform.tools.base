@@ -124,4 +124,17 @@ class AdbServicesImplTest {
 
     assertThat(result.exceptionOrNull()).isInstanceOf(CancellationException::class.java)
   }
+
+  @Test
+  fun contentCommand_systemUser() {
+    assertThat(contentCommand("read", "content://authority/file", "0")).isEqualTo("content read --user 0 --uri content://authority/file")
+    assertThat(contentCommand("write", "content://authority/file", "0")).isEqualTo("content write --user 0 --uri content://authority/file")
+  }
+
+  @Test
+  fun contentCommand_nonSystemUser() {
+    assertThat(contentCommand("read", "content://authority/file", "10")).isEqualTo("content read --user 10 --uri content://authority/file")
+    assertThat(contentCommand("write", "content://authority/file", "10"))
+      .isEqualTo("content write --user 10 --uri content://authority/file")
+  }
 }

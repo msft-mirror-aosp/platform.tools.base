@@ -16,6 +16,7 @@
 package com.android.backup
 
 import com.android.backup.ErrorCode.BACKUP_FAILED
+import com.android.backup.ErrorCode.BACKUP_MANAGER_IS_NOT_RUNNING
 import com.android.backup.ErrorCode.CANNOT_ENABLE_BMGR
 import com.android.backup.ErrorCode.DEVICE_DISCONNECTED
 import com.android.backup.ErrorCode.GMSCORE_IS_TOO_OLD
@@ -86,13 +87,13 @@ val DUMPSYS_PACKAGE_OUT =
     Package [com.app] (f513cb9):
       ...
       pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA TEST_ONLY ALLOW_BACKUP ]
-      User 0: ...
+      User 0: ceDataInode=0 installed=true ...
         ...
         runtime permissions:
           permission1: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
           permission2: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
           permission3: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|ONE_TIME]
-      User 10: ...
+      User 10: ceDataInode=0 installed=true ...
         runtime permissions:
           permission1: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
           permission2: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
@@ -182,12 +183,12 @@ class AbstractAdbServicesTest {
       .containsExactly(
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr transport com.android.localtransport/.LocalTransport",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 transport com.android.localtransport/.LocalTransport",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -220,14 +221,122 @@ class AbstractAdbServicesTest {
       .containsExactly(
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enabled",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enabled",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 list transports",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_nonSystemUser_multiUser(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output(
+        DUMPSYS_BACKUP,
+        """
+        Backup Manager is enabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        Available transports:
+          * com.google.android.gms/.backup.migrate.service.D2dTransport
+               destination: ...
+               intent: null
+        Pending init: 0
+        User 10:Backup Manager is disabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        User 10:Transport whitelist:
+            com.google.android.gms/.backup.BackupTransportService
+        User 10:Available transports:
+          * com.android.localtransport/.LocalTransport
+               destination: Backing up to debug-only private cache
+               intent: null
+            com.google.android.gms/.backup.BackupTransportService
+               destination: ...
+               intent: null
+        User 10:Pending init: 0
+        """
+          .trimIndent(),
+      )
+    )
+
+    adbServices.withSetup(BackupTransport.D2D, user = "10") {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr --user 10 enable true",
+        "settings put --user 10 secure backup_enable_testing_flows 1",
+        "bmgr --user 10 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 10 transport com.android.localtransport/.LocalTransport",
+        "settings put --user 10 secure backup_enable_testing_flows 0",
+        "bmgr --user 10 enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_nonSystemUser_hsum(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(
+      Output(
+        DUMPSYS_BACKUP,
+        """
+        User 10:Backup Manager is enabled / setup complete / not pending init
+        Auto-restore is enabled
+        No backups running
+        User 10:Transport whitelist:
+            com.google.android.gms/.backup.BackupTransportService
+        User 10:Available transports:
+          * com.google.android.gms/.backup.BackupTransportService
+               destination: ...
+               intent: null
+        User 10:Pending init: 0
+        """
+          .trimIndent(),
+      )
+    )
+
+    adbServices.withSetup(BackupTransport.D2D, user = "10") {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "settings put --user 10 secure backup_enable_testing_flows 1",
+        "bmgr --user 10 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 10 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 10 secure backup_enable_testing_flows 0",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_nonSystemUser_fallbackToBmgr(): Unit = runBlocking {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(Output(DUMPSYS_BACKUP, "Inactive\n"))
+
+    adbServices.withSetup(BackupTransport.D2D, user = "10") {}
+
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr --user 10 enabled",
+        "bmgr --user 10 enable true",
+        "settings put --user 10 secure backup_enable_testing_flows 1",
+        "bmgr --user 10 list transports",
+        "bmgr --user 10 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 10 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 10 secure backup_enable_testing_flows 0",
+        "bmgr --user 10 enable false",
       )
       .inOrder()
   }
@@ -253,14 +362,14 @@ class AbstractAdbServicesTest {
       .containsExactly(
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enabled",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enabled",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 list transports",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -276,11 +385,11 @@ class AbstractAdbServicesTest {
       .containsExactly(
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -318,14 +427,14 @@ class AbstractAdbServicesTest {
       .containsExactly(
         "dumpsys package com.google.android.gms",
         DUMPSYS_BACKUP,
-        "bmgr enabled",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enabled",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 list transports",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(logger.warnings.map { it.first })
@@ -338,7 +447,7 @@ class AbstractAdbServicesTest {
     val adbServices = FakeAdbServices("serial", 10)
     adbServices.addCommandOverride(
       Output(
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
         "Success. Selected transport: com.android.localtransport/.LocalTransport",
       )
     )
@@ -349,20 +458,22 @@ class AbstractAdbServicesTest {
       .isEqualTo(
         "Unexpected result from 'bmgr transport -c' command: Success. Selected transport: com.android.localtransport/.LocalTransport"
       )
-    assertThat(adbServices.getCommands()).containsExactly("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService")
+    assertThat(adbServices.getCommands())
+      .containsExactly("bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService")
   }
 
   @Test
   fun setTransport_stderrFailure() {
     val adbServices = FakeAdbServices("serial", 10)
     adbServices.addCommandOverride(
-      Output("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService", "", "Failure. error=-2\n")
+      Output("bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService", "", "Failure. error=-2\n")
     )
 
     val exception = assertThrows(BackupException::class.java) { runBlocking { adbServices.setTransport(BackupTransport.D2D) } }
     assertThat(exception.errorCode).isEqualTo(TRANSPORT_NOT_SELECTED)
     assertThat(exception.message).isEqualTo("Unexpected result from 'bmgr transport -c' command: Failure. error=-2")
-    assertThat(adbServices.getCommands()).containsExactly("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService")
+    assertThat(adbServices.getCommands())
+      .containsExactly("bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService")
   }
 
   @Test
@@ -380,11 +491,11 @@ class AbstractAdbServicesTest {
     // What the commands print when they have done their work
     val outputs =
       mapOf(
-        "bmgr enabled" to listOf("Backup Manager currently enabled", "Backup Manager currently disabled"),
-        "bmgr enable true" to listOf("Backup Manager now enabled"),
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService" to
+        "bmgr --user 0 enabled" to listOf("Backup Manager currently enabled", "Backup Manager currently disabled"),
+        "bmgr --user 0 enable true" to listOf("Backup Manager now enabled"),
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService" to
           listOf("Success. Selected transport: com.google.android.gms/.backup.migrate.service.D2dTransport"),
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport" to
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport" to
           listOf(
             """
             Initializing transports: {com.google.android.gms/.backup.migrate.service.D2dTransport}
@@ -395,7 +506,7 @@ class AbstractAdbServicesTest {
             Initialization result: -1000
             """,
           ),
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose" to
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose" to
           listOf(
             """
             Running non-incremental backup for 2 requested packages.
@@ -413,12 +524,12 @@ class AbstractAdbServicesTest {
             Backup finished with result: Success
             """,
           ),
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService" to
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService" to
           listOf(
             "Selected transport com.google.android.gms/.backup.BackupTransportService" +
               " (formerly com.google.android.gms/.backup.migrate.service.D2dTransport)"
           ),
-        "bmgr enable false" to listOf("Backup Manager now disabled"),
+        "bmgr --user 0 enable false" to listOf("Backup Manager now disabled"),
       )
     val lastLines = adbServices.getLastLines()
     assertThat(lastLines.keys).containsExactlyElementsIn(outputs.keys)
@@ -430,7 +541,7 @@ class AbstractAdbServicesTest {
     }
     // Only the commands that print monitor events wait for more output
     assertThat(lastLines.filterValues { it.settleTime.isPositive() }.keys)
-      .containsExactly("bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose")
+      .containsExactly("bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose")
   }
 
   @Test
@@ -441,11 +552,11 @@ class AbstractAdbServicesTest {
 
     val lastLines = adbServices.getLastLines()
     // A cancelled backup prints one more line
-    val backupNow = lastLines.getValue("bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose").regex
+    val backupNow = lastLines.getValue("bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose").regex
     assertThat(backupNow.matches("Backup finished with result: Backup cancelled")).isTrue()
     assertThat(backupNow.matches("Backups can be cancelled if a backup is already running, check backup dumpsys")).isFalse()
     // A transport that is not selected has no last line
-    val transport = lastLines.getValue("bmgr transport com.google.android.gms/.backup.BackupTransportService").regex
+    val transport = lastLines.getValue("bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService").regex
     assertThat(transport.matches("Unknown transport 'com.google.android.gms/.backup.BackupTransportService' specified; no changes made."))
       .isFalse()
   }
@@ -569,6 +680,51 @@ class AbstractAdbServicesTest {
   }
 
   @Test
+  fun getAppInfo_grantedPermissions_doesNotLeakFromNextUser(): Unit = runBlocking {
+    val dumpsys =
+      """
+      Packages:
+        Package [com.app] (f513cb9):
+          pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA TEST_ONLY ALLOW_BACKUP ]
+          User 0: ceDataInode=0 installed=true
+            installReason=4
+          User 10: ceDataInode=0 installed=true
+            runtime permissions:
+              permission1: granted=true, flags=[ USER_SET ]
+      """
+        .trimIndent()
+    val adbServices = FakeAdbServices("serial", 10).addCommandOverride(Output(DUMPSYS_PACKAGE, dumpsys))
+
+    val permissions = adbServices.getAppInfo("com.app", withPermissions = true, user = "0")?.grantedPermissions
+
+    assertThat(permissions).isEmpty()
+  }
+
+  @Test
+  fun getAppInfo_notInstalledForTargetUser(): Unit = runBlocking {
+    val dumpsys =
+      """
+      Packages:
+        Package [com.app] (f513cb9):
+          pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA TEST_ONLY ALLOW_BACKUP ]
+
+          developerVerificationStatus=DeveloperVerificationStatusInternal {}
+          User 0: ceDataInode=0 installed=true
+          User 10: ceDataInode=0 installed=false
+
+      Hidden system packages:
+        Package [com.app] (4f1d0c2):
+          User 10: ceDataInode=0 installed=true
+      """
+        .trimIndent()
+    val adbServices = FakeAdbServices("serial", 10).addCommandOverride(Output(DUMPSYS_PACKAGE, dumpsys))
+
+    assertThat(adbServices.getAppInfo("com.app", withPermissions = false, user = "0")).isNotNull()
+    assertThat(adbServices.getAppInfo("com.app", withPermissions = false, user = "10")).isNull()
+    assertThat(adbServices.getAppInfo("com.app", withPermissions = false, user = "11")).isNull()
+  }
+
+  @Test
   fun isPlayStoreInstalled_installed() = runBlocking {
     val adbServices = FakeAdbServices("serial", 10)
 
@@ -591,9 +747,9 @@ class AbstractAdbServicesTest {
         activeTransport = "com.android.localtransport/.LocalTransport"
         setCommandInterceptor { command ->
           if (
-            command.startsWith("bmgr transport ") ||
-              command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false"
+            command.startsWith("bmgr --user 0 transport ") ||
+              command == "settings put --user 0 secure backup_enable_testing_flows 0" ||
+              command == "bmgr --user 0 enable false"
           ) {
             yield()
           }
@@ -623,9 +779,9 @@ class AbstractAdbServicesTest {
     assertThat(adbServices.bmgrEnabled).isFalse()
     assertThat(adbServices.getCommands().takeLast(3))
       .containsExactly(
-        "bmgr transport com.android.localtransport/.LocalTransport",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 transport com.android.localtransport/.LocalTransport",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -638,9 +794,9 @@ class AbstractAdbServicesTest {
         activeTransport = "com.google.android.gms/.backup.BackupTransportService"
         setCommandInterceptor { command ->
           if (
-            command.startsWith("bmgr transport ") ||
-              command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false"
+            command.startsWith("bmgr --user 0 transport ") ||
+              command == "settings put --user 0 secure backup_enable_testing_flows 0" ||
+              command == "bmgr --user 0 enable false"
           ) {
             yield()
           }
@@ -660,9 +816,9 @@ class AbstractAdbServicesTest {
     assertThat(adbServices.bmgrEnabled).isFalse()
     assertThat(adbServices.getCommands().takeLast(3))
       .containsExactly(
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -675,12 +831,12 @@ class AbstractAdbServicesTest {
         bmgrEnabled = false
         setCommandInterceptor { command ->
           when (command) {
-            "bmgr enable true" -> {
+            "bmgr --user 0 enable true" -> {
               bmgrEnabled = true
               enteredEnableBmgr.complete(Unit)
               awaitCancellation()
             }
-            "bmgr enable false" -> yield()
+            "bmgr --user 0 enable false" -> yield()
           }
         }
       }
@@ -691,7 +847,7 @@ class AbstractAdbServicesTest {
     job.join()
 
     assertThat(adbServices.bmgrEnabled).isFalse()
-    assertThat(adbServices.getCommands().takeLast(2)).containsExactly("bmgr enable true", "bmgr enable false").inOrder()
+    assertThat(adbServices.getCommands().takeLast(2)).containsExactly("bmgr --user 0 enable true", "bmgr --user 0 enable false").inOrder()
   }
 
   @Test
@@ -702,13 +858,13 @@ class AbstractAdbServicesTest {
         bmgrEnabled = false
         setCommandInterceptor { command ->
           when (command) {
-            "settings put secure backup_enable_testing_flows 1" -> {
+            "settings put --user 0 secure backup_enable_testing_flows 1" -> {
               testMode = 1
               enteredEnableTestMode.complete(Unit)
               awaitCancellation()
             }
-            "settings put secure backup_enable_testing_flows 0",
-            "bmgr enable false" -> yield()
+            "settings put --user 0 secure backup_enable_testing_flows 0",
+            "bmgr --user 0 enable false" -> yield()
           }
         }
       }
@@ -722,9 +878,9 @@ class AbstractAdbServicesTest {
     assertThat(adbServices.bmgrEnabled).isFalse()
     assertThat(adbServices.getCommands().takeLast(3))
       .containsExactly(
-        "settings put secure backup_enable_testing_flows 1",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -738,14 +894,14 @@ class AbstractAdbServicesTest {
         activeTransport = "com.google.android.gms/.backup.BackupTransportService"
         setCommandInterceptor { command ->
           when {
-            command == "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService" -> {
+            command == "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService" -> {
               activeTransport = BackupTransport.D2D.className
               enteredSetTransport.complete(Unit)
               awaitCancellation()
             }
-            command.startsWith("bmgr transport ") ||
-              command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false" -> {
+            command.startsWith("bmgr --user 0 transport ") ||
+              command == "settings put --user 0 secure backup_enable_testing_flows 0" ||
+              command == "bmgr --user 0 enable false" -> {
               yield()
             }
           }
@@ -768,12 +924,12 @@ class AbstractAdbServicesTest {
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
         activeTransport = "com.google.android.gms/.backup.BackupTransportService"
-        addCommandOverride(Throw("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService"))
+        addCommandOverride(Throw("bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService"))
         setCommandInterceptor { command ->
           if (
-            command.startsWith("bmgr transport ") ||
-              command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false"
+            command.startsWith("bmgr --user 0 transport ") ||
+              command == "settings put --user 0 secure backup_enable_testing_flows 0" ||
+              command == "bmgr --user 0 enable false"
           ) {
             yield()
           }
@@ -793,9 +949,9 @@ class AbstractAdbServicesTest {
     assertThat(adbServices.bmgrEnabled).isFalse()
     assertThat(adbServices.getCommands().takeLast(3))
       .containsExactly(
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -807,7 +963,7 @@ class AbstractAdbServicesTest {
         bmgrEnabled = false
         activeTransport = "com.google.android.gms/.backup.BackupTransportService"
         setCommandInterceptor { command ->
-          if (command == "bmgr transport com.google.android.gms/.backup.BackupTransportService") {
+          if (command == "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService") {
             awaitCancellation()
           }
         }
@@ -829,9 +985,9 @@ class AbstractAdbServicesTest {
     assertThat(delegate.bmgrEnabled).isFalse()
     assertThat(delegate.getCommands().takeLast(3))
       .containsExactly(
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(primary.suppressed).hasLength(1)
@@ -846,7 +1002,7 @@ class AbstractAdbServicesTest {
     val delegate =
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
-        addCommandOverride(Throw("settings put secure backup_enable_testing_flows 0"))
+        addCommandOverride(Throw("settings put --user 0 secure backup_enable_testing_flows 0"))
       }
     val logger = RecordingLogger()
     val adbServices = DelegatingAdbServices(delegate, logger)
@@ -864,9 +1020,9 @@ class AbstractAdbServicesTest {
     assertThat(delegate.bmgrEnabled).isFalse()
     assertThat(delegate.getCommands().takeLast(3))
       .containsExactly(
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(primary.suppressed).hasLength(1)
@@ -881,7 +1037,7 @@ class AbstractAdbServicesTest {
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
         setCommandInterceptor { command ->
-          if (command == "settings put secure backup_enable_testing_flows 0") {
+          if (command == "settings put --user 0 secure backup_enable_testing_flows 0") {
             awaitCancellation()
           }
         }
@@ -919,7 +1075,7 @@ class AbstractAdbServicesTest {
     val delegate =
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
-        addCommandOverride(Throw("settings put secure backup_enable_testing_flows 0"))
+        addCommandOverride(Throw("settings put --user 0 secure backup_enable_testing_flows 0"))
       }
     val logger = RecordingLogger()
     val adbServices = DelegatingAdbServices(delegate, logger)
@@ -942,7 +1098,7 @@ class AbstractAdbServicesTest {
     val delegate =
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
-        addCommandOverride(Throw("bmgr enable false"))
+        addCommandOverride(Throw("bmgr --user 0 enable false"))
       }
     val logger = RecordingLogger()
     val adbServices = DelegatingAdbServices(delegate, logger)
@@ -966,7 +1122,7 @@ class AbstractAdbServicesTest {
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
         setCommandInterceptor { command ->
-          if (command == "settings put secure backup_enable_testing_flows 0") {
+          if (command == "settings put --user 0 secure backup_enable_testing_flows 0") {
             awaitCancellation()
           }
         }
@@ -994,7 +1150,7 @@ class AbstractAdbServicesTest {
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
         activeTransport = "com.android.localtransport/.LocalTransport"
-        addCommandOverride(Throw("bmgr transport com.android.localtransport/.LocalTransport"))
+        addCommandOverride(Throw("bmgr --user 0 transport com.android.localtransport/.LocalTransport"))
       }
     val logger = RecordingLogger()
     val adbServices = DelegatingAdbServices(delegate, logger)
@@ -1014,7 +1170,7 @@ class AbstractAdbServicesTest {
         bmgrEnabled = false
         activeTransport = "com.android.localtransport/.LocalTransport"
         setCommandInterceptor { command ->
-          if (command == "bmgr transport com.android.localtransport/.LocalTransport") {
+          if (command == "bmgr --user 0 transport com.android.localtransport/.LocalTransport") {
             awaitCancellation()
           }
         }
@@ -1086,7 +1242,7 @@ class AbstractAdbServicesTest {
         bmgrEnabled = false
         activeTransport = "com.android.localtransport/.LocalTransport"
         setCommandInterceptor { command ->
-          if (command == "settings put secure backup_enable_testing_flows 0") {
+          if (command == "settings put --user 0 secure backup_enable_testing_flows 0") {
             delay(9.seconds)
           }
         }
@@ -1107,9 +1263,9 @@ class AbstractAdbServicesTest {
     assertThat(delegate.bmgrEnabled).isFalse()
     assertThat(delegate.getCommands().takeLast(3))
       .containsExactly(
-        "bmgr transport com.android.localtransport/.LocalTransport",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 transport com.android.localtransport/.LocalTransport",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(logger.warnings.map { it.first })
@@ -1128,7 +1284,7 @@ class AbstractAdbServicesTest {
       FakeAdbServices("serial", 10).apply {
         bmgrEnabled = false
         setCommandInterceptor { command ->
-          if (command == "bmgr transport com.google.android.gms/.backup.BackupTransportService") {
+          if (command == "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService") {
             throw NotImplementedError("unexpected error")
           }
         }
@@ -1159,6 +1315,27 @@ class AbstractAdbServicesTest {
 
     assertThat(timedOut).isTrue()
   }
+
+  @Test
+  fun waitForBackupManager_multipleRunningUsers(): Unit = runTest {
+    val adbServices = FakeAdbServices("serial", 10).apply { runningUsers = listOf("0", "10") }
+
+    adbServices.waitForBackupManager("0")
+    adbServices.waitForBackupManager("10")
+
+    val result = runCatching { adbServices.waitForBackupManager("1") }
+    val exception = result.exceptionOrNull() as BackupException
+    assertThat(exception.errorCode).isEqualTo(BACKUP_MANAGER_IS_NOT_RUNNING)
+    assertThat(exception.message).isEqualTo("Backup manager is not running for user 1")
+  }
+
+  @Test
+  fun getCurrentUser_invalidOutput() {
+    val adbServices = FakeAdbServices("serial", 10).addCommandOverride(Output(GET_CURRENT_USER, "invalid"))
+
+    val exception = assertThrows(BackupException::class.java) { runBlocking { adbServices.getCurrentUser() } }
+    assertThat(exception.errorCode).isEqualTo(UNEXPECTED_ERROR)
+  }
 }
 
 private class RecordingLogger : Logger {
@@ -1187,7 +1364,7 @@ private class DelegatingAdbServices(
   override suspend fun executeCommand(command: String, errorCode: ErrorCode): AdbServices.AdbOutput =
     delegate.executeCommand(command, errorCode)
 
-  override suspend fun readContent(outputStream: OutputStream, uri: String) = delegate.readContent(outputStream, uri)
+  override suspend fun readContent(outputStream: OutputStream, uri: String, user: String) = delegate.readContent(outputStream, uri, user)
 
-  override suspend fun writeContent(inputStream: InputStream, uri: String) = delegate.writeContent(inputStream, uri)
+  override suspend fun writeContent(inputStream: InputStream, uri: String, user: String) = delegate.writeContent(inputStream, uri, user)
 }

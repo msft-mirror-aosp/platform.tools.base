@@ -31,15 +31,17 @@ interface AdbServices {
    * Execute a block of code after setting up the device for a backup/restore
    *
    * @param transport The backup transport to use for the operation
+   * @param user The target Android user ID
    */
-  suspend fun withSetup(transport: BackupTransport, block: suspend () -> Unit)
+  suspend fun withSetup(transport: BackupTransport, user: String = USER_SYSTEM, block: suspend () -> Unit)
 
   /**
    * Initialize a backup transport
    *
    * @param transport The backup transport to initialize
+   * @param user The target Android user ID
    */
-  suspend fun initializeTransport(transport: String): Boolean
+  suspend fun initializeTransport(transport: String, user: String = USER_SYSTEM): Boolean
 
   /**
    * Execute a command on a device
@@ -68,22 +70,24 @@ interface AdbServices {
    *
    * @param outputStream An [outputStream] to write the file to
    * @param uri The content URI
+   * @param user The target Android user ID
    */
-  suspend fun readContent(outputStream: OutputStream, uri: String)
+  suspend fun readContent(outputStream: OutputStream, uri: String, user: String = USER_SYSTEM)
 
   /**
    * Pushes a file to a device
    *
    * @param inputStream An [InputStream] to read the file contents from
    * @param uri The content URI
+   * @param user The target Android user ID
    */
-  suspend fun writeContent(inputStream: InputStream, uri: String)
+  suspend fun writeContent(inputStream: InputStream, uri: String, user: String = USER_SYSTEM)
 
-  suspend fun backupNow(applicationId: String, type: BackupType, initOk: Boolean)
+  suspend fun backupNow(applicationId: String, type: BackupType, initOk: Boolean, user: String = USER_SYSTEM)
 
-  suspend fun clearAppData(applicationId: String)
+  suspend fun clearAppData(applicationId: String, user: String = USER_SYSTEM)
 
-  suspend fun restore(token: String, applicationId: String, type: BackupType, initOk: Boolean)
+  suspend fun restore(token: String, applicationId: String, type: BackupType, initOk: Boolean, user: String = USER_SYSTEM)
 
   suspend fun sendUpdateGmsIntent()
 
@@ -93,7 +97,7 @@ interface AdbServices {
 
   suspend fun isPlayStoreInstalled(): Boolean
 
-  suspend fun grantPermission(applicationId: String, permission: String)
+  suspend fun grantPermission(applicationId: String, permission: String, user: String = USER_SYSTEM)
 
   suspend fun getCurrentUser(): String
 
@@ -114,7 +118,11 @@ interface AdbServices {
         .trimIndent()
   }
 
-  suspend fun setTransport(transport: BackupTransport)
+  suspend fun setTransport(transport: BackupTransport, user: String = USER_SYSTEM)
 
   suspend fun getDebuggableApps(): List<String>
+
+  companion object {
+    const val USER_SYSTEM = "0"
+  }
 }

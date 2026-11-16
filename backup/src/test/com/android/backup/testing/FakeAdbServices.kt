@@ -18,9 +18,11 @@ package com.android.backup.testing
 
 import com.android.backup.AbstractAdbServices
 import com.android.backup.AdbServices.AdbOutput
+import com.android.backup.AdbServices.Companion.USER_SYSTEM
 import com.android.backup.BackupException
 import com.android.backup.BackupTransport.D2D
 import com.android.backup.ErrorCode
+import com.android.backup.contentCommand
 import com.android.tools.environment.log.NoopLogger
 import com.android.utils.text.dropPrefix
 import java.io.IOException
@@ -49,6 +51,7 @@ private const val GRANT_PERMISSION = "pm grant "
 private const val GET_CURRENT_USER = "am get-current-user"
 private const val DUMPSYS_BACKUP_USERS = "dumpsys backup users"
 private const val DUMPSYS_BACKUP = "dumpsys backup"
+private val USER_OPTION_REGEX = " --user \\S+".toRegex()
 
 /** A fake [com.android.backup.AdbServices] */
 class FakeAdbServices(
@@ -85,6 +88,8 @@ class FakeAdbServices(
 
   var bmgrEnabled = false
   var failReadWriteContent = false
+  var currentUser = USER_SYSTEM
+  var runningUsers: List<String>? = null
 
   /** Runs at the start of each content transfer, with the URI of the content */
   var onContentTransfer: suspend (String) -> Unit = {}
@@ -99,9 +104,11 @@ class FakeAdbServices(
   var activeTransport = "com.google.android.gms/.backup.BackupTransportService"
   private val commands = mutableListOf<String>()
   private val lastLines = mutableMapOf<String, LastLine>()
-  private val pushedFiles = mutableListOf<String>()
+  private val contentCommands = mutableListOf<String>()
 
   fun getCommands(): List<String> = commands
+
+  fun getContentCommands(): List<String> = contentCommands
 
   /** Returns the commands that ran with a last line, and those last lines */
   fun getLastLines(): Map<String, LastLine> = lastLines
@@ -112,33 +119,34 @@ class FakeAdbServices(
     val command = command.replace("'", "")
     commands.add(command)
     commandInterceptor?.invoke(command)
-    val result = commandOverrides[command]?.handle(errorCode)
+    val baseCommand = command.replace(USER_OPTION_REGEX, "")
+    val result = (commandOverrides[command] ?: commandOverrides[baseCommand])?.handle(errorCode)
     if (result != null) {
       return result
     }
     val out =
       when {
-        command == "bmgr enabled" -> handleBmgrEnabled()
-        command.startsWith(BMGR_ENABLE) -> handleEnableBmgr(command)
-        command.startsWith(SET_TEST_MODE) -> handleSetTestMode(command)
-        command.startsWith(SET_TRANSPORT) -> handleSetTransport(command)
-        command == LIST_TRANSPORT -> handleListTransports()
-        command.startsWith(INIT_TRANSPORT) -> handleInitTransport(command)
-        command.startsWith(SET_BACKUP_TYPE) -> handleBackupType()
-        command.startsWith(BACKUP_NOW) -> handleBackupNow(command)
-        command.startsWith(RESTORE) -> handleRestore()
-        command.startsWith(LIST_PACKAGES) -> handleListPackages()
-        command == CHECK_PLAY_STORE -> handleCheckPlayStore()
-        command == DUMPSYS_GMSCORE -> handleDumpsysGmsCore()
-        command == LAUNCH_PLAY_STORE -> handleLaunchPlayStore()
-        command == DUMPSYS_ACTIVITY -> handleDumpsysActivity()
-        command.startsWith(CLEAR_APP_DATA) -> handleClearAppData()
-        command.startsWith(DUMPSYS_PACKAGE) -> handleDumpsysApp(command)
-        command == DUMPSYS_PACKAGES -> handleDumpsysPackages()
-        command.startsWith(GRANT_PERMISSION) -> handleGrantPermission()
-        command == GET_CURRENT_USER -> handleGetCurrentUser()
-        command == DUMPSYS_BACKUP_USERS -> handleDumpsysBackupUsers()
-        command == DUMPSYS_BACKUP -> handleDumpsysBackup()
+        baseCommand == "bmgr enabled" -> handleBmgrEnabled()
+        baseCommand.startsWith(BMGR_ENABLE) -> handleEnableBmgr(baseCommand)
+        baseCommand.startsWith(SET_TEST_MODE) -> handleSetTestMode(baseCommand)
+        baseCommand.startsWith(SET_TRANSPORT) -> handleSetTransport(baseCommand)
+        baseCommand == LIST_TRANSPORT -> handleListTransports()
+        baseCommand.startsWith(INIT_TRANSPORT) -> handleInitTransport(baseCommand)
+        baseCommand.startsWith(SET_BACKUP_TYPE) -> handleBackupType()
+        baseCommand.startsWith(BACKUP_NOW) -> handleBackupNow(baseCommand)
+        baseCommand.startsWith(RESTORE) -> handleRestore()
+        baseCommand.startsWith(LIST_PACKAGES) -> handleListPackages()
+        baseCommand == CHECK_PLAY_STORE -> handleCheckPlayStore()
+        baseCommand == DUMPSYS_GMSCORE -> handleDumpsysGmsCore()
+        baseCommand == LAUNCH_PLAY_STORE -> handleLaunchPlayStore()
+        baseCommand == DUMPSYS_ACTIVITY -> handleDumpsysActivity()
+        baseCommand.startsWith(CLEAR_APP_DATA) -> handleClearAppData()
+        baseCommand.startsWith(DUMPSYS_PACKAGE) -> handleDumpsysApp(baseCommand)
+        baseCommand == DUMPSYS_PACKAGES -> handleDumpsysPackages()
+        baseCommand.startsWith(GRANT_PERMISSION) -> handleGrantPermission()
+        baseCommand == GET_CURRENT_USER -> handleGetCurrentUser()
+        baseCommand == DUMPSYS_BACKUP_USERS -> handleDumpsysBackupUsers()
+        baseCommand == DUMPSYS_BACKUP -> handleDumpsysBackup()
         else -> throw NotImplementedError("Command '$command' is not implemented")
       }
     return out
@@ -150,21 +158,22 @@ class FakeAdbServices(
   }
 
   @Suppress("BlockingMethodInNonBlockingContext")
-  override suspend fun readContent(outputStream: OutputStream, uri: String) {
+  override suspend fun readContent(outputStream: OutputStream, uri: String, user: String) {
     if (failReadWriteContent) {
       throw IOException()
     }
     onContentTransfer(uri)
+    synchronized(contentCommands) { contentCommands.add(contentCommand("read", uri, user)) }
     val content = contentOverrides[uri] ?: uri
     outputStream.write(content.toByteArray())
   }
 
-  override suspend fun writeContent(inputStream: InputStream, uri: String) {
+  override suspend fun writeContent(inputStream: InputStream, uri: String, user: String) {
     if (failReadWriteContent) {
       throw IOException()
     }
     onContentTransfer(uri)
-    pushedFiles.add(uri)
+    synchronized(contentCommands) { contentCommands.add(contentCommand("write", uri, user)) }
   }
 
   fun addCommandOverride(override: CommandOverride): FakeAdbServices {
@@ -288,28 +297,32 @@ class FakeAdbServices(
   }
 
   private fun handleGetCurrentUser(): AdbOutput {
-    return "0".asStdout()
+    return currentUser.asStdout()
   }
 
-  private fun handleDumpsysBackupUsers() = "Backup Manager is running for users: 0".asStdout()
+  private fun handleDumpsysBackupUsers(): AdbOutput {
+    val users = runningUsers ?: listOf(currentUser)
+    return "Backup Manager is running for users:${users.joinToString("") { " $it" }}".asStdout()
+  }
 
   private fun handleDumpsysBackup(): AdbOutput {
     // Small extract of actual command
+    val prefix = if (currentUser == USER_SYSTEM) "" else "User $currentUser:"
     return buildString {
       val enabled = if (bmgrEnabled) "enabled" else "disabled"
-      appendLine("Backup Manager is $enabled / setup complete / not pending init")
+      appendLine("${prefix}Backup Manager is $enabled / setup complete / not pending init")
       appendLine("Auto-restore is enabled")
       appendLine("No backups running")
-      appendLine("Transport whitelist:")
+      appendLine("${prefix}Transport whitelist:")
       appendLine("    com.google.android.gms/.backup.BackupTransportService")
-      appendLine("Available transports:")
+      appendLine("${prefix}Available transports:")
       transports.forEach {
         val active = if (it == activeTransport) "*" else " "
         appendLine("  $active $it")
         appendLine("       destination: ...")
         appendLine("       intent: null")
       }
-      appendLine("Pending init: 0")
+      appendLine("${prefix}Pending init: 0")
     }
       .asStdout()
   }
@@ -320,7 +333,7 @@ class FakeAdbServices(
       Packages:
         Package [$applicationId] (a4101a8):
           pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA TEST_ONLY ALLOW_BACKUP ]
-          User 0: ...
+          User $currentUser: ceDataInode=0 installed=true ...
             ...
             runtime permissions:
               permission1: granted=true, true=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
@@ -337,7 +350,7 @@ class FakeAdbServices(
       Packages:
         Package [$it] (a4101a8):
           pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA TEST_ONLY ALLOW_BACKUP ]
-          User 0: ...
+          User $currentUser: ceDataInode=0 installed=true ...
             ...
             runtime permissions:
               permission1: granted=true, true=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]

@@ -16,6 +16,7 @@
 package com.android.backup
 
 import com.android.adblib.DeviceSelector
+import com.android.backup.AdbServices.Companion.USER_SYSTEM
 import com.android.backup.BackupProgressListener.Step
 import com.android.backup.BackupService.Companion.APPLICATION_ID_REGEX
 import com.android.backup.ErrorCode.APP_STOPPED
@@ -54,6 +55,7 @@ private const val SECURE_SETTING_ENABLE_TESTING = "backup_enable_testing_flows"
 private const val SECURE_SETTING_BACKUP_TYPE = "backup_testing_flows_type"
 internal val CLEANUP_PROGRESS_TIMEOUT = 2.seconds
 private val CLEANUP_TIMEOUT = 10.seconds
+private const val RUNNING_USERS_PREFIX = "Backup Manager is running for users:"
 
 /** How long to wait for monitor events after the last line of a bmgr command, which prints them from another thread */
 private val MONITOR_SETTLE_TIME = 100.milliseconds
@@ -78,13 +80,14 @@ abstract class AbstractAdbServices(
     progressListener?.onStep(Step(++step, totalSteps, text))
   }
 
-  override suspend fun withSetup(transport: BackupTransport, block: suspend () -> Unit) {
+  override suspend fun withSetup(transport: BackupTransport, user: String, block: suspend () -> Unit) {
+    checkUserId(user)
     verifyGmsCore()
-    withBmgr { state -> withTestMode { withTransport(transport, state) { block() } } }
+    withBmgr(user) { state -> withTestMode(user) { withTransport(transport, state, user) { block() } } }
   }
 
-  override suspend fun initializeTransport(transport: String): Boolean {
-    val out = executeCommand("bmgr init $transport", TRANSPORT_INIT_FAILED, "Initialization result: -?\\d+".toRegex()).stdout
+  override suspend fun initializeTransport(transport: String, user: String): Boolean {
+    val out = executeCommand(bmgrCommand(user, "init $transport"), TRANSPORT_INIT_FAILED, "Initialization result: -?\\d+".toRegex()).stdout
     val last = out.lines().last()
     return when (last) {
       "Initialization result: 0" -> true
@@ -96,9 +99,9 @@ abstract class AbstractAdbServices(
     }
   }
 
-  override suspend fun backupNow(applicationId: String, type: BackupType, initOk: Boolean) {
-    setBackupType(type)
-    val command = "bmgr backupnow @pm@ ${applicationId.quoted()} --non-incremental --monitor-verbose"
+  override suspend fun backupNow(applicationId: String, type: BackupType, initOk: Boolean, user: String) {
+    setBackupType(type, user)
+    val command = bmgrCommand(user, "backupnow @pm@ ${applicationId.quoted()} --non-incremental --monitor-verbose")
     val out = executeCommand(command, BACKUP_FAILED, "Backup finished with result: .*".toRegex(), MONITOR_SETTLE_TIME).stdout
     val errors = BmgrOutputParser.parseBmgrErrors(out)
     if (errors.isEmpty()) {
@@ -112,17 +115,17 @@ abstract class AbstractAdbServices(
     throw BackupException(errorCode, message, BmgrException(command, out, errors))
   }
 
-  override suspend fun clearAppData(applicationId: String) {
-    val out = executeCommand("pm clear ${applicationId.quoted()}").stdout.trim()
+  override suspend fun clearAppData(applicationId: String, user: String) {
+    val out = executeCommand(pmCommand("clear", user, applicationId.quoted())).stdout.trim()
     if (out != "Success") {
       // Don't throw if clear app data fails but log a warning.
       logger.warn("Failed to clear app data for package $applicationId")
     }
   }
 
-  override suspend fun restore(token: String, applicationId: String, type: BackupType, initOk: Boolean) {
-    setBackupType(type)
-    val command = "bmgr restore $token ${applicationId.quoted()} --monitor-verbose"
+  override suspend fun restore(token: String, applicationId: String, type: BackupType, initOk: Boolean, user: String) {
+    setBackupType(type, user)
+    val command = bmgrCommand(user, "restore $token ${applicationId.quoted()} --monitor-verbose")
     // Let bmgr restore exit naturally: bare "done" can appear in unescaped monitor payloads, and
     // async monitor callbacks can arrive after it.
     val out = executeCommand(command, RESTORE_FAILED).stdout
@@ -166,11 +169,11 @@ abstract class AbstractAdbServices(
     return applicationId
   }
 
-  /** Runs [block] with backup enabled. [block] receives the backup state from before that, or null if it could not be read. */
-  private suspend fun withBmgr(block: suspend (BackupState?) -> Unit) {
+  /** Runs [block] with backup enabled for [user]. [block] receives the backup state from before that, or null if it could not be read. */
+  private suspend fun withBmgr(user: String, block: suspend (BackupState?) -> Unit) {
     reportProgress("Checking if BMGR is enabled")
-    val state = getBackupState()
-    val bmgrEnabled = state?.enabled ?: isBmgrEnabled()
+    val state = getBackupState(user)
+    val bmgrEnabled = state?.enabled ?: isBmgrEnabled(user)
     if (bmgrEnabled) {
       block(state)
       return
@@ -181,9 +184,9 @@ abstract class AbstractAdbServices(
       description = "disable BMGR",
       progressText = "Disabling BMGR",
       timeoutErrorCode = CANNOT_ENABLE_BMGR,
-      cleanup = { enableBmgr(false) },
+      cleanup = { enableBmgr(false, user) },
     ) {
-      enableBmgr(true)
+      enableBmgr(true, user)
       block(state)
     }
   }
@@ -223,12 +226,24 @@ abstract class AbstractAdbServices(
     val allowBackup = flags.contains("ALLOW_BACKUP")
     val debuggable = flags.contains("DEBUGGABLE")
 
+    val packageHeader = lines.dropWhile { !it.startsWith("  Package [$applicationId] ") }
+    val userLines =
+      if (user != null && packageHeader.isNotEmpty()) {
+        val packageLines = packageHeader.drop(1).takeWhile { it.isEmpty() || it.startsWith("    ") }
+        val userSection = packageLines.dropWhile { !it.startsWith("    User $user: ") }
+        val userHeader = userSection.firstOrNull() ?: return null
+        if ("installed=true" !in userHeader.split(' ')) {
+          return null
+        }
+        userSection.drop(1).takeWhile { it.isEmpty() || it.startsWith("      ") }
+      } else {
+        emptyList()
+      }
+
     val grantedPermissions = buildList {
       if (withPermissions) {
         assert(user != null) { "User must be specified if withPermissions is true" }
-        lines
-          .dropWhile { !it.startsWith("  Package [$applicationId] ") }
-          .dropWhile { !it.startsWith("    User $user: ") }
+        userLines
           .dropWhile { it != "      runtime permissions:" }
           .drop(1)
           .takeWhile { it.startsWith("        ") }
@@ -253,9 +268,9 @@ abstract class AbstractAdbServices(
     }
   }
 
-  override suspend fun grantPermission(applicationId: String, permission: String) {
+  override suspend fun grantPermission(applicationId: String, permission: String, user: String) {
     try {
-      executeCommand("pm grant ${applicationId.quoted()} ${permission.quoted()}")
+      executeCommand(pmCommand("grant", user, "${applicationId.quoted()} ${permission.quoted()}"))
     } catch (e: BackupException) {
       logger.warn("Failed to restore permission $permission on $applicationId", e)
     }
@@ -279,14 +294,29 @@ abstract class AbstractAdbServices(
     }
   }
 
-  override suspend fun getCurrentUser() = executeCommand("am get-current-user").stdout.trim()
+  override suspend fun getCurrentUser(): String {
+    val user = executeCommand("am get-current-user").stdout.trim()
+    if (user.isEmpty() || !user.all(Char::isDigit)) {
+      throw BackupException(UNEXPECTED_ERROR, "Unexpected output from 'am get-current-user': '$user'")
+    }
+    return user
+  }
 
   override suspend fun waitForBackupManager(user: String) {
+    checkUserId(user)
     val running =
       withTimeoutOrNull(5.seconds) {
         while (true) {
-          val out = executeCommand("dumpsys backup users").stdout.lines()
-          if (out.contains("Backup Manager is running for users: $user")) {
+          val runningUsers =
+            executeCommand("dumpsys backup users")
+              .stdout
+              .lineSequence()
+              .firstOrNull { it.startsWith(RUNNING_USERS_PREFIX) }
+              ?.dropPrefix(RUNNING_USERS_PREFIX)
+              ?.trim()
+              ?.split(' ')
+              .orEmpty()
+          if (user in runningUsers) {
             return@withTimeoutOrNull true
           }
           delay(1.seconds)
@@ -297,22 +327,22 @@ abstract class AbstractAdbServices(
     }
   }
 
-  private suspend fun withTestMode(block: suspend () -> Unit) {
+  private suspend fun withTestMode(user: String, block: suspend () -> Unit) {
     reportProgress("Enabling test mode")
     runWithCleanup(
       description = "disable test mode",
       progressText = "Disabling test mode",
       timeoutErrorCode = UNEXPECTED_ERROR,
-      cleanup = { enableTestMode(false) },
+      cleanup = { enableTestMode(false, user) },
     ) {
-      enableTestMode(true)
+      enableTestMode(true, user)
       block()
     }
   }
 
-  private suspend fun withTransport(transport: BackupTransport, state: BackupState?, block: suspend () -> Unit) {
+  private suspend fun withTransport(transport: BackupTransport, state: BackupState?, user: String, block: suspend () -> Unit) {
     reportProgress("Setting backup transport")
-    val oldTransport = if (state != null) state.transport else getCurrentTransport()
+    val oldTransport = if (state != null) state.transport else getCurrentTransport(user)
     if (oldTransport == transport.className) {
       block()
       return
@@ -323,9 +353,9 @@ abstract class AbstractAdbServices(
       progressText = "Restoring backup transport",
       timeoutErrorCode = TRANSPORT_NOT_SELECTED,
       bestEffort = true,
-      cleanup = { restoreTransport(oldTransport) },
+      cleanup = { restoreTransport(oldTransport, user) },
     ) {
-      setTransportWithTimeout(transport)
+      setTransportWithTimeout(transport, user)
       block()
     }
   }
@@ -385,14 +415,14 @@ abstract class AbstractAdbServices(
       }
     }
 
-  private suspend fun setTransportWithTimeout(transport: BackupTransport) {
+  private suspend fun setTransportWithTimeout(transport: BackupTransport, user: String) {
     var lastException: BackupException? = null
 
     val completed =
       withTimeoutOrNull(5.seconds) {
         while (true) {
           try {
-            setTransport(transport)
+            setTransport(transport, user)
             break
           } catch (e: BackupException) {
             lastException = e
@@ -406,8 +436,8 @@ abstract class AbstractAdbServices(
     }
   }
 
-  private suspend fun isBmgrEnabled(): Boolean {
-    val output = executeCommand("bmgr enabled", CANNOT_ENABLE_BMGR, "Backup Manager currently (enabled|disabled)".toRegex())
+  private suspend fun isBmgrEnabled(user: String): Boolean {
+    val output = executeCommand(bmgrCommand(user, "enabled"), CANNOT_ENABLE_BMGR, "Backup Manager currently (enabled|disabled)".toRegex())
     val stdout = output.stdout.trim()
     val stderr = output.stderr.trim()
     return when {
@@ -421,9 +451,9 @@ abstract class AbstractAdbServices(
     }
   }
 
-  override suspend fun setTransport(transport: BackupTransport) {
+  override suspend fun setTransport(transport: BackupTransport, user: String) {
     val lastLine = "Success\\. Selected transport: .*".toRegex()
-    val output = executeCommand("bmgr transport -c ${transport.componentName}", TRANSPORT_NOT_SELECTED, lastLine)
+    val output = executeCommand(bmgrCommand(user, "transport -c ${transport.componentName}"), TRANSPORT_NOT_SELECTED, lastLine)
     val selectTransportOut = output.stdout.trim()
     if (selectTransportOut != "$SELECT_TRANSPORT_COMPONENT_SUCCESS${transport.className}") {
       val detail = selectTransportOut.ifEmpty { output.stderr.trim() }
@@ -431,29 +461,29 @@ abstract class AbstractAdbServices(
     }
   }
 
-  private suspend fun restoreTransport(transport: String?) {
+  private suspend fun restoreTransport(transport: String?, user: String) {
     if (transport == null) {
       return
     }
     executeCommand(
-      "bmgr transport $transport",
+      bmgrCommand(user, "transport $transport"),
       TRANSPORT_NOT_SELECTED,
       "Selected transport .* \\(formerly .*\\)".toRegex(),
     )
   }
 
-  private suspend fun getCurrentTransport(): String? {
-    val listTransportsOut = executeCommand("bmgr list transports").stdout
+  private suspend fun getCurrentTransport(user: String): String? {
+    val listTransportsOut = executeCommand(bmgrCommand(user, "list transports")).stdout
     val transports = listTransportsOut.lines()
     return transports.find { it.startsWith("  *") }?.dropPrefix("  * ")
   }
 
   /**
-   * Reads the backup state of the system user from `dumpsys backup`
+   * Reads the backup state of [user] from `dumpsys backup`
    *
    * @return The state, or null if the command fails (except with [DEVICE_DISCONNECTED]) or its output is not in the expected format
    */
-  private suspend fun getBackupState(): BackupState? {
+  private suspend fun getBackupState(user: String): BackupState? {
     val stdout =
       try {
         executeCommand("dumpsys backup").stdout
@@ -465,15 +495,16 @@ abstract class AbstractAdbServices(
         logger.warn("Failed to read backup state from 'dumpsys backup' on $serialNumber; falling back to bmgr", e)
         return null
       }
-    // These lines have a "User <id>:" prefix in the dump of any other user, so only those of the system user match.
-    val lines = stdout.lines()
+    // Section headers carry a "User <id>:" prefix for every user other than the system user (0).
+    val prefix = if (user == USER_SYSTEM) "" else "User $user:"
+    val userLines = stdout.lines().dropWhile { !it.startsWith("${prefix}Backup Manager is ") }
     val enabled =
-      when (lines.first().substringBefore(" /")) {
-        "Backup Manager is enabled" -> true
-        "Backup Manager is disabled" -> false
+      when (userLines.firstOrNull()?.substringBefore(" /")) {
+        "${prefix}Backup Manager is enabled" -> true
+        "${prefix}Backup Manager is disabled" -> false
         else -> return null
       }
-    val transports = lines.dropWhile { it != "Available transports:" }
+    val transports = userLines.dropWhile { it != "${prefix}Available transports:" }
     if (transports.isEmpty()) {
       return null
     }
@@ -482,16 +513,16 @@ abstract class AbstractAdbServices(
     return BackupState(enabled, transport)
   }
 
-  private suspend fun enableBmgr(enabled: Boolean) {
-    executeCommand("bmgr enable $enabled", CANNOT_ENABLE_BMGR, "Backup Manager now (enabled|disabled)".toRegex())
+  private suspend fun enableBmgr(enabled: Boolean, user: String) {
+    executeCommand(bmgrCommand(user, "enable $enabled"), CANNOT_ENABLE_BMGR, "Backup Manager now (enabled|disabled)".toRegex())
   }
 
-  private suspend fun enableTestMode(enabled: Boolean) {
-    executeCommand("settings put secure $SECURE_SETTING_ENABLE_TESTING ${if (enabled) 1 else 0}")
+  private suspend fun enableTestMode(enabled: Boolean, user: String) {
+    executeCommand(settingsPutSecureCommand(user, SECURE_SETTING_ENABLE_TESTING, if (enabled) 1 else 0))
   }
 
-  private suspend fun setBackupType(type: BackupType) {
-    executeCommand("settings put secure $SECURE_SETTING_BACKUP_TYPE ${type.type}")
+  private suspend fun setBackupType(type: BackupType, user: String) {
+    executeCommand(settingsPutSecureCommand(user, SECURE_SETTING_BACKUP_TYPE, type.type))
   }
 }
 
@@ -510,6 +541,25 @@ internal suspend fun AdbServices.reportCleanupProgress(text: String, onError: (E
       onTimeout()
     }
   }
+}
+
+internal fun checkUserId(user: String) {
+  require(user.isNotEmpty() && user.all(Char::isDigit)) { "Invalid user id: '$user'" }
+}
+
+private fun bmgrCommand(user: String, args: String): String {
+  checkUserId(user)
+  return "bmgr --user $user $args"
+}
+
+private fun pmCommand(op: String, user: String, args: String): String {
+  checkUserId(user)
+  return "pm $op --user $user $args"
+}
+
+private fun settingsPutSecureCommand(user: String, key: String, value: Int): String {
+  checkUserId(user)
+  return "settings put --user $user secure $key $value"
 }
 
 /** Whether backup is enabled, and the name of the selected transport if there is one. */

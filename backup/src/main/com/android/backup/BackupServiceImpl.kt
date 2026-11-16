@@ -79,15 +79,15 @@ internal class BackupServiceImpl(
         }
         waitForBackupManager(user)
         // Backup is always handled by the D2D transport
-        withSetup(BackupTransport.D2D) {
+        withSetup(BackupTransport.D2D, user) {
           reportProgress("Initializing backup transport")
-          val initOk = initializeTransport(BackupTransport.D2D.className)
+          val initOk = initializeTransport(BackupTransport.D2D.className, user)
           try {
             reportProgress("Running backup")
-            backupNow(applicationId, type, initOk)
+            backupNow(applicationId, type, initOk, user)
             val permissions = appInfo.grantedPermissions
             reportProgress("Fetching backup")
-            pullBackup(adbServices, BackupMetadata(applicationId, type), permissions, tempFile)
+            pullBackup(adbServices, BackupMetadata(applicationId, type), permissions, tempFile, user)
           } finally {
             reportCleanupProgress("Cleaning up")
           }
@@ -128,29 +128,30 @@ internal class BackupServiceImpl(
           ZipFile(backupFile.pathString).use { zip ->
             val metadata = zip.getMetaData()
             val applicationId = metadata.applicationId
+            val user = getCurrentUser()
             val appInfo =
-              getAppInfo(applicationId, withPermissions = false)
+              getAppInfo(applicationId, withPermissions = false, user = user)
                 ?: throw BackupException(APP_NOT_INSTALLED, "Application '$applicationId' is not installed on the device")
 
             if (!appInfo.debuggable) {
               throw BackupException(APP_NOT_DEBUGGABLE, "Application '$applicationId' is not debuggable")
             }
 
-            waitForBackupManager(getCurrentUser())
+            waitForBackupManager(user)
             // Restore is always handled by the Cloud transport
-            withSetup(BackupTransport.D2D) {
+            withSetup(BackupTransport.D2D, user) {
               reportProgress("Initializing backup transport")
-              val initOk = initializeTransport(BackupTransport.D2D.className)
-              setTransport(BackupTransport.CLOUD)
+              val initOk = initializeTransport(BackupTransport.D2D.className, user)
+              setTransport(BackupTransport.CLOUD, user)
               val token = zip.getRestoreToken()
               reportProgress("Pushing backup file")
-              pushBackup(zip)
+              pushBackup(zip, user)
               reportProgress("Clearing app data")
-              clearAppData(applicationId)
+              clearAppData(applicationId, user)
               reportProgress("Restoring $applicationId")
-              restore(token, applicationId, metadata.backupType, initOk)
+              restore(token, applicationId, metadata.backupType, initOk, user)
               reportProgress("Restoring $applicationId permissions")
-              zip.getPermissions().forEach { permission -> grantPermission(applicationId, permission) }
+              zip.getPermissions().forEach { permission -> grantPermission(applicationId, permission, user) }
             }
           }
         } catch (e: IOException) {
@@ -179,12 +180,13 @@ internal class BackupServiceImpl(
   }
 
   override suspend fun isInstalled(serialNumber: String, applicationId: String): Boolean {
-    return factory.createAdbServices(serialNumber, null, 1).getAppInfo(applicationId) != null
+    val adbServices = factory.createAdbServices(serialNumber, null, 1)
+    return adbServices.getAppInfo(applicationId, user = adbServices.getCurrentUser()) != null
   }
 
   override suspend fun isBackupEnabled(serialNumber: String, applicationId: String): Boolean {
     val adbServices = factory.createAdbServices(serialNumber, null, 1)
-    return adbServices.getAppInfo(applicationId)?.backupEnabled == true
+    return adbServices.getAppInfo(applicationId, user = adbServices.getCurrentUser())?.backupEnabled == true
   }
 
   override suspend fun isPlayStoreInstalled(serialNumber: String): Boolean {
@@ -195,12 +197,18 @@ internal class BackupServiceImpl(
     return factory.createAdbServices(serialNumber, null, 1).getDebuggableApps()
   }
 
-  private suspend fun pullBackup(adbServices: AdbServices, metadata: BackupMetadata, permissions: List<String>, backupFile: Path) {
+  private suspend fun pullBackup(
+    adbServices: AdbServices,
+    metadata: BackupMetadata,
+    permissions: List<String>,
+    backupFile: Path,
+    user: String,
+  ) {
     // The files are pulled concurrently into a temporary directory, and then added to the backup file in this order.
     val names = listOf(TOKEN_FILE, PM_DATA_FILE, APP_DATA_FILE, AUTH_DATA_FILE)
     val dir = Files.createTempDirectory("backup")
     try {
-      coroutineScope { names.forEach { launch { adbServices.pullFile(it, dir.resolve(it)) } } }
+      coroutineScope { names.forEach { launch { adbServices.pullFile(it, dir.resolve(it), user) } } }
       ZipOutputStream(backupFile.outputStream()).use { zip ->
         withContext(adbServices.ioContext) {
           names.forEach {
@@ -216,18 +224,18 @@ internal class BackupServiceImpl(
     }
   }
 
-  private suspend fun AdbServices.pushBackup(zip: ZipFile) {
+  private suspend fun AdbServices.pushBackup(zip: ZipFile, user: String) {
     // The files are pushed concurrently.
     coroutineScope {
-      launch { pushFileFromZip(zip, TOKEN_FILE) }
-      launch { pushFileFromZip(zip, PM_DATA_FILE) }
-      launch { pushFileFromZip(zip, APP_DATA_FILE) }
+      launch { pushFileFromZip(zip, TOKEN_FILE, user) }
+      launch { pushFileFromZip(zip, PM_DATA_FILE, user) }
+      launch { pushFileFromZip(zip, APP_DATA_FILE, user) }
       val authEntry: ZipEntry? = zip.getEntry(AUTH_DATA_FILE)
       if (authEntry != null) {
         // Backup files from older version will not have the auth file and backups
         launch {
           try {
-            pushFileFromZip(zip, AUTH_DATA_FILE)
+            pushFileFromZip(zip, AUTH_DATA_FILE, user)
           } catch (e: BackupException) {
             // older versions of GmsCore may not have AUTH backup support
             if (e.errorCode != WRITE_CONTENT_FAILED) {
@@ -239,9 +247,9 @@ internal class BackupServiceImpl(
     }
   }
 
-  private suspend fun AdbServices.pullFile(name: String, file: Path) {
+  private suspend fun AdbServices.pullFile(name: String, file: Path, user: String) {
     try {
-      file.outputStream().use { readContent(it, CONTENT_URI + name) }
+      file.outputStream().use { readContent(it, CONTENT_URI + name, user) }
     } catch (e: BackupException) {
       // older versions of GmsCore may not have AUTH backup support
       if (name != AUTH_DATA_FILE || e.errorCode != READ_CONTENT_FAILED) {
@@ -250,8 +258,8 @@ internal class BackupServiceImpl(
     }
   }
 
-  private suspend fun AdbServices.pushFileFromZip(zip: ZipFile, name: String) {
-    withContext(ioContext) { writeContent(zip.getInputStream(zip.getEntry(name)), "$CONTENT_URI$name") }
+  private suspend fun AdbServices.pushFileFromZip(zip: ZipFile, name: String, user: String) {
+    withContext(ioContext) { writeContent(zip.getInputStream(zip.getEntry(name)), "$CONTENT_URI$name", user) }
   }
 
   private suspend fun ZipOutputStream.putMetadata(adbServices: AdbServices, metadata: BackupMetadata) {

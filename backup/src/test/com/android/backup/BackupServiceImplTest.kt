@@ -97,15 +97,15 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "settings put secure backup_testing_flows_type 0",
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 0 secure backup_testing_flows_type 0",
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     val files = backupFile.unzip()
@@ -137,15 +137,15 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "settings put secure backup_testing_flows_type 1",
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 0 secure backup_testing_flows_type 1",
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(adbServices.testMode).isEqualTo(0)
@@ -177,15 +177,15 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "settings put secure backup_testing_flows_type 2",
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 0 secure backup_testing_flows_type 2",
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(adbServices.testMode).isEqualTo(0)
@@ -261,13 +261,13 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "settings put secure backup_testing_flows_type 0",
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 0 secure backup_testing_flows_type 0",
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
       )
       .inOrder()
   }
@@ -289,17 +289,17 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enabled",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "settings put secure backup_testing_flows_type 0",
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enabled",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 list transports",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 0 secure backup_testing_flows_type 0",
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -336,13 +336,13 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "settings put secure backup_testing_flows_type 0",
-        "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 0 secure backup_testing_flows_type 0",
+        "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -561,7 +561,7 @@ class BackupServiceImplTest {
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
-            Output("bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport", "Initialization result: -100")
+            Output("bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport", "Initialization result: -100")
           )
         }
       )
@@ -583,7 +583,7 @@ class BackupServiceImplTest {
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
-            Output("bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport", "Initialization result: -1000")
+            Output("bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport", "Initialization result: -1000")
           )
         }
       )
@@ -600,11 +600,11 @@ class BackupServiceImplTest {
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
-            Output("bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport", "Initialization result: -1000")
+            Output("bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport", "Initialization result: -1000")
           )
           it.addCommandOverride(
             Output(
-              "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
+              "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
               """
               Running non-incremental backup for 2 requested packages.
               Package @pm@ with result: Success
@@ -656,7 +656,7 @@ class BackupServiceImplTest {
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
             Output(
-              "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
+              "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
               """
               Running non-incremental backup for 2 requested packages.
               Package @pm@ with result: Success
@@ -688,7 +688,7 @@ class BackupServiceImplTest {
     assertThat(bmgrException.message)
       .isEqualTo(
         """
-        Command 'bmgr backupnow @pm@ 'com.app' --non-incremental --monitor-verbose' failed with the following output:
+        Command 'bmgr --user 0 backupnow @pm@ 'com.app' --non-incremental --monitor-verbose' failed with the following output:
         Running non-incremental backup for 2 requested packages.
         Package @pm@ with result: Success
         => Event{AGENT / FULL_BACKUP_CANCEL : package = com.example.empty(v1)}
@@ -708,7 +708,7 @@ class BackupServiceImplTest {
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
             Output(
-              "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
+              "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
               "=> Event{BACKUP_MANAGER_POLICY / PACKAGE_STOPPED : package = com.app(v1)}",
             )
           )
@@ -744,22 +744,22 @@ class BackupServiceImplTest {
     assertThat(result).isEqualTo(Success)
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "pm clear com.app",
-        "settings put secure backup_testing_flows_type 1",
-        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 0 com.app",
+        "settings put --user 0 secure backup_testing_flows_type 1",
+        "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(adbServices.testMode).isEqualTo(0)
@@ -777,22 +777,22 @@ class BackupServiceImplTest {
     assertThat(result).isEqualTo(Success)
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "pm clear com.app",
-        "settings put secure backup_testing_flows_type 0",
-        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 0 com.app",
+        "settings put --user 0 secure backup_testing_flows_type 0",
+        "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(adbServices.testMode).isEqualTo(0)
@@ -816,24 +816,24 @@ class BackupServiceImplTest {
     assertThat(result).isEqualTo(Success)
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "pm clear com.app",
-        "settings put secure backup_testing_flows_type 0",
-        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "pm grant com.app permission1",
-        "pm grant com.app permission2",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 0 com.app",
+        "settings put --user 0 secure backup_testing_flows_type 0",
+        "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "pm grant --user 0 com.app permission1",
+        "pm grant --user 0 com.app permission2",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
     assertThat(adbServices.testMode).isEqualTo(0)
@@ -852,20 +852,20 @@ class BackupServiceImplTest {
     assertThat(result).isEqualTo(Success)
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "pm clear com.app",
-        "settings put secure backup_testing_flows_type 1",
-        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 0 com.app",
+        "settings put --user 0 secure backup_testing_flows_type 1",
+        "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
       )
       .inOrder()
   }
@@ -881,22 +881,22 @@ class BackupServiceImplTest {
     val adbServices = adbServicesFactory.adbServices
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "pm clear com.app",
-        "settings put secure backup_testing_flows_type 1",
-        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "bmgr transport com.android.localtransport/.LocalTransport",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 0 com.app",
+        "settings put --user 0 secure backup_testing_flows_type 1",
+        "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "bmgr --user 0 transport com.android.localtransport/.LocalTransport",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -913,24 +913,24 @@ class BackupServiceImplTest {
     assertThat(result).isEqualTo(Success)
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys package com.google.android.gms",
         "dumpsys backup",
-        "bmgr enabled",
-        "bmgr enable true",
-        "settings put secure backup_enable_testing_flows 1",
-        "bmgr list transports",
-        "bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService",
-        "bmgr init com.google.android.gms/.backup.migrate.service.D2dTransport",
-        "bmgr transport -c com.google.android.gms/.backup.BackupTransportService",
-        "pm clear com.app",
-        "settings put secure backup_testing_flows_type 1",
-        "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
-        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
-        "settings put secure backup_enable_testing_flows 0",
-        "bmgr enable false",
+        "bmgr --user 0 enabled",
+        "bmgr --user 0 enable true",
+        "settings put --user 0 secure backup_enable_testing_flows 1",
+        "bmgr --user 0 list transports",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 0 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 0 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 0 com.app",
+        "settings put --user 0 secure backup_testing_flows_type 1",
+        "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "bmgr --user 0 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 0 secure backup_enable_testing_flows 0",
+        "bmgr --user 0 enable false",
       )
       .inOrder()
   }
@@ -1013,7 +1013,7 @@ class BackupServiceImplTest {
     val result = backupService.restore("serial", backupFile, null)
 
     assertThat(result).isEqualTo(Success)
-    assertThat(adbServicesFactory.adbServices.getCommands()).contains("bmgr restore 9bc1546914997f6c com.app --monitor-verbose")
+    assertThat(adbServicesFactory.adbServices.getCommands()).contains("bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose")
   }
 
   @Test
@@ -1051,7 +1051,8 @@ class BackupServiceImplTest {
     val result = backupService.restore("serial", backupFile, null)
 
     assertThat(result).isEqualTo(WRITE_CONTENT_FAILED.asBackupResult())
-    assertThat(adbServicesFactory.adbServices.getCommands()).doesNotContain("bmgr restore 9bc1546914997f6c com.app --monitor-verbose")
+    assertThat(adbServicesFactory.adbServices.getCommands())
+      .doesNotContain("bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose")
   }
 
   @Test
@@ -1174,7 +1175,7 @@ class BackupServiceImplTest {
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(Throw("dumpsys backup"))
-          it.addCommandOverride(Throw("bmgr enabled"))
+          it.addCommandOverride(Throw("bmgr --user 0 enabled"))
         }
       )
 
@@ -1201,7 +1202,7 @@ class BackupServiceImplTest {
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
-            Output("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService", "", "Failure. error=-2\n")
+            Output("bmgr --user 0 transport -c com.google.android.gms/.backup.component.D2dTransportService", "", "Failure. error=-2\n")
           )
         }
       )
@@ -1232,7 +1233,7 @@ class BackupServiceImplTest {
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(
             Output(
-              "bmgr restore 9bc1546914997f6c com.app --monitor-verbose",
+              "bmgr --user 0 restore 9bc1546914997f6c com.app --monitor-verbose",
               """
               => Event{BACKUP_MANAGER_POLICY / SIGNATURE_MISMATCH : package = com.app(v1)}
               restoreFinished: -1
@@ -1260,7 +1261,7 @@ class BackupServiceImplTest {
     assertThat(bmgrException.message)
       .isEqualTo(
         """
-        Command 'bmgr restore 9bc1546914997f6c 'com.app' --monitor-verbose' failed with the following output:
+        Command 'bmgr --user 0 restore 9bc1546914997f6c 'com.app' --monitor-verbose' failed with the following output:
         => Event{BACKUP_MANAGER_POLICY / SIGNATURE_MISMATCH : package = com.app(v1)}
         restoreFinished: -1
         """
@@ -1277,7 +1278,7 @@ class BackupServiceImplTest {
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(Output("dumpsys backup", stdout = "", stderr = "Can't find service: backup\n"))
           it.addCommandOverride(
-            Output("bmgr enabled", stdout = "", stderr = "Error: Could not access the Backup Manager.  Is the system running?\n")
+            Output("bmgr --user 0 enabled", stdout = "", stderr = "Error: Could not access the Backup Manager.  Is the system running?\n")
           )
         }
       )
@@ -1294,7 +1295,9 @@ class BackupServiceImplTest {
       BackupServiceImpl(
         FakeAdbServicesFactory("com.app") {
           it.addCommandOverride(Output("dumpsys backup", "Inactive\n"))
-          it.addCommandOverride(Output("bmgr enabled", stdout = "", stderr = "Error: Backup Manager is not activated for user 0\n"))
+          it.addCommandOverride(
+            Output("bmgr --user 0 enabled", stdout = "", stderr = "Error: Backup Manager is not activated for user 0\n")
+          )
         }
       )
 
@@ -1379,8 +1382,8 @@ class BackupServiceImplTest {
     assertThat(backupException.message).isEqualTo("Backup manager is not running for user 0")
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys backup users",
         "dumpsys backup users",
@@ -1403,8 +1406,8 @@ class BackupServiceImplTest {
     assertThat(backupException.message).isEqualTo("Backup manager is not running for user 0")
     assertThat(adbServices.getCommands())
       .containsExactly(
-        "dumpsys package com.app",
         "am get-current-user",
+        "dumpsys package com.app",
         "dumpsys backup users",
         "dumpsys backup users",
         "dumpsys backup users",
@@ -1458,13 +1461,13 @@ class BackupServiceImplTest {
         adb.activeTransport = "com.android.localtransport/.LocalTransport"
         adb.setCommandInterceptor { command ->
           when {
-            command.startsWith("bmgr backupnow ") -> {
+            command.startsWith("bmgr --user 0 backupnow ") -> {
               backupStarted.complete(Unit)
               awaitCancellation()
             }
-            command.startsWith("bmgr transport ") ||
-              command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false" -> {
+            command.startsWith("bmgr --user 0 transport ") ||
+              command == "settings put --user 0 secure backup_enable_testing_flows 0" ||
+              command == "bmgr --user 0 enable false" -> {
               yield()
             }
           }
@@ -1501,13 +1504,13 @@ class BackupServiceImplTest {
         adb.activeTransport = "com.android.localtransport/.LocalTransport"
         adb.setCommandInterceptor { command ->
           when {
-            command.startsWith("bmgr restore ") -> {
+            command.startsWith("bmgr --user 0 restore ") -> {
               restoreStarted.complete(Unit)
               awaitCancellation()
             }
-            command.startsWith("bmgr transport ") ||
-              command == "settings put secure backup_enable_testing_flows 0" ||
-              command == "bmgr enable false" -> {
+            command.startsWith("bmgr --user 0 transport ") ||
+              command == "settings put --user 0 secure backup_enable_testing_flows 0" ||
+              command == "bmgr --user 0 enable false" -> {
               yield()
             }
           }
@@ -1551,7 +1554,7 @@ class BackupServiceImplTest {
     fun listenerForwardingFactory(delegate: FakeAdbServices) = AdbServicesFactory { serialNumber, listener, steps ->
       delegate.addCommandOverride(
         Output(
-          "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
+          "bmgr --user 0 backupnow @pm@ com.app --non-incremental --monitor-verbose",
           "=> Event{AGENT / FULL_BACKUP_CANCEL : package = com.app(v1)}\n",
         )
       )
@@ -1560,9 +1563,11 @@ class BackupServiceImplTest {
 
         override suspend fun executeCommand(command: String, errorCode: ErrorCode) = delegate.executeCommand(command, errorCode)
 
-        override suspend fun readContent(outputStream: OutputStream, uri: String) = delegate.readContent(outputStream, uri)
+        override suspend fun readContent(outputStream: OutputStream, uri: String, user: String) =
+          delegate.readContent(outputStream, uri, user)
 
-        override suspend fun writeContent(inputStream: InputStream, uri: String) = delegate.writeContent(inputStream, uri)
+        override suspend fun writeContent(inputStream: InputStream, uri: String, user: String) =
+          delegate.writeContent(inputStream, uri, user)
       }
     }
 
@@ -1595,6 +1600,121 @@ class BackupServiceImplTest {
     assertThat(currentTime).isEqualTo(CLEANUP_PROGRESS_TIMEOUT.inWholeMilliseconds)
     assertThat(hangingResult.errorCode).isEqualTo(BMGR_ERROR_BACKUP)
     assertThat(hangingDelegate.testMode).isEqualTo(0)
+  }
+
+  @Test
+  fun backup_nonSystemUser(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") {
+        it.currentUser = "10"
+        it.runningUsers = listOf("0", "10")
+        it.addCommandOverride(Output(DUMPSYS_PACKAGE, DUMPSYS_PACKAGE_OUT))
+      }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.backup("serial", "com.app", CLOUD, backupFile, null)
+
+    val adbServices = adbServicesFactory.adbServices
+    assertThat(result).isEqualTo(Success)
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "am get-current-user",
+        "dumpsys package com.app",
+        "dumpsys backup users",
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr --user 10 enable true",
+        "settings put --user 10 secure backup_enable_testing_flows 1",
+        "bmgr --user 10 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 10 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "settings put --user 10 secure backup_testing_flows_type 1",
+        "bmgr --user 10 backupnow @pm@ com.app --non-incremental --monitor-verbose",
+        "bmgr --user 10 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 10 secure backup_enable_testing_flows 0",
+        "bmgr --user 10 enable false",
+      )
+      .inOrder()
+    assertThat(adbServices.getContentCommands())
+      .containsExactly(
+        "content read --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/restore_token_file",
+        "content read --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/pm_backup",
+        "content read --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/app_backup",
+        "content read --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/auth_backup",
+      )
+    assertThat(backupFile.unzip()["permissions"]?.lines()).containsExactly("permission1", "permission3")
+  }
+
+  @Test
+  fun restore_nonSystemUser(): Unit = runBlocking {
+    val backupFile =
+      backupFileHelper.createBackupFile("com.app", "11223344556677889900", CLOUD, permissions = listOf("permission1", "permission3"))
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") {
+        it.currentUser = "10"
+        it.runningUsers = listOf("10")
+      }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.restore("serial", backupFile, null)
+
+    val adbServices = adbServicesFactory.adbServices
+    assertThat(result).isEqualTo(Success)
+    assertThat(adbServices.getCommands())
+      .containsExactly(
+        "am get-current-user",
+        "dumpsys package com.app",
+        "dumpsys backup users",
+        "dumpsys package com.google.android.gms",
+        "dumpsys backup",
+        "bmgr --user 10 enable true",
+        "settings put --user 10 secure backup_enable_testing_flows 1",
+        "bmgr --user 10 transport -c com.google.android.gms/.backup.component.D2dTransportService",
+        "bmgr --user 10 init com.google.android.gms/.backup.migrate.service.D2dTransport",
+        "bmgr --user 10 transport -c com.google.android.gms/.backup.BackupTransportService",
+        "pm clear --user 10 com.app",
+        "settings put --user 10 secure backup_testing_flows_type 1",
+        "bmgr --user 10 restore 9bc1546914997f6c com.app --monitor-verbose",
+        "pm grant --user 10 com.app permission1",
+        "pm grant --user 10 com.app permission3",
+        "bmgr --user 10 transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put --user 10 secure backup_enable_testing_flows 0",
+        "bmgr --user 10 enable false",
+      )
+      .inOrder()
+    assertThat(adbServices.getContentCommands())
+      .containsExactly(
+        "content write --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/restore_token_file",
+        "content write --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/pm_backup",
+        "content write --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/app_backup",
+        "content write --user 10 --uri content://com.google.android.gms.fileprovider/backup_testing_flows/auth_backup",
+      )
+  }
+
+  @Test
+  fun restore_notInstalledForNonSystemUser(): Unit = runBlocking {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900", CLOUD)
+    val dumpsys =
+      """
+      Packages:
+        Package [com.app] (f513cb9):
+          pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA TEST_ONLY ALLOW_BACKUP ]
+          User 0: ceDataInode=0 installed=true
+          User 10: ceDataInode=0 installed=false
+      """
+        .trimIndent()
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") {
+        it.currentUser = "10"
+        it.runningUsers = listOf("0", "10")
+        it.addCommandOverride(Output(DUMPSYS_PACKAGE, dumpsys))
+      }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    val result = backupService.restore("serial", backupFile, null) as Error
+
+    assertThat(result.errorCode).isEqualTo(APP_NOT_INSTALLED)
+    assertThat(adbServicesFactory.adbServices.getCommands()).containsExactly("am get-current-user", "dumpsys package com.app").inOrder()
   }
 }
 
