@@ -98,6 +98,9 @@ public class ExtractAnnotationsDriver {
         output.println();
         output.println("Optional flags:");
         output.println("--merge-zips <paths>     : Existing external annotation files to merge in");
+        output.println(
+                "--typedef-zips <paths>   : External annotation files of the classpath, to extract"
+                        + " usages of the typedefs declared there");
         output.println("--quiet                  : Don't print summary information");
         output.println(
                 "--rmtypedefs <folder>    : Remove typedef classes found in the given folder");
@@ -134,6 +137,7 @@ public class ExtractAnnotationsDriver {
         List<File> classpath = Lists.newArrayList();
         List<File> sources = Lists.newArrayList();
         List<File> mergePaths = Lists.newArrayList();
+        List<File> typedefPaths = Lists.newArrayList();
         List<File> apiFilters = null;
         List<File> rmTypeDefs = null;
         boolean verbose = true;
@@ -204,6 +208,12 @@ public class ExtractAnnotationsDriver {
                 case "--merge-zips":
                     mergePaths = getFiles(value);
                     if (mergePaths == null) {
+                        return -1;
+                    }
+                    break;
+                case "--typedef-zips":
+                    typedefPaths = getFiles(value);
+                    if (typedefPaths == null) {
                         return -1;
                     }
                     break;
@@ -327,6 +337,9 @@ public class ExtractAnnotationsDriver {
                         strictTypedefRetention,
                         sortAnnotations);
         extractor.setListIgnored(listFiltered);
+        for (File file : typedefPaths) {
+            extractor.readTypedefs(file);
+        }
 
         UastEnvironment.Configuration config =
                 UastEnvironment.Configuration.create(/* enableKotlinScripting */ false);

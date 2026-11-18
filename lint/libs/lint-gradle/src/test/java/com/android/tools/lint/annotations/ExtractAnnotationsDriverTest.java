@@ -54,6 +54,8 @@ import java.io.PrintStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 // TODO: Test functions not in classes
@@ -487,6 +489,181 @@ public class ExtractAnnotationsDriverTest {
                         + "\n");
 
         UastEnvironment.disposeApplicationEnvironment();
+        PathUtils.deleteRecursivelyIfExists(project.toPath());
+    }
+
+    @Test
+    public void testTypedefFromClasspath() throws Exception {
+        Path androidJar = TestUtils.resolvePlatformPath("android.jar");
+
+        // The library declares the typedef, so its annotations list the constants.
+        File library = createProject(typedefLibrary, androidxIntDefStub);
+        File libraryAnnotations = temporaryFolder.newFile("library-annotations.zip");
+
+        List<String> libraryArgs =
+                java.util.Arrays.asList(
+                        "--sources",
+                        new File(library, "src").getPath(),
+                        "--classpath",
+                        androidJar.toString(),
+                        "--quiet",
+                        "--output",
+                        libraryAnnotations.getPath());
+
+        assertEquals(0, new ExtractAnnotationsDriver().run(libraryArgs.toArray(new String[0])));
+
+        // The project only sees the class file of the typedef, and @IntDef has source
+        // retention, so there it is an annotation like any other.
+        File project =
+                createProject(
+                        typedefUser,
+                        kotlinTypedefUser,
+                        TestFiles.binaryStub(
+                                "libs/library.jar",
+                                Collections.singletonList(typedefLibrary),
+                                Collections.singletonList(androidxIntDefStub),
+                                true));
+        File libraryJar = new File(project, "libs/library.jar");
+
+        File output = temporaryFolder.newFile("annotations.zip");
+
+        List<String> args =
+                java.util.Arrays.asList(
+                        "--sources",
+                        new File(project, "src").getPath(),
+                        "--classpath",
+                        androidJar + pathSeparator + libraryJar,
+                        "--quiet",
+                        "--output",
+                        output.getPath());
+
+        // Without the annotations of the library, nothing says that it is a typedef.
+        assertEquals(0, new ExtractAnnotationsDriver().run(args.toArray(new String[0])));
+        assertFalse(output.exists());
+
+        List<String> argsWithTypedefs = new ArrayList<>(args);
+        argsWithTypedefs.add("--typedef-zips");
+        argsWithTypedefs.add(libraryAnnotations.getPath());
+
+        assertEquals(
+                0, new ExtractAnnotationsDriver().run(argsWithTypedefs.toArray(new String[0])));
+
+        checkPackageXml(
+                "test.pkg",
+                output,
+                ""
+                        + "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<root>\n"
+                        + "  <item name=\"test.pkg.KotlinTypedefUser void setMode(int) 0\">\n"
+                        + "    <annotation name=\"androidx.annotation.IntDef\">\n"
+                        + "      <val name=\"value\" val=\"{test.lib.Mode.A,"
+                        + " test.lib.Mode.B}\" />\n"
+                        + "      <val name=\"flag\" val=\"true\" />\n"
+                        + "    </annotation>\n"
+                        + "  </item>\n"
+                        + "  <item name=\"test.pkg.TypedefUser int getMode()\">\n"
+                        + "    <annotation name=\"androidx.annotation.IntDef\">\n"
+                        + "      <val name=\"value\" val=\"{test.lib.Mode.A,"
+                        + " test.lib.Mode.B}\" />\n"
+                        + "      <val name=\"flag\" val=\"true\" />\n"
+                        + "    </annotation>\n"
+                        + "  </item>\n"
+                        + "  <item name=\"test.pkg.TypedefUser mode\">\n"
+                        + "    <annotation name=\"androidx.annotation.IntDef\">\n"
+                        + "      <val name=\"value\" val=\"{test.lib.Mode.A,"
+                        + " test.lib.Mode.B}\" />\n"
+                        + "      <val name=\"flag\" val=\"true\" />\n"
+                        + "    </annotation>\n"
+                        + "  </item>\n"
+                        + "  <item name=\"test.pkg.TypedefUser void setMode(int) 0\">\n"
+                        + "    <annotation name=\"androidx.annotation.IntDef\">\n"
+                        + "      <val name=\"value\" val=\"{test.lib.Mode.A,"
+                        + " test.lib.Mode.B}\" />\n"
+                        + "      <val name=\"flag\" val=\"true\" />\n"
+                        + "    </annotation>\n"
+                        + "  </item>\n"
+                        + "</root>\n"
+                        + "\n");
+
+        UastEnvironment.disposeApplicationEnvironment();
+        PathUtils.deleteRecursivelyIfExists(library.toPath());
+        PathUtils.deleteRecursivelyIfExists(project.toPath());
+    }
+
+    @Test
+    public void testTypedefWithClassRetentionFromClasspath() throws Exception {
+        Path androidJar = TestUtils.resolvePlatformPath("android.jar");
+
+        File library =
+                createProject(rangedTypedefLibrary, androidxIntDefStub, androidxIntRangeStub);
+        // @IntRange has class retention, so the class file of the typedef still has it.
+        File project =
+                createProject(
+                        rangedTypedefUser,
+                        TestFiles.binaryStub(
+                                "libs/library.jar",
+                                Collections.singletonList(rangedTypedefLibrary),
+                                java.util.Arrays.asList(androidxIntDefStub, androidxIntRangeStub),
+                                true));
+        File libraryJar = new File(project, "libs/library.jar");
+
+        // The annotations of the library list the @IntRange next to the @IntDef, unless they are
+        // extracted with --skip-class-retention (as the Android Gradle plugin does). The usage
+        // gets both either way, and the @IntRange only once.
+        for (boolean skipClassRetention : new boolean[] {true, false}) {
+            File libraryAnnotations =
+                    temporaryFolder.newFile("library-annotations-" + skipClassRetention + ".zip");
+            List<String> libraryArgs =
+                    new ArrayList<>(
+                            java.util.Arrays.asList(
+                                    "--sources",
+                                    new File(library, "src").getPath(),
+                                    "--classpath",
+                                    androidJar.toString(),
+                                    "--quiet",
+                                    "--output",
+                                    libraryAnnotations.getPath()));
+            if (skipClassRetention) {
+                libraryArgs.add("--skip-class-retention");
+            }
+            assertEquals(0, new ExtractAnnotationsDriver().run(libraryArgs.toArray(new String[0])));
+
+            File output = temporaryFolder.newFile("annotations-" + skipClassRetention + ".zip");
+            List<String> args =
+                    java.util.Arrays.asList(
+                            "--sources",
+                            new File(project, "src").getPath(),
+                            "--classpath",
+                            androidJar + pathSeparator + libraryJar,
+                            "--typedef-zips",
+                            libraryAnnotations.getPath(),
+                            "--quiet",
+                            "--output",
+                            output.getPath());
+            assertEquals(0, new ExtractAnnotationsDriver().run(args.toArray(new String[0])));
+
+            checkPackageXml(
+                    "test.pkg",
+                    output,
+                    ""
+                            + "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                            + "<root>\n"
+                            + "  <item name=\"test.pkg.LevelUser void setLevel(int) 0\">\n"
+                            + "    <annotation name=\"androidx.annotation.IntDef\">\n"
+                            + "      <val name=\"value\" val=\"{test.lib.Level.LOW,"
+                            + " test.lib.Level.HIGH}\" />\n"
+                            + "    </annotation>\n"
+                            + "    <annotation name=\"androidx.annotation.IntRange\">\n"
+                            + "      <val name=\"from\" val=\"1\" />\n"
+                            + "      <val name=\"to\" val=\"2\" />\n"
+                            + "    </annotation>\n"
+                            + "  </item>\n"
+                            + "</root>\n"
+                            + "\n");
+        }
+
+        UastEnvironment.disposeApplicationEnvironment();
+        PathUtils.deleteRecursivelyIfExists(library.toPath());
         PathUtils.deleteRecursivelyIfExists(project.toPath());
     }
 
@@ -970,6 +1147,84 @@ public class ExtractAnnotationsDriverTest {
                             + "        const val KIND_A = 0\n"
                             + "        const val KIND_B = 1\n"
                             + "    }\n"
+                            + "}\n");
+
+    private final TestFile typedefLibrary =
+            TestFiles.java(
+                    ""
+                            + "package test.lib;\n"
+                            + "\n"
+                            + "import androidx.annotation.IntDef;\n"
+                            + "\n"
+                            + "import java.lang.annotation.Retention;\n"
+                            + "import java.lang.annotation.RetentionPolicy;\n"
+                            + "\n"
+                            + "@IntDef(flag = true, value = {Mode.A, Mode.B})\n"
+                            + "@Retention(RetentionPolicy.SOURCE)\n"
+                            + "public @interface Mode {\n"
+                            + "    int A = 1;\n"
+                            + "    int B = 2;\n"
+                            + "}\n");
+
+    private final TestFile typedefUser =
+            TestFiles.java(
+                    ""
+                            + "package test.pkg;\n"
+                            + "\n"
+                            + "import test.lib.Mode;\n"
+                            + "\n"
+                            + "public class TypedefUser {\n"
+                            + "    @Mode public int mode = Mode.A;\n"
+                            + "\n"
+                            + "    public void setMode(@Mode int mode) {\n"
+                            + "        this.mode = mode;\n"
+                            + "    }\n"
+                            + "\n"
+                            + "    @Mode\n"
+                            + "    public int getMode() {\n"
+                            + "        return mode;\n"
+                            + "    }\n"
+                            + "}\n");
+
+    private final TestFile kotlinTypedefUser =
+            TestFiles.kotlin(
+                    ""
+                            + "package test.pkg\n"
+                            + "\n"
+                            + "import test.lib.Mode\n"
+                            + "\n"
+                            + "class KotlinTypedefUser {\n"
+                            + "    fun setMode(@Mode mode: Int) {}\n"
+                            + "}\n");
+
+    private final TestFile rangedTypedefLibrary =
+            TestFiles.java(
+                    ""
+                            + "package test.lib;\n"
+                            + "\n"
+                            + "import androidx.annotation.IntDef;\n"
+                            + "import androidx.annotation.IntRange;\n"
+                            + "\n"
+                            + "import java.lang.annotation.Retention;\n"
+                            + "import java.lang.annotation.RetentionPolicy;\n"
+                            + "\n"
+                            + "@IntDef({Level.LOW, Level.HIGH})\n"
+                            + "@IntRange(from = 1, to = 2)\n"
+                            + "@Retention(RetentionPolicy.SOURCE)\n"
+                            + "public @interface Level {\n"
+                            + "    int LOW = 1;\n"
+                            + "    int HIGH = 2;\n"
+                            + "}\n");
+
+    private final TestFile rangedTypedefUser =
+            TestFiles.java(
+                    ""
+                            + "package test.pkg;\n"
+                            + "\n"
+                            + "import test.lib.Level;\n"
+                            + "\n"
+                            + "public class LevelUser {\n"
+                            + "    public void setLevel(@Level int level) {}\n"
                             + "}\n");
 
     private final TestFile longDefTest =

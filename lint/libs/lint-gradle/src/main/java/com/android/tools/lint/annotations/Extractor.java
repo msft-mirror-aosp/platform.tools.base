@@ -64,6 +64,7 @@ import com.intellij.lang.java.JavaLanguage;
 import com.intellij.psi.PsiAnnotation;
 import com.intellij.psi.PsiAnnotationMemberValue;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiCompiledElement;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiFile;
@@ -131,6 +132,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.jar.JarOutputStream;
@@ -232,6 +234,12 @@ public class Extractor {
                     .build();
 
     @NonNull private final Map<String, List<AnnotationData>> types = new HashMap<>();
+
+    /**
+     * Typedefs of compiled classes, read from external annotation files: maps an annotation class
+     * to the typedef annotations (such as {@code @IntDef}) that it was declared with.
+     */
+    @NonNull private final Map<String, List<AnnotationData>> compiledTypedefs = new HashMap<>();
 
     @NonNull private final Set<String> irrelevantAnnotations = new HashSet<>();
 
@@ -829,6 +837,13 @@ public class Extractor {
         // See if this annotation is itself annotated.
         // We only support a single level of IntDef type annotations, not arbitrary nesting
         PsiClass resolved = annotation.resolve();
+        // Typedef annotations such as @IntDef have source retention, so the class file of a
+        // typedef does not have them: use the ones that the external annotations of the
+        // classpath list for the class.
+        List<AnnotationData> compiledTypedef =
+                resolved == null || resolved instanceof PsiCompiledElement
+                        ? compiledTypedefs.get(typeName)
+                        : null;
         if (resolved != null) {
             PsiModifierList modifierList = resolved.getModifierList();
             if (modifierList != null) {
@@ -849,10 +864,23 @@ public class Extractor {
                         }
                     }
                 }
-                if (match) {
+                if (match && compiledTypedef == null) {
                     return true;
                 }
             }
+        }
+        if (compiledTypedef != null) {
+            // The class file has the annotations with class retention, such as @IntRange, which
+            // external annotations written with --skip-class-retention leave out: add the ones
+            // that the external annotations do not list.
+            List<AnnotationData> typedef = new ArrayList<>(compiledTypedef);
+            for (AnnotationData data : types.getOrDefault(typeName, Collections.emptyList())) {
+                if (compiledTypedef.stream().noneMatch(d -> d.name.equals(data.name))) {
+                    typedef.add(data);
+                }
+            }
+            types.put(typeName, typedef);
+            return true;
         }
 
         irrelevantAnnotations.add(typeName);
@@ -1078,20 +1106,54 @@ public class Extractor {
     }
 
     public void mergeExisting(@NonNull File file) {
+        readExisting(file, this::mergeDocument);
+    }
+
+    /**
+     * Reads the typedefs that existing external annotations (an .xml file, a .zip or .jar file of
+     * them such as the ones that this class writes, or a directory) declare for classes on the
+     * classpath. Without them, a usage of a typedef that is not declared in the sources is not
+     * extracted: typedef annotations such as {@code @IntDef} have source retention, so the class
+     * file of the typedef does not say that it is one.
+     */
+    public void readTypedefs(@NonNull File file) {
+        readExisting(file, this::readTypedefs);
+    }
+
+    private void readTypedefs(@NonNull Document document) {
+        for (Element item : getChildren(document.getDocumentElement())) {
+            String signature = item.getAttribute(ATTR_NAME);
+            if (signature.isEmpty() || signature.indexOf(' ') != -1) {
+                continue; // not a class
+            }
+            List<AnnotationData> typedef = new ArrayList<>(2);
+            for (Element annotationElement : getChildren(item)) {
+                String name = annotationElement.getAttribute(ATTR_NAME);
+                if (isNestedAnnotation(name)) {
+                    typedef.add(copyAnnotation(name, annotationElement));
+                }
+            }
+            if (!typedef.isEmpty()) {
+                compiledTypedefs.put(signature, typedef);
+            }
+        }
+    }
+
+    private void readExisting(@NonNull File file, @NonNull Consumer<Document> reader) {
         if (file.isDirectory()) {
             File[] files = file.listFiles();
             if (files != null) {
                 for (File child : files) {
-                    mergeExisting(child);
+                    readExisting(child, reader);
                 }
             }
         } else if (file.isFile()) {
             if (file.getPath().endsWith(DOT_JAR) || file.getPath().endsWith(DOT_ZIP)) {
-                mergeFromJar(file);
+                readFromJar(file, reader);
             } else if (file.getPath().endsWith(DOT_XML)) {
                 try {
                     String xml = FilesKt.readText(file, Charsets.UTF_8);
-                    mergeAnnotationsXml(file.getPath(), xml);
+                    readAnnotationsXml(file.getPath(), xml, reader);
                 } catch (Exception e) {
                     error("Aborting: I/O problem during transform: " + e);
                 }
@@ -1099,8 +1161,8 @@ public class Extractor {
         }
     }
 
-    private void mergeFromJar(@NonNull File jar) {
-        // Reads in an existing annotations jar and merges in entries found there
+    private void readFromJar(@NonNull File jar, @NonNull Consumer<Document> reader) {
+        // Reads in an existing annotations jar, for example to merge in entries found there
         // with the annotations analyzed from source.
         JarInputStream zis = null;
         try {
@@ -1112,7 +1174,7 @@ public class Extractor {
                 if (entry.getName().endsWith(".xml")) {
                     byte[] bytes = readAllBytes(zis, entry);
                     String xml = new String(bytes, Charsets.UTF_8);
-                    mergeAnnotationsXml(jar.getPath() + ": " + entry, xml);
+                    readAnnotationsXml(jar.getPath() + ": " + entry, xml, reader);
                 }
                 entry = zis.getNextEntry();
             }
@@ -1127,12 +1189,13 @@ public class Extractor {
         }
     }
 
-    private void mergeAnnotationsXml(@NonNull String path, @NonNull String xml) {
+    private void readAnnotationsXml(
+            @NonNull String path, @NonNull String xml, @NonNull Consumer<Document> reader) {
         try {
             Document document = XmlUtils.parseDocument(xml, false);
-            mergeDocument(document);
+            reader.accept(document);
         } catch (Exception e) {
-            String message = "Failed to merge " + path + ": " + e;
+            String message = "Failed to read " + path + ": " + e;
             if (e instanceof SAXParseException) {
                 SAXParseException spe = (SAXParseException) e;
                 message =
@@ -1701,18 +1764,24 @@ public class Extractor {
             }
             annotation = new AnnotationData(SUPPORT_NULLABLE);
         } else {
-            List<Element> children = getChildren(annotationElement);
-            if (children.isEmpty()) {
-                return new AnnotationData(name);
-            }
-            List<String> attributeStrings = new ArrayList<>();
-            for (Element valueElement : children) {
-                attributeStrings.add(valueElement.getAttribute(ATTR_NAME));
-                attributeStrings.add(valueElement.getAttribute(ATTR_VAL));
-            }
-            annotation = new AnnotationData(name, attributeStrings.toArray(new String[0]));
+            annotation = copyAnnotation(name, annotationElement);
         }
         return annotation;
+    }
+
+    /** Creates the annotation with the attributes of the element as they are. */
+    @NonNull
+    private AnnotationData copyAnnotation(@NonNull String name, @NonNull Element element) {
+        List<Element> children = getChildren(element);
+        if (children.isEmpty()) {
+            return new AnnotationData(name);
+        }
+        List<String> attributeStrings = new ArrayList<>();
+        for (Element valueElement : children) {
+            attributeStrings.add(valueElement.getAttribute(ATTR_NAME));
+            attributeStrings.add(valueElement.getAttribute(ATTR_VAL));
+        }
+        return new AnnotationData(name, attributeStrings.toArray(new String[0]));
     }
 
     private String removeFiltered(String value) {
