@@ -273,6 +273,7 @@ class NativeBuildOutputClassifier(val send: (Message) -> Unit) : LineOutputStrea
       diagnosticLines = mutableListOf()
       details = null
     }
+    state = NOT_IN_ERROR_OR_WARNING
   }
 
   /** Finish work by sending last accumulated Diagnostic. */

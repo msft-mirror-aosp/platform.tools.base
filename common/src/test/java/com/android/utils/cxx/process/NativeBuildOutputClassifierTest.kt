@@ -638,6 +638,74 @@ class NativeBuildOutputClassifierTest {
     )
   }
 
+  @Test
+  fun `flush resets state for subsequent note and normal diagnostics`() {
+    val messages = mutableListOf<NativeBuildOutputClassifier.Message>()
+    val classifier = NativeBuildOutputClassifier { messages.add(it) }
+
+    classifier.consume("/path/to/app.cpp:5:3: error: first error")
+    classifier.consume("  bar(b);")
+    classifier.flush()
+
+    Truth.assertThat(messages).hasSize(1)
+    Truth.assertThat(messages[0].classification).isEqualTo(NativeToolLineClassification.CLANG_COMPILER_ERROR)
+    Truth.assertThat(messages[0].lines).containsExactly("/path/to/app.cpp:5:3: error: first error", "  bar(b);").inOrder()
+
+    // A NONE line after flush must not be captured into the next diagnostic.
+    classifier.consume("unrelated output after flush")
+    // A standalone informational note after flush must start a new main diagnostic.
+    classifier.consume("/path/to/app.cpp:1:13: note: standalone note after flush")
+    classifier.consume("extern void bar(const int*);")
+    classifier.flush()
+
+    Truth.assertThat(messages).hasSize(2)
+    Truth.assertThat(messages[1].classification).isEqualTo(NativeToolLineClassification.CLANG_COMPILER_INFORMATIONAL)
+    Truth.assertThat(messages[1].lines)
+      .containsExactly(
+        "/path/to/app.cpp:1:13: note: standalone note after flush",
+        "extern void bar(const int*);",
+      )
+      .inOrder()
+
+    // Another NONE line after flush must not leak into a subsequent warning.
+    classifier.consume("another unrelated output line")
+    classifier.consume("/path/to/app.cpp:10:2: warning: subsequent warning")
+    classifier.flush()
+
+    Truth.assertThat(messages).hasSize(3)
+    Truth.assertThat(messages[2].classification).isEqualTo(NativeToolLineClassification.CLANG_COMPILER_WARNING)
+    Truth.assertThat(messages[2].lines).containsExactly("/path/to/app.cpp:10:2: warning: subsequent warning").inOrder()
+  }
+
+  @Test
+  fun `close resets state for subsequent diagnostics`() {
+    val messages = mutableListOf<NativeBuildOutputClassifier.Message>()
+    val classifier = NativeBuildOutputClassifier { messages.add(it) }
+
+    classifier.consume("/path/to/app.cpp:5:3: error: first error")
+    classifier.close()
+
+    Truth.assertThat(messages).hasSize(1)
+    Truth.assertThat(messages[0].classification).isEqualTo(NativeToolLineClassification.CLANG_COMPILER_ERROR)
+    Truth.assertThat(messages[0].lines).containsExactly("/path/to/app.cpp:5:3: error: first error").inOrder()
+
+    classifier.consume("unrelated output after close")
+    classifier.consume("/path/to/app.cpp:2:1: note: note after close")
+    classifier.close()
+
+    Truth.assertThat(messages).hasSize(2)
+    Truth.assertThat(messages[1].classification).isEqualTo(NativeToolLineClassification.CLANG_COMPILER_INFORMATIONAL)
+    Truth.assertThat(messages[1].lines).containsExactly("/path/to/app.cpp:2:1: note: note after close").inOrder()
+
+    classifier.consume("more unrelated output after close")
+    classifier.consume("/path/to/app.cpp:3:1: error: error after close")
+    classifier.close()
+
+    Truth.assertThat(messages).hasSize(3)
+    Truth.assertThat(messages[2].classification).isEqualTo(NativeToolLineClassification.CLANG_COMPILER_ERROR)
+    Truth.assertThat(messages[2].lines).containsExactly("/path/to/app.cpp:3:1: error: error after close").inOrder()
+  }
+
   private fun assertClassification(input: String, expected: String?) {
     val lines = input.split("\n")
     var result = ""
