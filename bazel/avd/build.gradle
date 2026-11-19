@@ -5,11 +5,21 @@ apply plugin: 'com.google.protobuf'
 sourceSets {
     main.java.srcDir 'src'
     sample.java.srcDir 'sample'
+    launcher.java.srcDir 'launcher/java'
+    launcherTest.java.srcDir 'launcher/javatests'
     snapshot.java.srcDir 'snapshot/java'
     snapshotTest {
         java.srcDir 'snapshot/javatests'
         proto {
             srcDir 'snapshot/javatests'
+        }
+    }
+}
+
+kotlin {
+    target {
+        compilations.named('launcherTest') {
+            associateWith(compilations.named('launcher').get())
         }
     }
 }
@@ -24,6 +34,12 @@ dependencies {
     implementation libs.junit
     sampleImplementation sourceSets.main.output
     sampleImplementation libs.junit
+    launcherImplementation sourceSets.snapshot.output
+    launcherTestImplementation sourceSets.launcher.output
+    launcherTestImplementation sourceSets.snapshot.output
+    launcherTestImplementation sourceSets.snapshotTest.output
+    launcherTestImplementation libs.junit
+    launcherTestImplementation libs.protobuf
     snapshotImplementation libs.protobuf
     snapshotTestImplementation sourceSets.snapshot.output
     snapshotTestImplementation libs.junit

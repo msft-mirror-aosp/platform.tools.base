@@ -25,31 +25,6 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.charset.StandardCharsets
-import kotlin.system.exitProcess
-
-/**
- * Command-line entry point for an application that patches a binary Protocol Buffers file.
- *
- * This tool replaces substrings within string fields without requiring a schema. The replacements are applied sequentially in the order
- * they are provided. For instance, a replacement chain of "a" -> "b" followed by "b" -> "c" will ultimately transform all "a"s into "c"s.
- *
- * @param args Command-line arguments: <file_path> "<old1>" "<new1>" ["<old2>" "<new2>"]...
- */
-fun main(args: Array<String>) {
-  // Must have a file path and at least one pair of <old_string> <new_string>.
-  // The number of arguments after the file path must be even.
-  if (args.size < 3 || (args.size - 1) % 2 != 0) {
-    System.err.println("Error: Invalid arguments.")
-    System.err.println("Usage: proto-patcher.jar <file_path> \"<old1>\" \"<new1>\" [\"<old2>\" \"<new2>\"]...")
-    exitProcess(1)
-  }
-
-  val targetFile = File(args[0])
-  // Create a map of old_string -> new_string from the arguments.
-  val replacements = args.drop(1).chunked(2).associate { it[0] to it[1] }
-
-  patchProtoFile(targetFile, replacements)
-}
 
 /**
  * Replaces substrings within string fields in a binary protobuf file without a schema. This function reads the target file, performs the

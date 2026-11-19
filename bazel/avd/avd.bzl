@@ -47,8 +47,9 @@ def _avd_impl(ctx):
             "%snapshot_dir_path%": snapshot_output.path,
             "%snapshot_dir_short_path%": snapshot_output.short_path,
             "%emulator_path%": emulator.path,
-            "%proto_patcher_path%": ctx.file._proto_patcher.path,
-            "%proto_patcher_short_path%": ctx.file._proto_patcher.short_path,
+            "%emulator_short_path%": emulator.short_path,
+            "%launcher_jar_path%": ctx.file._launcher.path,
+            "%launcher_jar_short_path%": ctx.file._launcher.short_path,
             "%java_bin_path%": java_bin_path,
         },
     )
@@ -58,7 +59,7 @@ def _avd_impl(ctx):
                 ctx.files.emulator +
                 ctx.files.platform +
                 ctx.files._platform_tools +
-                ctx.files._proto_patcher +
+                ctx.files._launcher +
                 ctx.files.image +
                 java_runtime.files.to_list(),
     )
@@ -90,8 +91,8 @@ _avd = rule(
         "_platform_tools": attr.label(
             default = "//prebuilts/studio/sdk:platform-tools",
         ),
-        "_proto_patcher": attr.label(
-            default = "//tools/base/bazel/avd/snapshot:proto-patcher_deploy.jar",
+        "_launcher": attr.label(
+            default = "//tools/base/bazel/avd/launcher:emulator-launcher_deploy.jar",
             allow_single_file = True,
         ),
         "image": attr.label(
