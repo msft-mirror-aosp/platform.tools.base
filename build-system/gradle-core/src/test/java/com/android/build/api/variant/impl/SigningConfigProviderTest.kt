@@ -17,6 +17,8 @@
 package com.android.build.api.variant.impl
 
 import com.android.build.api.variant.SigningConfigInfo
+import com.android.build.gradle.internal.dsl.SigningConfig as DslSigningConfig
+import com.android.build.gradle.internal.services.createDslServices
 import com.android.build.gradle.internal.services.createVariantPropertiesApiServices
 import com.google.common.truth.Truth.assertThat
 import java.io.File
@@ -126,5 +128,66 @@ class SigningConfigProviderTest {
     // Only when we resolve the property values should the provider be evaluated
     assertThat(signingConfigImpl.storeFile.get().absolutePath).isEqualTo(expectedStoreFile.absolutePath)
     assertThat(slowFetchCalled).isTrue()
+  }
+
+  @Test
+  fun testFromProviderClearsNameWhenOverridingDslSigningConfig() {
+    val dslServices = createDslServices()
+    val dslSigningConfig = dslServices.newDecoratedInstance(DslSigningConfig::class.java, "release", dslServices)
+    dslSigningConfig.enableV3Signing = true
+
+    val services = createVariantPropertiesApiServices()
+    val signingConfigImpl = SigningConfigImpl(dslSigningConfig, services, 28, null)
+
+    assertThat(signingConfigImpl.name).isEqualTo("release")
+    assertThat(signingConfigImpl.hasConfig()).isTrue()
+
+    var providerEvaluated = false
+    val provider = services.provider {
+      providerEvaluated = true
+      SigningConfigInfo(
+        storeFile = File("/path/to/test.keystore"),
+        storePassword = "testStorePassword",
+        keyAlias = "testKeyAlias",
+        keyPassword = "testKeyPassword",
+        storeType = "JKS",
+      )
+    }
+    signingConfigImpl.from(provider)
+
+    assertThat(signingConfigImpl.name).isNull()
+    assertThat(signingConfigImpl.hasConfig()).isTrue()
+    assertThat(providerEvaluated).isFalse()
+    assertThat(signingConfigImpl.enableV3Signing.get()).isTrue()
+    assertThat(signingConfigImpl.storeFile.get().absolutePath).isEqualTo(File("/path/to/test.keystore").absolutePath)
+    assertThat(providerEvaluated).isTrue()
+  }
+
+  @Test
+  fun testFromDslSigningConfigRestoresNameAndClearsProviderState() {
+    val dslServices = createDslServices()
+    val incompleteDsl = dslServices.newDecoratedInstance(DslSigningConfig::class.java, "incompleteRelease", dslServices)
+
+    val services = createVariantPropertiesApiServices()
+    val signingConfigImpl = SigningConfigImpl(null, services, 28, null)
+    signingConfigImpl.from(
+      services.provider {
+        SigningConfigInfo(
+          storeFile = File("/path/to/test.keystore"),
+          storePassword = "testStorePassword",
+          keyAlias = "testKeyAlias",
+          keyPassword = "testKeyPassword",
+          storeType = "JKS",
+        )
+      }
+    )
+
+    assertThat(signingConfigImpl.name).isNull()
+
+    signingConfigImpl.from(incompleteDsl)
+
+    assertThat(signingConfigImpl.name).isEqualTo("incompleteRelease")
+    assertThat(signingConfigImpl.hasConfig()).isTrue()
+    assertThat(signingConfigImpl.storeFile.orNull).isNull()
   }
 }

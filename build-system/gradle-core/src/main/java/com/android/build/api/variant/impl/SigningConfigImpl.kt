@@ -37,7 +37,7 @@ class SigningConfigImpl(
   private var hasProvider = false
 
   val name: String?
-    get() = dslSigningConfig?.name
+    get() = if (hasProvider) null else dslSigningConfig?.name
 
   @Deprecated(message = "Use from(SigningConfig) instead", replaceWith = ReplaceWith("from(signingConfig)"))
   override fun setConfig(signingConfig: com.android.build.api.dsl.SigningConfig) {
@@ -46,7 +46,8 @@ class SigningConfigImpl(
 
   override fun from(signingConfig: com.android.build.api.dsl.SigningConfig) {
     dslSigningConfig = signingConfig as com.android.build.gradle.internal.dsl.SigningConfig
-    createSigningConfigInfo(signingConfig)?.let { configProvider.set(it) }
+    hasProvider = false
+    configProvider.set(createSigningConfigInfo(signingConfig))
   }
 
   override fun from(provider: Provider<com.android.build.api.variant.SigningConfigInfo>) {
