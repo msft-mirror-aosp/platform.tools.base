@@ -2526,6 +2526,41 @@ class InferredThreadDetectorTest : AbstractCheckTest() {
       )
   }
 
+  fun `test argument is blamed for what a lambda's checked call does with it`() {
+    // Only the constraint of `checked` mentions `n` in the lambda.
+    lint()
+      .files(
+        kotlin(
+            """
+            package test.pkg
+            import androidx.annotation.UiThread
+            import androidx.annotation.WorkerThread
+
+            interface Node { fun touch() }
+            class Bg : Node { @WorkerThread override fun touch() {} }
+            @UiThread fun checked(n: Node) { n.touch() }
+            fun interface Action { fun run() }
+            fun runIt(a: Action) { a.run() }
+            fun f(n: Node) = runIt(Action { checked(n) })
+            fun test(bg: Bg) = f(bg)
+            """
+              .trimIndent()
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/Node.kt:11: Error: Argument must allow calling touch() from @{Main,Ui}Thread, but that call is requiring @WorkerThread [ThreadConstraint]
+        fun test(bg: Bg) = f(bg)
+                             ~~
+        1 error
+        """
+          .trimIndent()
+      )
+  }
+
   // Test reduced from org.locationtech.jts.geom.Geometry.java
   fun testSymbolExplosion() {
     lint()

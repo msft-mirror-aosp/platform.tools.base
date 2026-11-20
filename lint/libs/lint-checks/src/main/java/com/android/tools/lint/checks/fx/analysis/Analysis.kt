@@ -2043,7 +2043,7 @@ private fun <FX> Subst<FX>.gc(roots: Collection<Type<FX>>): Subst<FX> {
       is Type.Ellipsis -> visit(t.element)
       is Type.Lambda -> { // all lambdas are monomorphic and do not introduce type variables
         visit(t.body.value)
-        t.body.effect.invocations?.forEach(::visit)
+        t.body.effect.terms().forEach(::visit)
       }
       is Type.SpecializedMethodRef -> visit(t.receiver)
       is Type.Union -> t.cases.forEach(::visit)
