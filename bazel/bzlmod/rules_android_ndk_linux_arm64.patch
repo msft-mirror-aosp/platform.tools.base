@@ -1,0 +1,62 @@
+diff --git a/BUILD.ndk_root.tpl b/BUILD.ndk_root.tpl
+index 2e7d213..8f3c42a 100644
+--- a/BUILD.ndk_root.tpl
++++ b/BUILD.ndk_root.tpl
+@@ -15,6 +15,7 @@ alias(
+ # Loop over TARGET_SYSTEM_NAMES and define all toolchain targets.
+ [toolchain(
+     name = "toolchain_%s" % target_system_name,
++    exec_compatible_with = {exec_compatible_with},
+     target_compatible_with = [
+         "@platforms//os:android",
+         CPU_CONSTRAINT[target_system_name],
+diff --git a/rules.bzl b/rules.bzl
+index 6f12d84..c8921a1 100644
+--- a/rules.bzl
++++ b/rules.bzl
+@@ -33,12 +33,15 @@ def _android_ndk_repository_impl(ctx):
+     is_windows = False
+     executable_extension = ""
+     if ctx.os.name == "linux":
+         clang_directory = "toolchains/llvm/prebuilt/linux-x86_64"
++        exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"]
+     elif ctx.os.name == "mac os x":
+         # Note: darwin-x86_64 does indeed contain fat binaries with arm64 slices, too.
+         clang_directory = "toolchains/llvm/prebuilt/darwin-x86_64"
++        exec_compatible_with = ["@platforms//os:macos"]
+     elif ctx.os.name.startswith("windows"):
+         clang_directory = "toolchains/llvm/prebuilt/windows-x86_64"
++        exec_compatible_with = ["@platforms//os:windows", "@platforms//cpu:x86_64"]
+         is_windows = True
+         executable_extension = ".exe"
+     else:
+@@ -50,23 +53,22 @@ def _android_ndk_repository_impl(ctx):
+ 
+     api_level = ctx.attr.api_level or 31
+ 
+-    result = ctx.execute([clang_directory + "/bin/clang", "--print-resource-dir"])
+-    if result.return_code != 0:
+-        fail("Failed to execute clang: %s" % result.stderr)
+-    stdout = result.stdout.strip()
+-    if is_windows:
+-        stdout = stdout.replace("\\", "/")
+-    clang_resource_directory = stdout.split(clang_directory)[1].strip("/")
++    clang_lib_subdir = "lib/clang" if ctx.path(clang_directory + "/lib/clang").exists else "lib64/clang"
++    clang_lib_dirs = [p for p in ctx.path(clang_directory + "/" + clang_lib_subdir).readdir() if p.is_dir]
++    if len(clang_lib_dirs) != 1:
++        fail("Expected exactly one directory under %s/%s, got: %s" % (clang_directory, clang_lib_subdir, clang_lib_dirs))
++    clang_resource_directory = clang_lib_subdir + "/" + clang_lib_dirs[0].basename
+ 
+     # Use a label relative to the workspace from which this repository rule came
+     # to get the workspace name.
+     repository_name = ctx.attr._build.workspace_name
+ 
+     ctx.template(
+         "BUILD.bazel",
+         ctx.attr._template_ndk_root,
+         {
+             "{clang_directory}": clang_directory,
++            "{exec_compatible_with}": repr(exec_compatible_with),
+         },
+         executable = False,
+     )

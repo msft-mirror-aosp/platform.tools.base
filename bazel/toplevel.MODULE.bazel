@@ -388,6 +388,17 @@ register_toolchains("@androidsdk//:sdk-toolchain", "@androidsdk//:all")
 register_toolchains("@bazel_skylib//toolchains/unittest:cmd_toolchain", "@bazel_skylib//toolchains/unittest:bash_toolchain")
 
 bazel_dep(name = "rules_android_ndk", version = "0.1.5")
+single_version_override(
+    module_name = "rules_android_ndk",
+    patch_strip = 1,
+    patches = [
+        # Avoid executing linux-x86_64/bin/clang --print-resource-dir during repo fetch
+        # (which fails on linux-arm64 hosts) and constrain NDK toolchains to their host arch.
+        "//tools/base/bazel/bzlmod:rules_android_ndk_linux_arm64.patch",
+    ],
+    version = "0.1.5",
+)
+
 bazel_dep(name = "perfetto", version = "59.1")
 archive_override(
     module_name = "perfetto",
