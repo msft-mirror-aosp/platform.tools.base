@@ -20,6 +20,7 @@ import com.android.template.engine.impl.methodhandlers.ToAndroidPackageSegment
 import com.android.template.engine.impl.methodhandlers.ToJavaClassName
 import com.android.template.engine.impl.methodhandlers.ToJavaPackageSegment
 import com.android.template.engine.impl.methodhandlers.ToJavaPropertyValue
+import com.android.template.engine.impl.methodhandlers.ToKotlinIdentifier
 import com.android.template.engine.impl.methodhandlers.ToLower
 
 internal interface StringInterpolationMethodHandler {
@@ -34,7 +35,15 @@ internal interface StringInterpolationMethodHandler {
 
   companion object {
     val allKnownHandlers =
-      listOf(Replace(), ToLower(), ToJavaPropertyValue(), ToAndroidPackageSegment(), ToJavaPackageSegment(), ToJavaClassName())
+      listOf(
+        Replace(),
+        ToLower(),
+        ToJavaPropertyValue(),
+        ToAndroidPackageSegment(),
+        ToJavaPackageSegment(),
+        ToJavaClassName(),
+        ToKotlinIdentifier(),
+      )
 
     /** Array of all [StringInterpolationMethodHandler] names */
     private val allKnownHandlersSortedNames by lazy { allKnownHandlers.map { it.name }.sorted().toTypedArray() }

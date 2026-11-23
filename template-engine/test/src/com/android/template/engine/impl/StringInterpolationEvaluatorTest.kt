@@ -84,6 +84,18 @@ class StringInterpolationEvaluatorTest {
   }
 
   @Test
+  fun `evaluate toKotlinIdentifier`() {
+    val evaluator = StringInterpolationEvaluator("\${namespace.toKotlinIdentifier()}", mapOf("namespace" to "com.example.in.val"))
+    assertThat(evaluator.evaluate()).isEqualTo("com.example.`in`.`val`")
+  }
+
+  @Test
+  fun `evaluate chained toJavaPackageSegment and toKotlinIdentifier`() {
+    val evaluator = StringInterpolationEvaluator("com.example.\${name.toJavaPackageSegment().toKotlinIdentifier()}", mapOf("name" to "In"))
+    assertThat(evaluator.evaluate()).isEqualTo("com.example.`in`")
+  }
+
+  @Test
   fun `evaluate replace with variable arguments`() {
     val evaluator =
       StringInterpolationEvaluator("\${namespace.replace(old, new)}", mapOf("namespace" to "com.example.app", "old" to ".", "new" to "/"))
@@ -163,6 +175,17 @@ class StringInterpolationEvaluatorTest {
       .hasMessageThat()
       .contains(
         "Error evaluating expression '\${id.toAndroidPackageSegment(\"1\")}' at position 5: Method 'toAndroidPackageSegment' expects 0 arguments"
+      )
+  }
+
+  @Test
+  fun `evaluate throws on wrong toKotlinIdentifier argument count`() {
+    val evaluator = StringInterpolationEvaluator("\${id.toKotlinIdentifier(\"1\")}", mapOf("id" to "ABC"))
+    val exception = assertThrows(StringInterpolationException::class.java) { evaluator.evaluate() }
+    assertThat(exception)
+      .hasMessageThat()
+      .contains(
+        "Error evaluating expression '\${id.toKotlinIdentifier(\"1\")}' at position 5: Method 'toKotlinIdentifier' expects 0 arguments"
       )
   }
 }
