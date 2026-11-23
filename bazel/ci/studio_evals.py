@@ -5,6 +5,7 @@ from tools.base.bazel.ci import bazel
 from tools.base.bazel.ci import studio
 
 _FLAGS = [
+    '--keep_going',
     '--nozip_undeclared_test_outputs',
     '--test_timeout=3600',
     '--nocache_test_results',

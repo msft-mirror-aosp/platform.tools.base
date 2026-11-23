@@ -223,3 +223,15 @@ py_test(
         "@absl-py//absl/testing:absltest",
     ],
 )
+
+py_test(
+    name = "studio_evals_test",
+    srcs = ["studio_evals_test.py"],
+    deps = [
+        ":bazel",
+        ":fake_build_env",
+        ":studio",
+        ":studio_evals",
+        "@absl-py//absl/testing:absltest",
+    ],
+)
