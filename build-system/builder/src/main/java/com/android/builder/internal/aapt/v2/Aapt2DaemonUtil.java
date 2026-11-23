@@ -55,8 +55,26 @@ public class Aapt2DaemonUtil {
         request(writer, "quit", Collections.emptyList());
     }
 
+    private static void validateDaemonToken(@NonNull String token) {
+        if (token.isEmpty()) {
+            throw Aapt2Exception.create(null, "AAPT2 daemon argument must not be empty");
+        }
+        if (token.indexOf('\n') >= 0 || token.indexOf('\r') >= 0 || token.indexOf('\0') >= 0) {
+            throw Aapt2Exception.create(
+                    null,
+                    "AAPT2 daemon argument contains an illegal control character: "
+                            + token.replace("\n", "\\n")
+                                    .replace("\r", "\\r")
+                                    .replace("\0", "\\0"));
+        }
+    }
+
     private static void request(Writer writer, String command, Iterable<String> args)
             throws IOException {
+        validateDaemonToken(command);
+        for (String s : args) {
+            validateDaemonToken(s);
+        }
         writer.write(command);
         writer.write('\n');
         for (String s : args) {
