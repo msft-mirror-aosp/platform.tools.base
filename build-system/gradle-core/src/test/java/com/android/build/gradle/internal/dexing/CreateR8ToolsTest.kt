@@ -18,6 +18,7 @@ package com.android.build.gradle.internal.dexing
 
 import com.android.build.gradle.internal.services.R8ClassloaderBuildService
 import com.android.build.gradle.internal.tasks.testR8Jar
+import com.android.build.gradle.internal.tasks.withTestR8ClassLoader
 import com.android.builder.dexing.ClassFileInputs
 import com.android.builder.dexing.DexArchiveBuilder
 import com.android.builder.dexing.DexArchiveBuilderException
@@ -67,7 +68,7 @@ class CreateR8ToolsTest {
 
   @Test
   fun withIsolatedClassLoader_usesImplementationFromThatLoader() {
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val r8Tools = createR8Tools(isolatedLoader)
 
       // Loaded by the isolated loader, so it runs the R8 in that loader...
@@ -92,7 +93,7 @@ class CreateR8ToolsTest {
     val sourceJar = temporaryFolder.root.toPath().resolve("source.jar")
     TestInputsGenerator.jarWithEmptyClasses(sourceJar, listOf("test/Source"))
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val r8Tools = createR8Tools(isolatedLoader)
       assertThat(r8Tools.javaClass.classLoader).isSameInstanceAs(isolatedLoader)
 
@@ -121,7 +122,7 @@ class CreateR8ToolsTest {
     val keepRules = tmp.resolve("keep_rules.txt")
     val l8DexDir = temporaryFolder.newFolder("l8_dex").toPath()
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val r8Tools = createR8Tools(isolatedLoader)
       assertThat(r8Tools.javaClass.classLoader).isSameInstanceAs(isolatedLoader)
 
@@ -321,7 +322,7 @@ class CreateR8ToolsTest {
     val desugarLibConfig = TestUtils.getDesugarLibConfigContent()
     val direct = R8ToolsImpl()
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val isolated = createR8Tools(isolatedLoader)
       assertThat(isolated.javaClass.classLoader).isSameInstanceAs(isolatedLoader)
 
@@ -352,7 +353,7 @@ class CreateR8ToolsTest {
     }
     val dexDir = temporaryFolder.newFolder("dex").toPath()
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val r8Tools = createR8Tools(isolatedLoader)
       r8Tools.createClassFileProviderFactory(listOf(androidJar)).use { bootclasspath ->
         r8Tools.createClassFileProviderFactory(emptyList()).use { classpath ->
@@ -398,7 +399,7 @@ class CreateR8ToolsTest {
     writeClassUsingOptional(inputJar)
     val mergedDir = temporaryFolder.newFolder("merged").toPath()
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val r8Tools = createR8Tools(isolatedLoader)
       val dexDir = dexWith(r8Tools, androidJar, inputJar, "dex")
 
@@ -428,7 +429,7 @@ class CreateR8ToolsTest {
     val inputJar = temporaryFolder.root.toPath().resolve("input.jar")
     writeClassUsingOptional(inputJar)
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       val r8Tools = createR8Tools(isolatedLoader)
       val dexDir = dexWith(r8Tools, androidJar, inputJar, "dex")
 
@@ -465,7 +466,7 @@ class CreateR8ToolsTest {
     val androidJar = TestUtils.resolvePlatformPath("android.jar", TestUtils.TestType.AGP)
     val outputDir = temporaryFolder.newFolder("global_synthetics").toPath()
 
-    R8ClassloaderBuildService.createClassLoader(setOf(testR8Jar)).use { isolatedLoader ->
+    withTestR8ClassLoader { isolatedLoader ->
       createR8Tools(isolatedLoader).generateGlobalSynthetics(listOf(androidJar), 21, outputDir)
     }
 

@@ -418,6 +418,7 @@ class DexArchiveBuilderDelegateDesugaringTest {
       taskPath = "",
       analyticsService = FakeObjectFactory.factory.property(AnalyticsService::class.java).value(FakeNoOpAnalyticsService()),
       r8Classpath = setOf(testR8Jar),
+      r8ClassloaderBuildService = testR8ClassloaderBuildServiceProperty(),
     )
   }
 

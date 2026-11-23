@@ -143,7 +143,7 @@ class D8BundleMainDexListTaskTest {
               get() = FakeConfigurableFileCollection(testR8Jar)
 
             override val r8ClassloaderBuildService: Property<R8ClassloaderBuildService>
-              get() = FakeGradleProperty()
+              get() = testR8ClassloaderBuildServiceProperty()
 
             override val projectPath: Property<String>
               get() = FakeGradleProperty("projectName")

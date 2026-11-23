@@ -26,7 +26,6 @@ import com.android.build.gradle.internal.fixtures.FakeNoOpAnalyticsService
 import com.android.build.gradle.internal.fixtures.FakeObjectFactory
 import com.android.build.gradle.internal.fixtures.ProjectFactory
 import com.android.build.gradle.internal.profile.AnalyticsService
-import com.android.build.gradle.internal.services.R8ClassloaderBuildService
 import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.options.SyncOptions
 import com.android.build.gradle.tasks.toSerializable
@@ -322,7 +321,7 @@ class DexMergingTaskTest {
                       get() = FakeObjectFactory.factory.property<Boolean>(Boolean::class.java).value(false)
 
                     override val r8Classpath = FakeConfigurableFileCollection(testR8Jar)
-                    override val r8ClassloaderBuildService = FakeGradleProperty<R8ClassloaderBuildService>()
+                    override val r8ClassloaderBuildService = testR8ClassloaderBuildServiceProperty()
                   }
                 )
               }

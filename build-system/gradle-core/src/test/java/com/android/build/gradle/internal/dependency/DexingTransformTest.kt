@@ -24,7 +24,7 @@ import com.android.build.gradle.internal.fixtures.FakeGradleProvider
 import com.android.build.gradle.internal.fixtures.FakeGradleRegularFile
 import com.android.build.gradle.internal.fixtures.FakeInputChanges
 import com.android.build.gradle.internal.fixtures.FakeTransformOutputs
-import com.android.build.gradle.internal.services.R8ClassloaderBuildService
+import com.android.build.gradle.internal.tasks.testR8ClassloaderBuildServiceProperty
 import com.android.build.gradle.internal.tasks.testR8Jar
 import com.android.build.gradle.internal.transforms.testdata.Animal
 import com.android.build.gradle.internal.transforms.testdata.CarbonForm
@@ -289,7 +289,7 @@ class DexingTransformTest {
       override val useNoOpGlobalSyntheticsConsumer = FakeGradleProperty(useNoOpGlobalSyntheticsConsumer)
       override val enableApiModeling = FakeGradleProperty(enableGlobalSynthetics)
       override val r8Classpath = FakeConfigurableFileCollection(testR8Jar)
-      override val r8ClassloaderBuildService = FakeGradleProperty<R8ClassloaderBuildService>()
+      override val r8ClassloaderBuildService = testR8ClassloaderBuildServiceProperty()
     }
 
     override fun getParameters(): Parameters {
