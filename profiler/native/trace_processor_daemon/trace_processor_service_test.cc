@@ -26,8 +26,29 @@
 #include <grpc++/grpc++.h>
 #include <gtest/gtest.h>
 
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
 namespace profiler {
 namespace perfetto {
+
+class TraceProcessorServiceTestPeer {
+ public:
+  static bool ExecuteSql(TraceProcessorServiceImpl* svc,
+                         const std::string& sql) {
+    if (svc == nullptr) return false;
+    std::lock_guard lock(svc->tp_mutex);
+    if (svc->tp_ == nullptr) return false;
+    auto it = svc->tp_->ExecuteQuery(sql);
+    while (it.Next()) {
+    }
+    return it.Status().ok();
+  }
+};
+
 namespace {
 
 const std::string TESTDATA_DIR(
@@ -243,6 +264,245 @@ TEST(TraceProcessorServiceImplTest, BatchQueryWrongLoadedTrace) {
   EXPECT_EQ(result.failure_reason(), proto::QueryResult::TRACE_NOT_FOUND);
   EXPECT_EQ(result.error(), "Unknown trace 43");
   EXPECT_FALSE(result.has_process_metadata_result());
+}
+
+proto::LoadTraceResponse LoadTraceFile(TraceProcessorServiceImpl* svc,
+                                       int64_t trace_id,
+                                       const std::string& filename) {
+  proto::LoadTraceRequest req;
+  req.set_trace_id(trace_id);
+  req.set_trace_path(TESTDATA_DIR + filename);
+  proto::LoadTraceResponse resp;
+  EXPECT_TRUE(svc->LoadTrace(nullptr, &req, &resp).ok());
+  return resp;
+}
+
+proto::QueryBatchRequest MakeHeapDumpInstancesBatch(
+    int64_t trace_id, const std::string& class_name, int limit = 5) {
+  proto::QueryBatchRequest req;
+  auto* q = req.add_query();
+  q->set_trace_id(trace_id);
+  auto* params = q->mutable_heap_dump_instances_request();
+  params->add_class_names(class_name);
+  params->set_heap_name("app");
+  if (limit > 0) params->set_limit(limit);
+  params->set_sort_attribute(proto::QueryParameters::SORT_RETAINED_SIZE);
+  params->set_sort_descending(true);
+  return req;
+}
+
+proto::QueryBatchResponse RunQueryBatch(TraceProcessorServiceImpl* svc,
+                                        const proto::QueryBatchRequest& req) {
+  proto::QueryBatchResponse resp;
+  EXPECT_TRUE(svc->QueryBatch(nullptr, &req, &resp).ok());
+  return resp;
+}
+
+bool RunHeapDumpOverview(TraceProcessorServiceImpl* svc, int64_t trace_id) {
+  proto::QueryBatchRequest req;
+  auto* q = req.add_query();
+  q->set_trace_id(trace_id);
+  q->mutable_heap_dump_request();
+  auto resp = RunQueryBatch(svc, req);
+  return resp.result_size() == 1 && resp.result(0).ok();
+}
+
+TEST(TraceProcessorServiceImplTest, HeapDumpInstancesAfterDaemonRestart) {
+  for (const auto& [trace_file, class_name] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"bitmap-duplicates.hprof", "android.graphics.Bitmap"},
+           {"profilertester.perfetto-java-heap-dump", "java.lang.String"}}) {
+    SCOPED_TRACE(trace_file);
+    const auto instances_req = MakeHeapDumpInstancesBatch(1001, class_name);
+
+    // Daemon #1: normal load flow (LoadTrace -> heap_dump_request ->
+    // instances).
+    TraceProcessorServiceImpl svc1;
+    ASSERT_TRUE(LoadTraceFile(&svc1, 1001, trace_file).ok());
+    ASSERT_TRUE(RunHeapDumpOverview(&svc1, 1001));
+
+    const auto resp1 = RunQueryBatch(&svc1, instances_req);
+    ASSERT_EQ(resp1.result_size(), 1);
+    ASSERT_TRUE(resp1.result(0).ok());
+    const auto& first_instances = resp1.result(0).heap_dump_instances_result();
+    ASSERT_GT(first_instances.instance_size(), 0);
+    EXPECT_GT(first_instances.instance(0).retained_size(), 0);
+
+    // Daemon #2 (after idle exit / crash): QueryBatch -> TRACE_NOT_FOUND ->
+    // LoadTrace only -> retry QueryBatch(heap_dump_instances_request).
+    TraceProcessorServiceImpl svc2;
+    const auto miss_resp = RunQueryBatch(&svc2, instances_req);
+    ASSERT_EQ(miss_resp.result_size(), 1);
+    EXPECT_FALSE(miss_resp.result(0).ok());
+    EXPECT_EQ(miss_resp.result(0).failure_reason(),
+              proto::QueryResult::TRACE_NOT_FOUND);
+
+    ASSERT_TRUE(LoadTraceFile(&svc2, 1001, trace_file).ok());
+
+    const auto resp2 = RunQueryBatch(&svc2, instances_req);
+    ASSERT_EQ(resp2.result_size(), 1);
+    EXPECT_TRUE(resp2.result(0).ok());
+    EXPECT_EQ(resp2.result(0).failure_reason(), proto::QueryResult::NONE);
+    const auto& recovered = resp2.result(0).heap_dump_instances_result();
+    ASSERT_EQ(recovered.instance_size(), first_instances.instance_size());
+    for (int i = 0; i < first_instances.instance_size(); ++i) {
+      EXPECT_EQ(recovered.instance(i).id(), first_instances.instance(i).id());
+      EXPECT_EQ(recovered.instance(i).type_id(),
+                first_instances.instance(i).type_id());
+      EXPECT_EQ(recovered.instance(i).self_size(),
+                first_instances.instance(i).self_size());
+      EXPECT_EQ(recovered.instance(i).retained_size(),
+                first_instances.instance(i).retained_size());
+      EXPECT_EQ(recovered.instance(i).depth(),
+                first_instances.instance(i).depth());
+    }
+
+    // Exercise post-restart instance_ids lookup, references, and primitive
+    // fields on Daemon #2 without having run heap_dump_request.
+    const int64_t sample_id = first_instances.instance(0).id();
+    proto::QueryBatchRequest detail_req;
+    auto* by_id_q = detail_req.add_query();
+    by_id_q->set_trace_id(1001);
+    by_id_q->mutable_heap_dump_instances_request()->add_instance_ids(sample_id);
+
+    auto* refs_q = detail_req.add_query();
+    refs_q->set_trace_id(1001);
+    auto* refs_params = refs_q->mutable_get_references_request();
+    refs_params->add_instance_ids(sample_id);
+    refs_params->set_fetch_forward(true);
+    refs_params->set_fetch_reverse(true);
+
+    auto* fields_q = detail_req.add_query();
+    fields_q->set_trace_id(1001);
+    fields_q->mutable_get_primitive_fields_request()->add_instance_ids(
+        sample_id);
+
+    const auto detail_resp = RunQueryBatch(&svc2, detail_req);
+    ASSERT_EQ(detail_resp.result_size(), 3);
+    EXPECT_TRUE(detail_resp.result(0).ok());
+    ASSERT_EQ(
+        detail_resp.result(0).heap_dump_instances_result().instance_size(), 1);
+    EXPECT_EQ(
+        detail_resp.result(0).heap_dump_instances_result().instance(0).id(),
+        sample_id);
+    EXPECT_EQ(detail_resp.result(0)
+                  .heap_dump_instances_result()
+                  .instance(0)
+                  .retained_size(),
+              first_instances.instance(0).retained_size());
+    EXPECT_TRUE(detail_resp.result(1).ok());
+    EXPECT_GT(detail_resp.result(1).get_references_result().reference_size(),
+              0);
+    EXPECT_TRUE(detail_resp.result(2).ok());
+    if (trace_file == "bitmap-duplicates.hprof") {
+      ASSERT_EQ(
+          detail_resp.result(2).get_primitive_fields_result().instances_size(),
+          1);
+      EXPECT_GT(detail_resp.result(2)
+                    .get_primitive_fields_result()
+                    .instances(0)
+                    .field_size(),
+                0);
+    }
+  }
+}
+
+TEST(TraceProcessorServiceImplTest, HeapDumpInstancesAfterTraceReplacement) {
+  TraceProcessorServiceImpl svc;
+
+  // Load trace 1 and populate events (loads dominator tree on trace 1).
+  ASSERT_TRUE(LoadTraceFile(&svc, 1, "bitmap-duplicates.hprof").ok());
+  ASSERT_TRUE(RunHeapDumpOverview(&svc, 1));
+
+  // Replacing with another trace must load the dominator tree on demand on the
+  // new TraceProcessor instance.
+  ASSERT_TRUE(
+      LoadTraceFile(&svc, 2, "profilertester.perfetto-java-heap-dump").ok());
+  const auto resp2 =
+      RunQueryBatch(&svc, MakeHeapDumpInstancesBatch(2, "java.lang.String"));
+  ASSERT_EQ(resp2.result_size(), 1);
+  EXPECT_TRUE(resp2.result(0).ok());
+  EXPECT_EQ(resp2.result(0).failure_reason(), proto::QueryResult::NONE);
+  ASSERT_EQ(resp2.result(0).heap_dump_instances_result().instance_size(), 5);
+  EXPECT_GT(
+      resp2.result(0).heap_dump_instances_result().instance(0).retained_size(),
+      0);
+
+  // A failed LoadTrace followed by reloading trace 2 (same trace_id) must also
+  // load the dominator tree on demand for the new TraceProcessor instance.
+  ASSERT_FALSE(LoadTraceFile(&svc, 3, "missing.trace").ok());
+  ASSERT_TRUE(
+      LoadTraceFile(&svc, 2, "profilertester.perfetto-java-heap-dump").ok());
+  const auto reload_resp =
+      RunQueryBatch(&svc, MakeHeapDumpInstancesBatch(2, "java.lang.String"));
+  ASSERT_EQ(reload_resp.result_size(), 1);
+  EXPECT_TRUE(reload_resp.result(0).ok());
+  EXPECT_EQ(reload_resp.result(0).failure_reason(), proto::QueryResult::NONE);
+  ASSERT_EQ(reload_resp.result(0).heap_dump_instances_result().instance_size(),
+            5);
+  EXPECT_GT(reload_resp.result(0)
+                .heap_dump_instances_result()
+                .instance(0)
+                .retained_size(),
+            0);
+}
+
+TEST(TraceProcessorServiceImplTest, QueryBatchPropagatesHeapDumpSqlError) {
+  TraceProcessorServiceImpl svc;
+  ASSERT_TRUE(LoadTraceFile(&svc, 1, "bitmap-duplicates.hprof").ok());
+
+  // Load the dominator tree module, then drop its table so Perfetto's
+  // idempotent INCLUDE skips re-creating it and query 0 fails with a SQL error
+  // while query 1 in the same batch still succeeds.
+  ASSERT_TRUE(RunHeapDumpOverview(&svc, 1));
+  ASSERT_TRUE(TraceProcessorServiceTestPeer::ExecuteSql(
+      &svc, "DROP TABLE heap_graph_dominator_tree;"));
+
+  auto batch_req = MakeHeapDumpInstancesBatch(1, "android.graphics.Bitmap");
+  auto* ok_q = batch_req.add_query();
+  ok_q->set_trace_id(1);
+  ok_q->mutable_trace_metadata_request()->set_type("metadata");
+
+  const auto batch_resp = RunQueryBatch(&svc, batch_req);
+  ASSERT_EQ(batch_resp.result_size(), 2);
+
+  EXPECT_FALSE(batch_resp.result(0).ok());
+  EXPECT_EQ(batch_resp.result(0).failure_reason(), proto::QueryResult::OTHER);
+  EXPECT_NE(batch_resp.result(0).error().find("heap_graph_dominator_tree"),
+            std::string::npos);
+  EXPECT_FALSE(batch_resp.result(0).has_heap_dump_instances_result());
+
+  EXPECT_TRUE(batch_resp.result(1).ok());
+  EXPECT_EQ(batch_resp.result(1).failure_reason(), proto::QueryResult::NONE);
+  EXPECT_EQ(batch_resp.result(1).error(), "");
+  EXPECT_TRUE(batch_resp.result(1).has_trace_metadata_result());
+}
+
+TEST(TraceProcessorServiceImplTest, ConcurrentQueryBatchAreSerialized) {
+  TraceProcessorServiceImpl svc;
+  ASSERT_TRUE(
+      LoadTraceFile(&svc, 77, "profilertester.perfetto-java-heap-dump").ok());
+
+  constexpr int kNumThreads = 4;
+  std::vector<std::thread> threads;
+  std::vector<int> counts(kNumThreads, -1);
+
+  for (int t = 0; t < kNumThreads; ++t) {
+    threads.emplace_back([&, t]() {
+      const auto resp = RunQueryBatch(
+          &svc, MakeHeapDumpInstancesBatch(77, "java.lang.String"));
+      if (resp.result_size() == 1 && resp.result(0).ok()) {
+        counts[t] = resp.result(0).heap_dump_instances_result().instance_size();
+      }
+    });
+  }
+
+  for (auto& th : threads) {
+    th.join();
+  }
+  for (int t = 0; t < kNumThreads; ++t) {
+    EXPECT_EQ(counts[t], 5) << "thread " << t << " failed";
+  }
 }
 
 }  // namespace

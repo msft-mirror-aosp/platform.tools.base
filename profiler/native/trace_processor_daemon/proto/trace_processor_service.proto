@@ -177,9 +177,6 @@ message QueryParameters {
   }
 
   // Request instances filtered by class name, heap name, or explicit instance IDs lazily.
-  //
-  // Contract: Requires that a general HeapDump query has been executed beforehand on the
-  // TraceProcessor session to initialize required Perfetto stdlib dominator tree modules.
   // See HeapDumpInstancesResult for the data returned from this.
   message HeapDumpInstancesParameters {
     // Optional list of full class names to filter requested instances by.

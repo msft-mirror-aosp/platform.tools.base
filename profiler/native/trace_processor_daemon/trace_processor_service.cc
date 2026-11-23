@@ -20,6 +20,7 @@
 #include <stdio.h>
 
 #include <mutex>
+#include <optional>
 
 #include "counters/counters_request_handler.h"
 #include "memory/heap_dump_request_handler.h"
@@ -81,16 +82,15 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
     return grpc::Status::OK;
   }
 
+  // Acquire the mutex after basic data validations so checking loaded_trace_id
+  // and replacing the current trace are serialized.
+  std::lock_guard tp_exclusive_guard(tp_mutex);
+
   // If we're attempting to load the same trace again, just return.
   if (trace_id == loaded_trace_id) {
     response->set_ok(true);
     return grpc::Status::OK;
   }
-
-  // We acquire the mutex here after basic data validations.
-  // When we get hold of it, we know we can safely replace the current
-  // trace.
-  std::lock_guard tp_exclusive_guard(tp_mutex);
 
   Config config;
   // Avoid filling the RAW table with ftrace events, as we will not want to
@@ -98,6 +98,7 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
   // chunk of memory.
   config.ingest_ftrace_in_raw_table = false;
 
+  loaded_trace_id = 0;
   // Since tp_ is a unique_ptr, it will automatically release/delete the
   // previously loaded trace.
   tp_ = TraceProcessor::CreateInstance(config);
@@ -116,7 +117,6 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
 
     // Reset tp_ to release the loaded trace.
     tp_.reset(nullptr);
-    loaded_trace_id = 0;
 
     return grpc::Status::OK;
   }
@@ -183,10 +183,9 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
 grpc::Status TraceProcessorServiceImpl::QueryBatch(
     grpc::ServerContext* context, const proto::QueryBatchRequest* batch_request,
     proto::QueryBatchResponse* batch_response) {
-  // We acquire the shared mutex here so multiple requests of query
-  // can be served at the same time, but prevents the trace from being
-  // unloaded from memory.
-  std::shared_lock tp_shared_guard(tp_mutex);
+  // Serialize access to TraceProcessor (built with SQLITE_THREADSAFE=0) and
+  // prevent the trace from being unloaded while a batch query runs.
+  std::lock_guard tp_guard(tp_mutex);
 
   for (auto& request : batch_request->query()) {
     auto query_result = batch_response->add_result();
@@ -209,6 +208,7 @@ grpc::Status TraceProcessorServiceImpl::QueryBatch(
       continue;
     }
 
+    std::optional<std::string> error;
     // Keep in the same order as the proto file.
     switch (request.query_case()) {
       case QueryParameters::kProcessMetadataRequest: {
@@ -275,23 +275,24 @@ grpc::Status TraceProcessorServiceImpl::QueryBatch(
       } break;
       case QueryParameters::kHeapDumpRequest: {
         HeapDumpRequestHandler handler(tp_.get());
-        handler.PopulateEvents(query_result->mutable_heap_dump_result());
+        error =
+            handler.PopulateEvents(query_result->mutable_heap_dump_result());
       } break;
       case QueryParameters::kGetPrimitiveFieldsRequest: {
         HeapDumpRequestHandler handler(tp_.get());
-        handler.PopulatePrimitiveFields(
+        error = handler.PopulatePrimitiveFields(
             request.get_primitive_fields_request(),
             query_result->mutable_get_primitive_fields_result());
       } break;
       case QueryParameters::kHeapDumpInstancesRequest: {
         HeapDumpRequestHandler handler(tp_.get());
-        handler.PopulateInstances(
+        error = handler.PopulateInstances(
             request.heap_dump_instances_request(),
             query_result->mutable_heap_dump_instances_result());
       } break;
       case QueryParameters::kGetReferencesRequest: {
         HeapDumpRequestHandler handler(tp_.get());
-        handler.PopulateReferences(
+        error = handler.PopulateReferences(
             request.get_references_request(),
             query_result->mutable_get_references_result());
       } break;
@@ -299,7 +300,14 @@ grpc::Status TraceProcessorServiceImpl::QueryBatch(
         // Do nothing.
         break;
     }
-    query_result->set_ok(true);
+    if (error.has_value()) {
+      query_result->clear_result();
+      query_result->set_ok(false);
+      query_result->set_failure_reason(QueryResult::OTHER);
+      query_result->set_error(*error);
+    } else {
+      query_result->set_ok(true);
+    }
   }
   return grpc::Status::OK;
 }

@@ -47,22 +47,38 @@ FindOrAddInstanceProto(
 
 }  // namespace
 
-void HeapDumpRequestHandler::PopulateEvents(proto::HeapDumpResult* result) {
+std::optional<std::string> HeapDumpRequestHandler::EnsureDominatorTreeLoaded() {
   auto dom_it = processor_->ExecuteQuery(
       "INCLUDE PERFETTO MODULE android.memory.heap_graph.dominator_tree;");
+  while (dom_it.Next()) {
+  }
   if (!dom_it.Status().ok()) {
-    std::cerr << "Failed to load dominator tree module: "
-              << dom_it.Status().message() << std::endl;
-    return;
+    std::string err =
+        "Failed to load dominator tree module: " + dom_it.Status().message();
+    std::cerr << err << std::endl;
+    return err;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::string> HeapDumpRequestHandler::PopulateEvents(
+    proto::HeapDumpResult* result) {
+  if (auto err = EnsureDominatorTreeLoaded(); err.has_value()) {
+    result->Clear();
+    return err;
   }
 
   auto agg_it = processor_->ExecuteQuery(
       "INCLUDE PERFETTO MODULE "
       "android.memory.heap_graph.heap_graph_class_aggregation;");
+  while (agg_it.Next()) {
+  }
   if (!agg_it.Status().ok()) {
-    std::cerr << "Failed to load class aggregation module: "
-              << agg_it.Status().message() << std::endl;
-    return;
+    std::string err = "Failed to load class aggregation module: " +
+                      agg_it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
   }
 
   std::string class_query = R"(
@@ -96,12 +112,6 @@ void HeapDumpRequestHandler::PopulateEvents(proto::HeapDumpResult* result) {
   )";
 
   auto it = processor_->ExecuteQuery(class_query);
-  if (!it.Status().ok()) {
-    std::string err =
-        "Class aggregation query failed: " + it.Status().message();
-    std::cerr << err << std::endl;
-    return;
-  }
   while (it.Next()) {
     auto* class_overview = result->add_class_overview();
     class_overview->set_class_id(it.Get(0).AsLong());
@@ -121,6 +131,13 @@ void HeapDumpRequestHandler::PopulateEvents(proto::HeapDumpResult* result) {
     class_overview->set_retained_native_size(
         it.Get(9).is_null() ? 0 : it.Get(9).AsLong());
   }
+  if (!it.Status().ok()) {
+    std::string err =
+        "Class aggregation query failed: " + it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
+  }
 
   std::string heap_query = R"(
     SELECT
@@ -133,11 +150,6 @@ void HeapDumpRequestHandler::PopulateEvents(proto::HeapDumpResult* result) {
   )";
 
   auto heap_it = processor_->ExecuteQuery(heap_query);
-  if (!heap_it.Status().ok()) {
-    std::cerr << "Heap aggregation query failed: " << heap_it.Status().message()
-              << std::endl;
-    return;
-  }
   while (heap_it.Next()) {
     auto* heap_overview = result->add_heap_overview();
     heap_overview->set_heap_name(
@@ -147,11 +159,24 @@ void HeapDumpRequestHandler::PopulateEvents(proto::HeapDumpResult* result) {
     heap_overview->set_retained_size(
         heap_it.Get(2).is_null() ? 0 : heap_it.Get(2).AsLong());
   }
+  if (!heap_it.Status().ok()) {
+    std::string err =
+        "Heap aggregation query failed: " + heap_it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
+  }
+  return std::nullopt;
 }
 
-void HeapDumpRequestHandler::PopulateInstances(
+std::optional<std::string> HeapDumpRequestHandler::PopulateInstances(
     const proto::QueryParameters::HeapDumpInstancesParameters& request,
     proto::HeapDumpInstancesResult* result) {
+  if (auto err = EnsureDominatorTreeLoaded(); err.has_value()) {
+    result->Clear();
+    return err;
+  }
+
   std::string id_list = absl::StrJoin(request.instance_ids(), ",");
   std::string where_clause = FormatHeapFilterSql(request, id_list);
   std::string join_class = FormatClassJoinSql(request);
@@ -183,11 +208,6 @@ void HeapDumpRequestHandler::PopulateInstances(
   )";
 
   auto instance_it = processor_->ExecuteQuery(instance_query);
-  if (!instance_it.Status().ok()) {
-    std::cerr << "PopulateInstances query failed: "
-              << instance_it.Status().message() << std::endl;
-    return;
-  }
   while (instance_it.Next()) {
     auto* instance = result->add_instance();
     instance->set_id(instance_it.Get(0).AsLong());
@@ -234,12 +254,20 @@ void HeapDumpRequestHandler::PopulateInstances(
     instance->set_has_references(!instance_it.Get(13).is_null() &&
                                  instance_it.Get(13).AsLong() > 0);
   }
+  if (!instance_it.Status().ok()) {
+    std::string err =
+        "PopulateInstances query failed: " + instance_it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
+  }
+  return std::nullopt;
 }
 
-void HeapDumpRequestHandler::PopulatePrimitiveFields(
+std::optional<std::string> HeapDumpRequestHandler::PopulatePrimitiveFields(
     const proto::QueryParameters::GetPrimitiveFieldsParameters& request,
     proto::GetPrimitiveFieldsResult* result) {
-  if (request.instance_ids_size() == 0) return;
+  if (request.instance_ids_size() == 0) return std::nullopt;
 
   std::string id_list = absl::StrJoin(request.instance_ids(), ",");
 
@@ -257,13 +285,6 @@ void HeapDumpRequestHandler::PopulatePrimitiveFields(
   )";
 
   auto ref_it = processor_->ExecuteQuery(ref_query);
-
-  if (!ref_it.Status().ok()) {
-    std::string err =
-        "GetPrimitiveFields query failed: " + ref_it.Status().message();
-    std::cerr << err << std::endl;
-    return;
-  }
 
   std::unordered_map<int64_t,
                      proto::GetPrimitiveFieldsResult::InstancePrimitiveFields*>
@@ -288,6 +309,13 @@ void HeapDumpRequestHandler::PopulatePrimitiveFields(
       field->set_value("0");
     }
   }
+  if (!ref_it.Status().ok()) {
+    std::string err =
+        "GetPrimitiveFields query failed: " + ref_it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
+  }
 
   // Also try fetching the raw array blob if these objects are arrays
   std::string array_query = R"(
@@ -302,11 +330,6 @@ void HeapDumpRequestHandler::PopulatePrimitiveFields(
   )";
 
   auto arr_it = processor_->ExecuteQuery(array_query);
-  if (!arr_it.Status().ok()) {
-    std::string err =
-        "GetPrimitiveFields array query failed: " + arr_it.Status().message();
-    std::cerr << err << std::endl;
-  }
   while (arr_it.Next()) {
     int64_t instance_id = arr_it.Get(0).AsLong();
     auto* instance_proto =
@@ -321,12 +344,20 @@ void HeapDumpRequestHandler::PopulatePrimitiveFields(
                                      arr_it.Get(2).bytes_count);
     }
   }
+  if (!arr_it.Status().ok()) {
+    std::string err =
+        "GetPrimitiveFields array query failed: " + arr_it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
+  }
+  return std::nullopt;
 }
 
-void HeapDumpRequestHandler::PopulateReferences(
+std::optional<std::string> HeapDumpRequestHandler::PopulateReferences(
     const proto::QueryParameters::GetReferencesParameters& request,
     proto::GetReferencesResult* result) {
-  if (request.instance_ids_size() == 0) return;
+  if (request.instance_ids_size() == 0) return std::nullopt;
 
   std::string id_list = absl::StrJoin(request.instance_ids(), ",");
 
@@ -372,15 +403,9 @@ void HeapDumpRequestHandler::PopulateReferences(
     )";
   }
 
-  if (ref_query.empty()) return;
+  if (ref_query.empty()) return std::nullopt;
 
   auto ref_it = processor_->ExecuteQuery(ref_query);
-  if (!ref_it.Status().ok()) {
-    std::string err =
-        "GetReferences query failed: " + ref_it.Status().message();
-    std::cerr << err << std::endl;
-    return;
-  }
   while (ref_it.Next()) {
     auto* ref = result->add_reference();
     ref->set_owner_id(ref_it.Get(0).is_null() ? 0 : ref_it.Get(0).AsLong());
@@ -389,6 +414,14 @@ void HeapDumpRequestHandler::PopulateReferences(
                                                 : ref_it.Get(2).AsString());
     ref->set_array_index(ref_it.Get(3).is_null() ? -1 : ref_it.Get(3).AsLong());
   }
+  if (!ref_it.Status().ok()) {
+    std::string err =
+        "GetReferences query failed: " + ref_it.Status().message();
+    std::cerr << err << std::endl;
+    result->Clear();
+    return err;
+  }
+  return std::nullopt;
 }
 
 std::string EscapeSqlString(const std::string& input) {

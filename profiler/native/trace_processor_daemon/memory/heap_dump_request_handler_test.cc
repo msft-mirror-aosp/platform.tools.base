@@ -65,7 +65,7 @@ TEST(HeapDumpRequestHandlerTest, TestPopulateEvents) {
   auto tp = LoadTrace(HPROF_PATH);
   HeapDumpRequestHandler handler{tp.get()};
   proto::HeapDumpResult result;
-  handler.PopulateEvents(&result);
+  EXPECT_FALSE(handler.PopulateEvents(&result).has_value());
 
   EXPECT_GT(result.class_overview_size(), 0);
 
@@ -101,7 +101,7 @@ TEST(HeapDumpRequestHandlerTest, TestPopulateInstances) {
   HeapDumpRequestHandler handler{tp.get()};
 
   proto::HeapDumpResult events_result;
-  handler.PopulateEvents(&events_result);
+  EXPECT_FALSE(handler.PopulateEvents(&events_result).has_value());
 
   proto::QueryParameters::HeapDumpInstancesParameters request;
   request.add_class_names("android.graphics.Bitmap");
@@ -110,7 +110,7 @@ TEST(HeapDumpRequestHandlerTest, TestPopulateInstances) {
   request.set_sort_descending(true);
 
   proto::HeapDumpInstancesResult result;
-  handler.PopulateInstances(request, &result);
+  EXPECT_FALSE(handler.PopulateInstances(request, &result).has_value());
 
   EXPECT_EQ(result.instance_size(), 4);
 
@@ -127,7 +127,7 @@ TEST(HeapDumpRequestHandlerTest, TestPopulatePrimitiveFields) {
   HeapDumpRequestHandler handler{tp.get()};
 
   proto::HeapDumpResult events_result;
-  handler.PopulateEvents(&events_result);
+  EXPECT_FALSE(handler.PopulateEvents(&events_result).has_value());
 
   // First fetch an instance ID for android.graphics.Bitmap (largest by retained
   // size is 800x800)
@@ -139,7 +139,9 @@ TEST(HeapDumpRequestHandlerTest, TestPopulatePrimitiveFields) {
   instances_request.set_sort_descending(true);
 
   proto::HeapDumpInstancesResult instances_result;
-  handler.PopulateInstances(instances_request, &instances_result);
+  EXPECT_FALSE(
+      handler.PopulateInstances(instances_request, &instances_result)
+          .has_value());
   ASSERT_GT(instances_result.instance_size(), 0);
 
   int64_t bitmap_id = instances_result.instance(0).id();
@@ -149,7 +151,9 @@ TEST(HeapDumpRequestHandlerTest, TestPopulatePrimitiveFields) {
   fields_request.add_instance_ids(bitmap_id);
 
   proto::GetPrimitiveFieldsResult fields_result;
-  handler.PopulatePrimitiveFields(fields_request, &fields_result);
+  EXPECT_FALSE(
+      handler.PopulatePrimitiveFields(fields_request, &fields_result)
+          .has_value());
 
   ASSERT_EQ(fields_result.instances_size(), 1);
   const auto& instance_fields = fields_result.instances(0);
@@ -177,7 +181,7 @@ TEST(HeapDumpRequestHandlerTest, TestPopulateReferences) {
   HeapDumpRequestHandler handler{tp.get()};
 
   proto::HeapDumpResult events_result;
-  handler.PopulateEvents(&events_result);
+  EXPECT_FALSE(handler.PopulateEvents(&events_result).has_value());
 
   // Fetch an instance ID for android.graphics.Bitmap
   proto::QueryParameters::HeapDumpInstancesParameters instances_request;
@@ -185,7 +189,9 @@ TEST(HeapDumpRequestHandlerTest, TestPopulateReferences) {
   instances_request.set_heap_name("app");
 
   proto::HeapDumpInstancesResult instances_result;
-  handler.PopulateInstances(instances_request, &instances_result);
+  EXPECT_FALSE(
+      handler.PopulateInstances(instances_request, &instances_result)
+          .has_value());
   ASSERT_GT(instances_result.instance_size(), 0);
 
   int64_t bitmap_id = instances_result.instance(0).id();
@@ -197,7 +203,8 @@ TEST(HeapDumpRequestHandlerTest, TestPopulateReferences) {
   refs_request.set_fetch_reverse(true);
 
   proto::GetReferencesResult refs_result;
-  handler.PopulateReferences(refs_request, &refs_result);
+  EXPECT_FALSE(
+      handler.PopulateReferences(refs_request, &refs_result).has_value());
 
   EXPECT_GT(refs_result.reference_size(), 0);
 
@@ -229,7 +236,7 @@ TEST(HeapDumpRequestHandlerTest, TestDeobfuscatedNames) {
   HeapDumpRequestHandler handler{tp.get()};
 
   proto::HeapDumpResult events_result;
-  handler.PopulateEvents(&events_result);
+  EXPECT_FALSE(handler.PopulateEvents(&events_result).has_value());
   bool found_class = false;
   for (const auto& class_overview : events_result.class_overview()) {
     EXPECT_NE(class_overview.class_name(), "d.c");
@@ -243,14 +250,17 @@ TEST(HeapDumpRequestHandlerTest, TestDeobfuscatedNames) {
   instances_request.add_class_names(class_name);
   instances_request.set_heap_name("app");
   proto::HeapDumpInstancesResult instances_result;
-  handler.PopulateInstances(instances_request, &instances_result);
+  EXPECT_FALSE(
+      handler.PopulateInstances(instances_request, &instances_result)
+          .has_value());
   ASSERT_GT(instances_result.instance_size(), 0);
 
   proto::QueryParameters::GetReferencesParameters refs_request;
   refs_request.add_instance_ids(instances_result.instance(0).id());
   refs_request.set_fetch_forward(true);
   proto::GetReferencesResult refs_result;
-  handler.PopulateReferences(refs_request, &refs_result);
+  EXPECT_FALSE(
+      handler.PopulateReferences(refs_request, &refs_result).has_value());
 
   bool found_field = false;
   for (const auto& ref : refs_result.reference()) {
@@ -283,7 +293,7 @@ TEST_P(HeapDumpReferenceFormatTest,
   HeapDumpRequestHandler handler{tp.get()};
 
   proto::HeapDumpResult events_result;
-  handler.PopulateEvents(&events_result);
+  EXPECT_FALSE(handler.PopulateEvents(&events_result).has_value());
 
   // Sample the largest instances, which is enough to cover arrays in both
   // formats.
@@ -292,7 +302,9 @@ TEST_P(HeapDumpReferenceFormatTest,
   instances_request.set_sort_descending(true);
 
   proto::HeapDumpInstancesResult instances_result;
-  handler.PopulateInstances(instances_request, &instances_result);
+  EXPECT_FALSE(
+      handler.PopulateInstances(instances_request, &instances_result)
+          .has_value());
   ASSERT_GT(instances_result.instance_size(), 0);
 
   proto::QueryParameters::GetReferencesParameters refs_request;
@@ -302,7 +314,8 @@ TEST_P(HeapDumpReferenceFormatTest,
   refs_request.set_fetch_forward(true);
 
   proto::GetReferencesResult refs_result;
-  handler.PopulateReferences(refs_request, &refs_result);
+  EXPECT_FALSE(
+      handler.PopulateReferences(refs_request, &refs_result).has_value());
   ASSERT_GT(refs_result.reference_size(), 0);
 
   int unnamed_edge_count = 0;
@@ -334,7 +347,8 @@ TEST_P(HeapDumpReferenceFormatTest,
   refs_request.set_fetch_reverse(true);
 
   proto::GetReferencesResult reverse_result;
-  handler.PopulateReferences(refs_request, &reverse_result);
+  EXPECT_FALSE(
+      handler.PopulateReferences(refs_request, &reverse_result).has_value());
   ASSERT_GT(reverse_result.reference_size(), 0);
 
   int cross_checked_count = 0;
@@ -383,6 +397,37 @@ TEST(HeapDumpRequestHandlerTest, TestEscapeSqlString) {
   std::string with_null("foo\0bar", 7);
   EXPECT_EQ(EscapeSqlString(with_null), "foobar");
   EXPECT_EQ(EscapeSqlString(with_null).size(), 6);
+}
+
+// Validates that PopulateInstances loads the dominator tree module on demand
+// without requiring PopulateEvents to run first, and that repeated calls are
+// idempotent.
+TEST(HeapDumpRequestHandlerTest, TestPopulateInstancesWithoutPopulateEvents) {
+  auto tp = LoadTrace(HPROF_PATH);
+  HeapDumpRequestHandler handler{tp.get()};
+
+  proto::QueryParameters::HeapDumpInstancesParameters request;
+  request.add_class_names("android.graphics.Bitmap");
+  request.set_heap_name("app");
+  request.set_limit(10);
+  request.set_sort_attribute(proto::QueryParameters::SORT_RETAINED_SIZE);
+  request.set_sort_descending(true);
+
+  proto::HeapDumpInstancesResult first_result;
+  EXPECT_FALSE(handler.PopulateInstances(request, &first_result).has_value());
+  ASSERT_GT(first_result.instance_size(), 0);
+  EXPECT_GT(first_result.instance(0).retained_size(), 0);
+
+  // Subsequent call relies on Perfetto's idempotent module include and returns
+  // identical rows.
+  proto::HeapDumpInstancesResult second_result;
+  EXPECT_FALSE(handler.PopulateInstances(request, &second_result).has_value());
+  ASSERT_EQ(second_result.instance_size(), first_result.instance_size());
+  for (int i = 0; i < first_result.instance_size(); ++i) {
+    EXPECT_EQ(second_result.instance(i).id(), first_result.instance(i).id());
+    EXPECT_EQ(second_result.instance(i).retained_size(),
+              first_result.instance(i).retained_size());
+  }
 }
 
 }  // namespace

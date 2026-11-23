@@ -17,6 +17,9 @@
 #ifndef _TRACE_PROCESSOR_DAEMON_HEAP_DUMP_REQUEST_HANDLER_H_
 #define _TRACE_PROCESSOR_DAEMON_HEAP_DUMP_REQUEST_HANDLER_H_
 
+#include <optional>
+#include <string>
+
 #include "perfetto/trace_processor/trace_processor.h"
 #include "proto/trace_processor_service.pb.h"
 
@@ -26,35 +29,44 @@ namespace perfetto {
 // Trace Processor.
 class HeapDumpRequestHandler {
  public:
-  HeapDumpRequestHandler(::perfetto::trace_processor::TraceProcessor* processor)
+  explicit HeapDumpRequestHandler(
+      ::perfetto::trace_processor::TraceProcessor* processor)
       : processor_(processor) {}
   ~HeapDumpRequestHandler() {}
 
   // Populates aggregated class overview, shallow sizes, native sizes, and
-  // retained sizes across all heaps.
-  void PopulateEvents(proto::HeapDumpResult* result);
+  // retained sizes across all heaps. Returns an error message on SQL failure
+  // (and clears `result`).
+  [[nodiscard]] std::optional<std::string> PopulateEvents(
+      proto::HeapDumpResult* result);
 
   // Populates scalar primitive fields and raw array payloads for requested
-  // object instances.
-  void PopulatePrimitiveFields(
+  // object instances. Returns an error message on SQL failure (and clears
+  // `result`).
+  [[nodiscard]] std::optional<std::string> PopulatePrimitiveFields(
       const proto::QueryParameters::GetPrimitiveFieldsParameters& request,
       proto::GetPrimitiveFieldsResult* result);
 
   // Queries instances for a given class or set of IDs with pagination and
-  // sorting.
-  //
-  // Contract: Requires PopulateEvents to have been called beforehand on the
-  // session to load required Perfetto dominator tree modules.
-  void PopulateInstances(
+  // sorting, loading the Perfetto dominator tree module on demand if needed.
+  // Returns an error message on SQL failure (and clears `result`).
+  [[nodiscard]] std::optional<std::string> PopulateInstances(
       const proto::QueryParameters::HeapDumpInstancesParameters& request,
       proto::HeapDumpInstancesResult* result);
 
-  // Resolves reference chains for requested object instances.
-  void PopulateReferences(
+  // Resolves reference chains for requested object instances. Returns an error
+  // message on SQL failure (and clears `result`).
+  [[nodiscard]] std::optional<std::string> PopulateReferences(
       const proto::QueryParameters::GetReferencesParameters& request,
       proto::GetReferencesResult* result);
 
  private:
+  // Ensures Perfetto's `android.memory.heap_graph.dominator_tree` module is
+  // loaded on `processor_`. Perfetto tracks included modules per
+  // TraceProcessor instance, so repeated calls are idempotent no-ops.
+  // Returns an error message on SQL failure, or std::nullopt on success.
+  [[nodiscard]] std::optional<std::string> EnsureDominatorTreeLoaded();
+
   ::perfetto::trace_processor::TraceProcessor* processor_;
 };
 
