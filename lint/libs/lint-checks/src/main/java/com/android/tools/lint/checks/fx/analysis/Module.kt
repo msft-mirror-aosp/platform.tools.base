@@ -204,8 +204,8 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
       val containingMethod = containingClass.methods[containingMethodId]!!
       val containingEnv = containingMethod.initEnvironment
 
-      val fnDefn = buildLocalFunction(fnId, localFun, containingEnv)
       val fnRef = Type.MethodRef(classId, fnId)
+      val fnDefn = buildLocalFunction(fnRef, localFun, containingEnv)
 
       val extendedEnv = containingEnv.withFun(fnId.name, fnRef)
       val extendedMethod = containingMethod.copy(initEnvironment = extendedEnv)
@@ -325,8 +325,9 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
       classAdapter: TypeAdapter<PsiClass>,
       canonicalOverload: PsiMethod?,
     ): MethodBody<FX> {
-      val initTypeParams: TypeBounds<Nothing> = classEnv.types + method.javaPsi.typeParams(id)
-      val (moreTypeParams, domains) = generateDomain(context, initTypeParams.paramNames(), method, classAdapter)
+      val ref = Type.MethodRef(method.javaPsi)
+      val initTypeParams: TypeBounds<Nothing> = classEnv.types + method.javaPsi.typeParams(ref)
+      val (moreTypeParams, domains) = generateDomain(context, initTypeParams.paramNames(), method, ref, classAdapter)
       val typeParams = initTypeParams + moreTypeParams
 
       val params = method.javaPsi.parameters
@@ -369,10 +370,10 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
       )
     }
 
-    private fun buildLocalFunction(funId: MethodId, localFun: LocalFun, classEnv: Env<Nothing>): MethodBody<FX> {
+    private fun buildLocalFunction(ref: Type.MethodRef, localFun: LocalFun, classEnv: Env<Nothing>): MethodBody<FX> {
       val (fnUast, fn) = localFun
-      val initTypeParams: TypeBounds<Nothing> = classEnv.types + fn.typeParams(funId)
-      val (moreTypeParams, domains) = generateDomain(initTypeParams.paramNames(), fn)
+      val initTypeParams: TypeBounds<Nothing> = classEnv.types + fn.typeParams(ref)
+      val (moreTypeParams, domains) = generateDomain(initTypeParams.paramNames(), fn, ref)
       val typeParams = initTypeParams + moreTypeParams
 
       val params = fnUast.valueParameters
@@ -434,6 +435,7 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
       context: JavaContext,
       classTypeParams: Map<String, Sym.Param>,
       method: UMethod,
+      ref: Type.MethodRef,
       classAdapter: TypeAdapter<PsiClass>,
     ): Pair<TypeBounds<Nothing>, List<Type<Nothing>>> {
       val params = method.uastParameters
@@ -471,11 +473,10 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
         addDomain(cl, classAdapter, { Sym.This(ClassId.of(cl)) })
       }
 
-      val methodId = MethodId(method.javaPsi)
       for (param in params) {
         val paramPsi = param.javaPsi as PsiParameter
         when (val ann = annotationParser.parseAnnotations(context.evaluator.getAnnotations(paramPsi))) {
-          null -> addDomain(paramPsi.type, PsiTypeAdapter, { Sym.Param(paramPsi.name, methodId) })
+          null -> addDomain(paramPsi.type, PsiTypeAdapter, { Sym.Param(paramPsi.name, ref) })
           else -> {
             val baseType = paramPsi.type as PsiClassType
             fun todo(): Nothing = throw NotImplementedError("Annotated base type $baseType of ${baseType::class.java.simpleName}")
@@ -490,7 +491,7 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
                       fqn.startsWith(functionPrefix) -> {
                         // FIXME proper type parameters from arity
                         val bound = Type.Application<Nothing>(ClassId.of(fqn), listOf())
-                        val typeParam = Sym.Param(paramPsi.name, methodId)
+                        val typeParam = Sym.Param(paramPsi.name, ref)
                         domains.add(typeParam)
                         typeBounds += typeParam to persistentSetOf(bound)
                       }
@@ -519,7 +520,7 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
 
                     override fun isFinal(repr: ClassId) = false
                   },
-                  { Sym.Param(paramPsi.name, methodId) },
+                  { Sym.Param(paramPsi.name, ref) },
                 )
               }
             }
@@ -532,6 +533,7 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
     private fun generateDomain(
       classTypeParams: Map<String, Sym.Param>,
       fn: KtNamedFunction,
+      ref: Type.MethodRef,
     ): Pair<TypeBounds<Nothing>, List<Type<Nothing>>> {
       val params = fn.valueParameters
       var typeBounds: TypeBounds<Nothing> = persistentMapOf()
@@ -560,10 +562,9 @@ internal class Module<FX : Any>(val classes: Map<ClassId, ClassBody<FX>>) {
         )
       }
 
-      val methodId = MethodId(fn)
       for (param in params) {
         when (val ann = annotationParser.parseAnnotations(/* TODO */ param.annotations.mapNotNull { it.toUElement() as? UAnnotation })) {
-          null -> addDomain(param.typeReference, KtTypeReferenceAdapter, { Sym.Param(param.name!!, methodId) })
+          null -> addDomain(param.typeReference, KtTypeReferenceAdapter, { Sym.Param(param.name!!, ref) })
           else -> {
             println("TODO: support annotation on parameter `${param.name!!}` of local function `${fn.name}`: $ann")
           }

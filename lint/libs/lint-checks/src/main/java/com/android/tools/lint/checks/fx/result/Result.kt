@@ -91,7 +91,7 @@ sealed interface Type<out FX> {
     override fun toString() = "⟪${if (intf != null) "$intf : " else ""}(${params.joinToString()}) -> $body⟫"
   }
 
-  data class MethodRef(val klass: ClassId, val method: MethodId) : Type<Nothing>, Point<Nothing>, Instantiable<Nothing> {
+  data class MethodRef(val klass: ClassId, val method: MethodId) : Type<Nothing>, Point<Nothing>, Instantiable<Nothing>, Scope {
     constructor(method: PsiMethod) : this(ClassId.of(method.containingClass!!), MethodId(method))
 
     override fun toString() = "$klass::$method"

@@ -614,7 +614,7 @@ abstract class JoinEffectDetector<FX : Any>(private val effects: Lattice<FX>, in
   private val recNothingTypeEncoder = recTypeEncoder.subType<_, Type<Nothing>>()
   private val scopeEncoder: Encoder<Scope> =
     Encoder.sum(
-      case<_, MethodId>(methodIdEncoder),
+      case<_, Type.MethodRef>(methodRefEncoder),
       case<_, ClassId>(classIdEncoder),
       case<_, Scope.Generated>(Encoder.int.adapt(Scope.Generated::index, Scope::Generated)),
     )

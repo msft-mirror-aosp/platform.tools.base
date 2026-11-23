@@ -2493,6 +2493,39 @@ class InferredThreadDetectorTest : AbstractCheckTest() {
       .expectClean()
   }
 
+  fun `test super call's effect on a parameter of the same name`() {
+    // `Sub.visit` and `Base.visit` both call their parameter `n`.
+    lint()
+      .files(
+        kotlin(
+            """
+            package test.pkg
+            import androidx.annotation.UiThread
+            import androidx.annotation.WorkerThread
+
+            interface Node { fun touch() }
+            class Bad : Node { @WorkerThread override fun touch() {} }
+            open class Base { open fun visit(n: Node) { n.touch() } }
+            class Sub : Base() { override fun visit(n: Node) { super.visit(n) } }
+            @UiThread fun test() = Sub().visit(Bad())
+            """
+              .trimIndent()
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/Node.kt:9: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+        @UiThread fun test() = Sub().visit(Bad())
+                                     ~~~~~~~~~~~~
+        1 error
+        """
+          .trimIndent()
+      )
+  }
+
   // Test reduced from org.locationtech.jts.geom.Geometry.java
   fun testSymbolExplosion() {
     lint()

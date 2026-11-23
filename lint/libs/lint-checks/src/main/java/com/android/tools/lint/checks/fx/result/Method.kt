@@ -29,7 +29,7 @@ import org.jetbrains.uast.UElement
 import org.jetbrains.uast.UExpression
 
 /** An internal representation of a method descriptor, identifying the name and overloading. */
-class MethodId(val isVirtual: Boolean, name: String, paramTags: List<ClassId?>) : Scope {
+class MethodId(val isVirtual: Boolean, name: String, paramTags: List<ClassId?>) {
   val name = InterningPool.string(name)
   val paramTags = paramListPool.intern(paramTags)
 
