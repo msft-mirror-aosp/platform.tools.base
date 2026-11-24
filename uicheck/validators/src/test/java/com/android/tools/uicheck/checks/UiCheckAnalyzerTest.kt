@@ -501,6 +501,39 @@ class UiCheckAnalyzerTest {
     )
   }
 
+  /** Verifies that `RedundantDescriptionCheck` reports redundant keywords on both phone and Wear OS via `UiCheckAnalyzer`. */
+  @Test
+  fun reportsRedundantDescription() {
+    val redundantTree =
+      tree(
+        methodFqn = DASHBOARD_PREVIEW,
+        width = 1080,
+        height = 2340,
+        densityDpi = 420,
+        components =
+          listOf(
+            node(
+              "Button",
+              bounds(20, 500, 400, 660),
+              semantics = mapOf("role" to "Button", "actions" to "OnClick", "contentDescription" to "Submit button"),
+            )
+          ),
+      )
+
+    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", redundantTree, renderedImage = null, userCode = userCode)
+    val wearSnapshot =
+      UiCheckAnalyzer.analyze(
+        DASHBOARD_PREVIEW,
+        "Wear OS",
+        redundantTree.copy(isWearDevice = true),
+        renderedImage = null,
+        userCode = userCode,
+      )
+
+    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Item labelled with type or state" })
+    assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Item labelled with type or state" })
+  }
+
   private companion object {
     const val PACKAGE = "com.example"
     const val MATERIAL3_PACKAGE = "androidx.compose.material3"

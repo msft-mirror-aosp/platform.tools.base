@@ -19,6 +19,7 @@ package com.android.tools.uicheck.checks
 import com.android.tools.uicheck.PreviewComponentTree
 import com.android.tools.uicheck.checks.atf.DuplicateClickableBoundsCheck
 import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
+import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
 import com.android.tools.uicheck.checks.atf.TouchTargetSizeCheck
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
@@ -29,7 +30,13 @@ import java.awt.image.BufferedImage
 object UiCheckAnalyzer {
   /** Checks for every device, Wear OS included, like Studio's basic analyzers. */
   private val BASIC_CHECKS: List<ComponentTreeCheck> =
-    listOf(DuplicateClickableBoundsCheck, OverlapCheck, EditableContentDescCheck, TouchTargetSizeCheck)
+    listOf(
+      DuplicateClickableBoundsCheck,
+      OverlapCheck,
+      EditableContentDescCheck,
+      TouchTargetSizeCheck,
+      RedundantDescriptionCheck,
+    )
 
   /** Checks for phones, foldables, tablets and desktops, which don't apply to Wear OS. */
   private val ADAPTIVE_CHECKS: List<ComponentTreeCheck> =
