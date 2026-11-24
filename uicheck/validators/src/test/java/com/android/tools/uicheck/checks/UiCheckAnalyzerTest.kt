@@ -57,6 +57,16 @@ class UiCheckAnalyzerTest {
                   sourceLoc(DASHBOARD_FILE, 35, PACKAGE),
                   semantics = mapOf("text" to "A".repeat(145)),
                 ),
+                // Text covered by a later sibling card.
+                node(
+                  "Box",
+                  bounds(20, 300, 420, 380),
+                  children =
+                    listOf(
+                      node("Text", bounds(20, 300, 220, 340), sourceLoc(DASHBOARD_FILE, 42, PACKAGE), semantics = mapOf("text" to "Label")),
+                      node("Card", bounds(20, 300, 220, 340)),
+                    ),
+                ),
                 // A clickable container wrapping a button with identical bounds.
                 node(
                   "Box",
@@ -92,6 +102,7 @@ class UiCheckAnalyzerTest {
     assertTrue("$errorTypes", VisualLintErrorType.BOTTOM_NAV in errorTypes)
     assertTrue("$errorTypes", VisualLintErrorType.BOTTOM_APP_BAR in errorTypes)
     assertTrue("$errorTypes", VisualLintErrorType.LONG_TEXT in errorTypes)
+    assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicated clickable Views" })
     assertEquals(
       UiCheckSourceLocation(DASHBOARD_FILE, 25, "Button"),
@@ -356,6 +367,24 @@ class UiCheckAnalyzerTest {
         .issues
         .map { it.errorType }
     assertFalse("$squareTypes", VisualLintErrorType.WEAR_MARGIN in squareTypes)
+  }
+
+  /** Verifies that checks for every device, such as `OverlapCheck`, also run on Wear OS while the adaptive checks are skipped. */
+  @Test
+  fun runsBasicChecksOnWear() {
+    val errorTypes =
+      UiCheckAnalyzer.analyze(
+          DASHBOARD_PREVIEW,
+          "Wear OS Large Round",
+          dashboard.copy(isWearDevice = true),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .issues
+        .map { it.errorType }
+
+    assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
+    assertFalse("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
   }
 
   private companion object {

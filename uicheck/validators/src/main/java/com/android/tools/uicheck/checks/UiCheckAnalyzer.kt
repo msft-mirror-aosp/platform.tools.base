@@ -26,7 +26,7 @@ import java.awt.image.BufferedImage
 /** Runs the component tree checks on one rendered preview configuration and collects their findings into a snapshot. */
 object UiCheckAnalyzer {
   /** Checks for every device, Wear OS included, like Studio's basic analyzers. */
-  private val BASIC_CHECKS: List<ComponentTreeCheck> = listOf(DuplicateClickableBoundsCheck)
+  private val BASIC_CHECKS: List<ComponentTreeCheck> = listOf(DuplicateClickableBoundsCheck, OverlapCheck)
 
   /** Checks for phones, foldables, tablets and desktops, which don't apply to Wear OS. */
   private val ADAPTIVE_CHECKS: List<ComponentTreeCheck> =
