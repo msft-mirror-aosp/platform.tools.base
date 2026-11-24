@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.PreviewComponentTree
 import com.android.tools.uicheck.checks.atf.DuplicateClickableBoundsCheck
+import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
@@ -26,7 +27,7 @@ import java.awt.image.BufferedImage
 /** Runs the component tree checks on one rendered preview configuration and collects their findings into a snapshot. */
 object UiCheckAnalyzer {
   /** Checks for every device, Wear OS included, like Studio's basic analyzers. */
-  private val BASIC_CHECKS: List<ComponentTreeCheck> = listOf(DuplicateClickableBoundsCheck, OverlapCheck)
+  private val BASIC_CHECKS: List<ComponentTreeCheck> = listOf(DuplicateClickableBoundsCheck, OverlapCheck, EditableContentDescCheck)
 
   /** Checks for phones, foldables, tablets and desktops, which don't apply to Wear OS. */
   private val ADAPTIVE_CHECKS: List<ComponentTreeCheck> =

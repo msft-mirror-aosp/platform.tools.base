@@ -18,23 +18,29 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
 
-/** Framework `AccessibilityNodeInfo.className` values emitted by `android.widget.TextView` and its subclasses. */
-private val VIEW_TEXT_ACCESSIBILITY_CLASS_NAMES =
+/** Framework `AccessibilityNodeInfo.className` values emitted by `android.widget.EditText` and its subclasses. */
+internal val VIEW_EDIT_TEXT_ACCESSIBILITY_CLASS_NAMES =
   setOf(
-    "android.widget.TextView",
     "android.widget.EditText",
     "android.widget.AutoCompleteTextView",
     "android.widget.MultiAutoCompleteTextView",
-    "android.widget.Button",
-    "android.widget.CompoundButton",
-    "android.widget.CheckBox",
-    "android.widget.RadioButton",
-    "android.widget.Switch",
-    "android.widget.ToggleButton",
-    "android.widget.CheckedTextView",
-    "android.widget.Chronometer",
-    "android.widget.DigitalClock",
   )
+
+/** Framework `AccessibilityNodeInfo.className` values emitted by `android.widget.TextView` and its subclasses. */
+private val VIEW_TEXT_ACCESSIBILITY_CLASS_NAMES =
+  VIEW_EDIT_TEXT_ACCESSIBILITY_CLASS_NAMES +
+    setOf(
+      "android.widget.TextView",
+      "android.widget.Button",
+      "android.widget.CompoundButton",
+      "android.widget.CheckBox",
+      "android.widget.RadioButton",
+      "android.widget.Switch",
+      "android.widget.ToggleButton",
+      "android.widget.CheckedTextView",
+      "android.widget.Chronometer",
+      "android.widget.DigitalClock",
+    )
 
 /**
  * `AccessibilityNodeInfo.className` values of `ImageView`, `ImageButton`, and subclasses that keep the framework class name, plus Material

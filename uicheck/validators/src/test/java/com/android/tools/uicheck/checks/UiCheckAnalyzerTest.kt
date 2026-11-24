@@ -455,6 +455,37 @@ class UiCheckAnalyzerTest {
     assertFalse("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
   }
 
+  /** Verifies that `EditableContentDescCheck` reports editable fields setting `contentDescription` via `UiCheckAnalyzer`. */
+  @Test
+  fun reportsEditableTextWithContentDescription() {
+    val editableTree =
+      tree(
+        methodFqn = DASHBOARD_PREVIEW,
+        width = 1080,
+        height = 2340,
+        densityDpi = 420,
+        components =
+          listOf(node("TextField", bounds(20, 300, 600, 440), semantics = mapOf("editable" to "true", "contentDescription" to "Email"))),
+      )
+
+    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", editableTree, renderedImage = null, userCode = userCode)
+    val wearSnapshot =
+      UiCheckAnalyzer.analyze(
+        DASHBOARD_PREVIEW,
+        "Wear OS",
+        editableTree.copy(isWearDevice = true),
+        renderedImage = null,
+        userCode = userCode,
+      )
+
+    assertTrue(
+      snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Editable text view with contentDescription" }
+    )
+    assertTrue(
+      wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Editable text view with contentDescription" }
+    )
+  }
+
   private companion object {
     const val PACKAGE = "com.example"
     const val MATERIAL3_PACKAGE = "androidx.compose.material3"
