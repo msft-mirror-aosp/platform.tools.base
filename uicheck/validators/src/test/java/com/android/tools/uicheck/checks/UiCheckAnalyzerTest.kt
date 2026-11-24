@@ -16,11 +16,15 @@
 
 package com.android.tools.uicheck.checks
 
+import com.android.tools.uicheck.PreviewComponentTree
 import com.android.tools.uicheck.ProjectSourceFile
+import com.android.tools.uicheck.checks.atf.fill
+import com.android.tools.uicheck.checks.atf.solidImage
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
 import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import java.awt.image.BufferedImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,7 +32,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiCheckAnalyzerTest {
-
   private val userCode = UserCodeFilter(listOf(ProjectSourceFile(DASHBOARD_FILE, PACKAGE)))
 
   /** A 1280x800dp tablet (1920x1200px at 240dpi) with one problem for each check. */
@@ -104,12 +107,13 @@ class UiCheckAnalyzerTest {
   fun runsAllChecks() {
     val snapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Medium Tablet (fontScale=1.0)",
-        dashboard.copy(showSystemUi = true),
-        renderedImage = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB),
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Medium Tablet (fontScale=1.0)",
+          dashboard.copy(showSystemUi = true),
+          renderedImage = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB),
+          userCode = userCode,
+        )
+        .snapshot
     val errorTypes = snapshot.issues.map { it.errorType }
 
     assertTrue("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
@@ -135,7 +139,7 @@ class UiCheckAnalyzerTest {
   @Test
   fun skipsSystemUiCheckWithoutSystemUi() {
     val image = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB)
-    val withoutFlag = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet (fontScale=1.0)", dashboard, image, userCode)
+    val withoutFlag = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet (fontScale=1.0)", dashboard, image, userCode).snapshot
     assertFalse(withoutFlag.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
 
     // Real exported DecorView-inset phone shape: tree height is 2066px while screen-space root spans 210..2276px on a 2339px screen.
@@ -155,29 +159,32 @@ class UiCheckAnalyzerTest {
             ),
         )
         .copy(showSystemUi = true)
-    val withoutImage = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", insetPhone, renderedImage = null, userCode = userCode)
+    val withoutImage =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", insetPhone, renderedImage = null, userCode = userCode).snapshot
     assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
     assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.BOUNDS })
 
     val downscaledWidth =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Medium Tablet",
-        dashboard.copy(showSystemUi = true),
-        renderedImage = BufferedImage(1919, 1200, BufferedImage.TYPE_INT_ARGB),
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Medium Tablet",
+          dashboard.copy(showSystemUi = true),
+          renderedImage = BufferedImage(1919, 1200, BufferedImage.TYPE_INT_ARGB),
+          userCode = userCode,
+        )
+        .snapshot
     assertFalse("${downscaledWidth.issues}", downscaledWidth.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
     assertEquals(1920, downscaledWidth.screenWidthPx)
 
     val downscaledHeight =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Medium Tablet",
-        dashboard.copy(showSystemUi = true),
-        renderedImage = BufferedImage(1920, 1199, BufferedImage.TYPE_INT_ARGB),
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Medium Tablet",
+          dashboard.copy(showSystemUi = true),
+          renderedImage = BufferedImage(1920, 1199, BufferedImage.TYPE_INT_ARGB),
+          userCode = userCode,
+        )
+        .snapshot
     assertFalse("${downscaledHeight.issues}", downscaledHeight.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
     assertEquals(1200, downscaledHeight.screenHeightPx)
   }
@@ -189,12 +196,13 @@ class UiCheckAnalyzerTest {
   fun ignoresWearInDisplayName() {
     val snapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Medium Tablet [Wear Preview]",
-        dashboard.copy(deviceId = "Custom"),
-        renderedImage = null,
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Medium Tablet [Wear Preview]",
+          dashboard.copy(deviceId = "Custom"),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
 
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.BUTTON_SIZE })
   }
@@ -223,7 +231,8 @@ class UiCheckAnalyzerTest {
           ),
       )
 
-    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", libraryButton, renderedImage = null, userCode = userCode)
+    val snapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", libraryButton, renderedImage = null, userCode = userCode).snapshot
 
     assertEquals(UiCheckSourceLocation(DASHBOARD_FILE, 40, "Row"), snapshot.issues.single().sourceLocation)
   }
@@ -255,7 +264,7 @@ class UiCheckAnalyzerTest {
       )
 
     val snapshot =
-      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone (fontScale=1.0)", phone, renderedImage = null, userCode = userCode)
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone (fontScale=1.0)", phone, renderedImage = null, userCode = userCode).snapshot
 
     assertTrue("${snapshot.issues}", snapshot.issues.isEmpty())
   }
@@ -270,19 +279,22 @@ class UiCheckAnalyzerTest {
     val withSystemUi = dashboard.copy(height = 1032)
     val image = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB)
 
-    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", withSystemUi, renderedImage = image, userCode = userCode)
+    val snapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", withSystemUi, renderedImage = image, userCode = userCode).snapshot
 
     assertEquals(1920, snapshot.screenWidthPx)
     assertEquals(1200, snapshot.screenHeightPx)
     assertEquals(
       1032,
-      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", withSystemUi, renderedImage = null, userCode = userCode).screenHeightPx,
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", withSystemUi, renderedImage = null, userCode = userCode)
+        .snapshot
+        .screenHeightPx,
     )
 
     // A 0.5x downscaled 960x600 image keeps the 1920x1200 (1280x800dp) tablet above the 600dp adaptive cutoff.
     val downscaled = BufferedImage(960, 600, BufferedImage.TYPE_INT_ARGB)
     val downscaledSnapshot =
-      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", dashboard, renderedImage = downscaled, userCode = userCode)
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", dashboard, renderedImage = downscaled, userCode = userCode).snapshot
     assertEquals(1920, downscaledSnapshot.screenWidthPx)
     assertEquals(1200, downscaledSnapshot.screenHeightPx)
     assertTrue(downscaledSnapshot.issues.any { it.errorType == VisualLintErrorType.BUTTON_SIZE })
@@ -293,12 +305,13 @@ class UiCheckAnalyzerTest {
   fun fillsSnapshotFromComponentTree() {
     val snapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Medium Tablet (fontScale=2.0)",
-        dashboard.copy(fontScale = 2.0f),
-        renderedImage = null,
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Medium Tablet (fontScale=2.0)",
+          dashboard.copy(fontScale = 2.0f),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
 
     assertEquals(DASHBOARD_PREVIEW, snapshot.name)
     assertEquals("Medium Tablet (fontScale=2.0)", snapshot.configurationDescription)
@@ -321,7 +334,7 @@ class UiCheckAnalyzerTest {
       )
 
     for (tree in trees) {
-      val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", tree, renderedImage = null, userCode = userCode)
+      val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", tree, renderedImage = null, userCode = userCode).snapshot
 
       assertEquals("${tree.densityDpi}", DEFAULT_DENSITY_DPI, snapshot.densityDpi)
       assertEquals("${tree.fontScale}", DEFAULT_FONT_SCALE, snapshot.fontScale)
@@ -375,6 +388,7 @@ class UiCheckAnalyzerTest {
 
     val nonWearTypes =
       UiCheckAnalyzer.analyze("com.example.AppKt.PhonePreview", "Medium Phone", nonWearTree, renderedImage = null, userCode = userCode)
+        .snapshot
         .issues
         .map { it.errorType }
     assertTrue("$nonWearTypes", VisualLintErrorType.BUTTON_SIZE in nonWearTypes)
@@ -388,6 +402,7 @@ class UiCheckAnalyzerTest {
           renderedImage = wearImage,
           userCode = userCode,
         )
+        .snapshot
         .issues
     val wearTypes = wearIssues.map { it.errorType }
     assertFalse("$wearTypes", VisualLintErrorType.BUTTON_SIZE in wearTypes)
@@ -404,6 +419,7 @@ class UiCheckAnalyzerTest {
           renderedImage = null,
           userCode = userCode,
         )
+        .snapshot
         .issues
     val customWearTypes = customWearIssues.map { it.errorType }
     assertFalse("$customWearTypes", VisualLintErrorType.BUTTON_SIZE in customWearTypes)
@@ -447,6 +463,7 @@ class UiCheckAnalyzerTest {
           renderedImage = null,
           userCode = userCode,
         )
+        .snapshot
         .issues
         .map { it.errorType }
     assertTrue("$roundTypes", VisualLintErrorType.WEAR_MARGIN in roundTypes)
@@ -459,6 +476,7 @@ class UiCheckAnalyzerTest {
           renderedImage = null,
           userCode = userCode,
         )
+        .snapshot
         .issues
         .map { it.errorType }
     assertFalse("$squareTypes", VisualLintErrorType.WEAR_MARGIN in squareTypes)
@@ -475,6 +493,7 @@ class UiCheckAnalyzerTest {
           renderedImage = null,
           userCode = userCode,
         )
+        .snapshot
         .issues
         .map { it.errorType }
 
@@ -496,15 +515,17 @@ class UiCheckAnalyzerTest {
           listOf(node("TextField", bounds(20, 300, 600, 440), semantics = mapOf("editable" to "true", "contentDescription" to "Email"))),
       )
 
-    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", editableTree, renderedImage = null, userCode = userCode)
+    val snapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", editableTree, renderedImage = null, userCode = userCode).snapshot
     val wearSnapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Wear OS",
-        editableTree.copy(isWearDevice = true),
-        renderedImage = null,
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Wear OS",
+          editableTree.copy(isWearDevice = true),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
 
     assertTrue(
       snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Editable text view with contentDescription" }
@@ -533,15 +554,17 @@ class UiCheckAnalyzerTest {
           ),
       )
 
-    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", redundantTree, renderedImage = null, userCode = userCode)
+    val snapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", redundantTree, renderedImage = null, userCode = userCode).snapshot
     val wearSnapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Wear OS",
-        redundantTree.copy(isWearDevice = true),
-        renderedImage = null,
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Wear OS",
+          redundantTree.copy(isWearDevice = true),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
 
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Item labelled with type or state" })
     assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Item labelled with type or state" })
@@ -562,15 +585,17 @@ class UiCheckAnalyzerTest {
         components = listOf(node("Column", bounds(0, 0, 1080, 2340), children = listOf(saveButton(100), saveButton(300)))),
       )
 
-    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", dupSpeakableTree, renderedImage = null, userCode = userCode)
+    val snapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", dupSpeakableTree, renderedImage = null, userCode = userCode).snapshot
     val wearSnapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Wear OS Small Round",
-        dupSpeakableTree.copy(isWearDevice = true),
-        renderedImage = null,
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Wear OS Small Round",
+          dupSpeakableTree.copy(isWearDevice = true),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
 
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicate speakable text present" })
     assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicate speakable text present" })
@@ -588,15 +613,17 @@ class UiCheckAnalyzerTest {
         components = listOf(node("IconButton", bounds(20, 100, 220, 300), semantics = mapOf("actions" to "OnClick"))),
       )
 
-    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", unlabeledTree, renderedImage = null, userCode = userCode)
+    val snapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", unlabeledTree, renderedImage = null, userCode = userCode).snapshot
     val wearSnapshot =
       UiCheckAnalyzer.analyze(
-        DASHBOARD_PREVIEW,
-        "Wear OS",
-        unlabeledTree.copy(isWearDevice = true),
-        renderedImage = null,
-        userCode = userCode,
-      )
+          DASHBOARD_PREVIEW,
+          "Wear OS",
+          unlabeledTree.copy(isWearDevice = true),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
 
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
     assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
@@ -651,6 +678,15 @@ class UiCheckAnalyzerTest {
     }
   }
 
+  /** Runs `UiCheckAnalyzer.analyze` on [tree] with [image] for the requested [modes] and [configDescription]. */
+  private fun analyzeColorBlind(
+    image: BufferedImage?,
+    modes: List<ColorBlindMode>,
+    configDescription: String = "Medium Phone",
+    tree: PreviewComponentTree = contrastScreen,
+  ): UiCheckAnalysisResult =
+    UiCheckAnalyzer.analyze("com.example.AppKt.ContrastPreview", configDescription, tree, image, contrastUserCode, modes)
+
   /** Verifies that text and image contrast checks run on full-scale, downscaled, and Wear OS renders. */
   @Test
   fun runsContrastChecks() {
@@ -658,12 +694,13 @@ class UiCheckAnalyzerTest {
     for ((size, isWear) in listOf(200 to false, 100 to false, 200 to true)) {
       val snapshot =
         UiCheckAnalyzer.analyze(
-          "com.example.AppKt.ContrastPreview",
-          if (isWear) "Wear OS" else "Medium Phone",
-          contrastScreen.copy(isWearDevice = isWear),
-          renderedImage = contrastImage(size),
-          userCode = contrastUserCode,
-        )
+            "com.example.AppKt.ContrastPreview",
+            if (isWear) "Wear OS" else "Medium Phone",
+            contrastScreen.copy(isWearDevice = isWear),
+            renderedImage = contrastImage(size),
+            userCode = contrastUserCode,
+          )
+          .snapshot
 
       assertEquals(200, snapshot.screenWidthPx)
       val lineByMessage =
@@ -728,12 +765,13 @@ class UiCheckAnalyzerTest {
       }
     val fullSnapshot =
       UiCheckAnalyzer.analyze(
-        "com.example.AppKt.ContrastPreview",
-        "Phone",
-        systemUiTree,
-        renderedImage = fullImage,
-        userCode = contrastUserCode,
-      )
+          "com.example.AppKt.ContrastPreview",
+          "Phone",
+          systemUiTree,
+          renderedImage = fullImage,
+          userCode = contrastUserCode,
+        )
+        .snapshot
     assertEquals(200, fullSnapshot.screenHeightPx)
     assertEquals(
       listOf(
@@ -748,16 +786,65 @@ class UiCheckAnalyzerTest {
     )
 
     val downscaledImage = contrastImage(100)
-    val downscaledSnapshot =
-      UiCheckAnalyzer.analyze(
-        "com.example.AppKt.ContrastPreview",
-        "Phone",
-        systemUiTree,
-        renderedImage = downscaledImage,
-        userCode = contrastUserCode,
+    val downscaledResult = analyzeColorBlind(downscaledImage, listOf(ColorBlindMode.TRITANOPES), "Phone", systemUiTree)
+    assertEquals(160, downscaledResult.snapshot.screenHeightPx)
+    assertTrue("${downscaledResult.snapshot.issues}", downscaledResult.snapshot.issues.none { it.message.contains("color contrast ratio") })
+    assertTrue(downscaledResult.colorBlindSnapshots.isEmpty())
+  }
+
+  /**
+   * Verifies that `analyze` evaluates requested `colorBlindModes`, skips passing modes, `NONE`, duplicates, and `renderedImage = null`,
+   * formats `configurationDescription` like Studio's `UiCheckModeFilter`, suffixes `previewId` with the mode, and returns each failing
+   * mode's simulated image.
+   */
+  @Test
+  fun analyzesColorBlindModes() {
+    val tritanopes = listOf(ColorBlindMode.TRITANOPES)
+    assertTrue(analyzeColorBlind(contrastImage(200), emptyList()).colorBlindSnapshots.isEmpty())
+    assertTrue(analyzeColorBlind(contrastImage(200), listOf(ColorBlindMode.NONE)).colorBlindSnapshots.isEmpty())
+    assertTrue(analyzeColorBlind(null, tritanopes).colorBlindSnapshots.isEmpty())
+
+    // Neutral light gray on white fails base text and image contrast, so it also fails in every color-blind mode.
+    val neutralResult =
+      analyzeColorBlind(
+        contrastImage(200),
+        listOf(ColorBlindMode.NONE, ColorBlindMode.PROTANOPES, ColorBlindMode.TRITANOPES, ColorBlindMode.TRITANOPES),
       )
-    assertEquals(160, downscaledSnapshot.screenHeightPx)
-    assertTrue("${downscaledSnapshot.issues}", downscaledSnapshot.issues.none { it.message.contains("color contrast ratio") })
+    assertEquals(listOf(ColorBlindMode.PROTANOPES, ColorBlindMode.TRITANOPES), neutralResult.colorBlindSnapshots.map { it.mode })
+    assertEquals(
+      listOf("Protanopes - Medium Phone", "Tritanopes - Medium Phone"),
+      neutralResult.colorBlindSnapshots.map { it.snapshot.configurationDescription },
+    )
+    assertEquals(
+      listOf("com.example.AppKt.ContrastPreview_0_protanopes", "com.example.AppKt.ContrastPreview_0_tritanopes"),
+      neutralResult.colorBlindSnapshots.map { it.snapshot.previewId },
+    )
+    assertTrue(neutralResult.colorBlindSnapshots[0].simulatedImage !== neutralResult.colorBlindSnapshots[1].simulatedImage)
+    val neutralTritan = neutralResult.colorBlindSnapshots[1]
+    assertEquals(setOf(VisualLintErrorType.ATF_COLORBLIND), neutralTritan.snapshot.issues.map { it.errorType }.toSet())
+    assertEquals(listOf(14, 20), neutralTritan.snapshot.issues.map { it.sourceLocation?.lineNumber })
+
+    // Yellow (#FDE300) on brown (#833901) passes base and Protanopes contrast, failing only Tritanopes simulation.
+    val tritanImage = solidImage(200, 200, 0xFF833901.toInt()).fill(40, 44, 110, 56, 0xFFFDE300.toInt())
+    val tritanResult = analyzeColorBlind(tritanImage, listOf(ColorBlindMode.PROTANOPES, ColorBlindMode.TRITANOPES))
+    assertTrue(tritanResult.snapshot.issues.isEmpty())
+    val colorBlind = tritanResult.colorBlindSnapshots.single()
+    assertEquals(ColorBlindMode.TRITANOPES, colorBlind.mode)
+    assertEquals("com.example.AppKt.ContrastPreview_0_tritanopes", colorBlind.snapshot.previewId)
+    assertEquals("com.example.AppKt.ContrastPreview", colorBlind.snapshot.name)
+    assertEquals("Tritanopes - Medium Phone", colorBlind.snapshot.configurationDescription)
+    assertEquals(160, colorBlind.snapshot.densityDpi)
+    assertEquals(DEFAULT_FONT_SCALE, colorBlind.snapshot.fontScale, 0f)
+    assertEquals(200, colorBlind.snapshot.screenWidthPx)
+    assertEquals(200, colorBlind.snapshot.screenHeightPx)
+    val issue = colorBlind.snapshot.issues.single()
+    assertEquals(VisualLintErrorType.ATF_COLORBLIND, issue.errorType)
+    assertEquals(14, issue.sourceLocation?.lineNumber)
+    assertEquals(200, colorBlind.simulatedImage.width)
+
+    // Blank base configDescription formats as just the mode display name without a leading separator.
+    val blankDesc = analyzeColorBlind(tritanImage, tritanopes, configDescription = "").colorBlindSnapshots.single()
+    assertEquals("Tritanopes", blankDesc.snapshot.configurationDescription)
   }
 
   private companion object {
