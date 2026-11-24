@@ -72,9 +72,11 @@ import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -455,10 +457,15 @@ public class ManifestMerger2 {
         // elements, perform placeholder substitution and system properties injection.
 
         if (mMergeType == MergeType.APPLICATION) {
-            Map<String, NavigationXmlDocument> loadedNavigationMap = createNavigationMap();
+            Set<String> erroredNavigationIds = new HashSet<>();
+            Map<String, NavigationXmlDocument> loadedNavigationMap =
+                    createNavigationMap(mergingReportBuilder, erroredNavigationIds);
             xmlDocumentOptional =
                     NavGraphExpander.INSTANCE.expandNavGraphs(
-                            xmlDocumentOptional, loadedNavigationMap, mergingReportBuilder);
+                            xmlDocumentOptional,
+                            loadedNavigationMap,
+                            mergingReportBuilder,
+                            erroredNavigationIds);
         }
 
         if (mergingReportBuilder.hasErrors()
@@ -603,11 +610,16 @@ public class ManifestMerger2 {
         return mergingReport;
     }
 
-    private Map<String, NavigationXmlDocument> createNavigationMap() throws MergeFailureException {
+    private Map<String, NavigationXmlDocument> createNavigationMap(
+            @NotNull MergingReport.Builder mergingReportBuilder,
+            @NotNull Set<String> erroredNavigationIds)
+            throws MergeFailureException {
         Map<String, NavigationXmlDocument> loadedNavigationMap = new HashMap<>();
         for (File navigationFile : mNavigationFiles) {
+            mProcessCancellationChecker.check();
             String navigationId = navigationFile.getName().replaceAll("\\.xml$", "");
-            if (loadedNavigationMap.get(navigationId) != null) {
+            if (loadedNavigationMap.get(navigationId) != null
+                    || erroredNavigationIds.contains(navigationId)) {
                 continue;
             }
             try (InputStream inputStream = mFileStreamProvider.getInputStream(navigationFile)) {
@@ -616,6 +628,13 @@ public class ManifestMerger2 {
                         NavigationXmlLoader.INSTANCE.load(
                                 navigationId, navigationFile, inputStream));
             } catch (Exception e) {
+                if (mOptionalFeatures.contains(Invoker.Feature.KEEP_GOING_AFTER_ERRORS)
+                        && isXmlLoadException(e)) {
+                    recordXmlParseError(
+                            mergingReportBuilder, new SourceFile(navigationFile, navigationId), e);
+                    erroredNavigationIds.add(navigationId);
+                    continue;
+                }
                 throw new MergeFailureException(e);
             }
         }
@@ -627,7 +646,8 @@ public class ManifestMerger2 {
                         gson.fromJson(jsonText, NavigationXmlDocumentData[].class);
                 for (NavigationXmlDocumentData navData : navDatas) {
                     String navigationId = navData.getName();
-                    if (loadedNavigationMap.get(navigationId) != null) {
+                    if (loadedNavigationMap.get(navigationId) != null
+                            || erroredNavigationIds.contains(navigationId)) {
                         mLogger.info(
                                 "Navigation file %s from %s is ignored (skipped).",
                                 navigationId, navigationJson);

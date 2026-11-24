@@ -48,11 +48,13 @@ object NavGraphExpander {
    *
    * [reportedNavigationIds] deduplicates per-document `<deepLink>` and `<include>` element errors across `<nav-graph>` expansions within
    * one merge pass, whereas graph-traversal diagnostics (missing files, circular `<include>` chains, duplicate deep links, and
-   * multiple-include warnings) are reported per `<nav-graph>` traversal at the referencing `<activity>`.
+   * multiple-include warnings) are reported per `<nav-graph>` traversal at the referencing `<activity>`. Navigation IDs in
+   * [erroredNavigationIds] already failed XML parsing upstream and do not emit a redundant missing-file error.
    */
   private class ExpansionContext(
     val loadedNavigationMap: Map<String, NavigationXmlDocument>,
     val mergingReportBuilder: MergingReport.Builder,
+    val erroredNavigationIds: Set<String> = emptySet(),
     val reportedNavigationIds: MutableSet<String> = mutableSetOf(),
   )
 
@@ -65,15 +67,18 @@ object NavGraphExpander {
    * @param loadedNavigationMap the map of navigationId Strings to NavigationXmlDocuments, which determine the set of DeepLinks used to
    *   generate the <intent-filter> element for each <nav-graph> element
    * @param mergingReportBuilder the MergingReport.Builder used for the entire merge
+   * @param erroredNavigationIds navigation XML IDs that failed to load upstream so redundant "not found" errors are suppressed
    * @return a new XmlDocument similar to the input XmlDocument, but with any <nav-graph> elements replaced with corresponding
    *   <intent-filter> elements
    */
+  @JvmOverloads
   fun expandNavGraphs(
     xmlDocument: XmlDocument,
     loadedNavigationMap: Map<String, NavigationXmlDocument>,
     mergingReportBuilder: MergingReport.Builder,
+    erroredNavigationIds: Set<String> = emptySet(),
   ): XmlDocument {
-    val context = ExpansionContext(loadedNavigationMap, mergingReportBuilder)
+    val context = ExpansionContext(loadedNavigationMap, mergingReportBuilder, erroredNavigationIds)
     expandNavGraphs(xmlDocument.rootNode, context)
     return xmlDocument
   }
@@ -273,11 +278,13 @@ object NavGraphExpander {
     }
     val navigationXmlDocument = context.loadedNavigationMap[navigationXmlId]
     if (navigationXmlDocument == null) {
-      context.mergingReportBuilder.addMessage(
-        sourceFilePosition,
-        MergingReport.Record.Severity.ERROR,
-        "Referenced navigation file with navigationXmlId = $navigationXmlId not found",
-      )
+      if (navigationXmlId !in context.erroredNavigationIds) {
+        context.mergingReportBuilder.addMessage(
+          sourceFilePosition,
+          MergingReport.Record.Severity.ERROR,
+          "Referenced navigation file with navigationXmlId = $navigationXmlId not found",
+        )
+      }
       navigationFileAncestors.remove(navigationXmlId)
       return
     }

@@ -2498,6 +2498,91 @@ public class ManifestMerger2SmallTest {
     }
 
     @Test
+    public void testNavigationXmlParseError_keepGoingAfterErrors() throws Exception {
+        MockLog mockLog = new MockLog();
+        String mainXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app1\">\n"
+                        + "    <application android:name=\".TheApp\">\n"
+                        + "        <activity android:name=\".MainActivity\">\n"
+                        + "            <nav-graph android:value=\"@navigation/nav_broken\" />\n"
+                        + "            <nav-graph android:value=\"@navigation/nav_valid\" />\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String brokenNavXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<navigation xmlns:app=\"http://schemas.android.com/apk/res-auto\">\n"
+                        + "    <deepLink app:uri=\"https://www.example.com/broken\">\n"
+                        + "</navigation>";
+        String shadowedNavXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<navigation xmlns:app=\"http://schemas.android.com/apk/res-auto\">\n"
+                        + "    <deepLink app:uri=\"https://www.example.com/shadowed\" />\n"
+                        + "</navigation>";
+        String validNavXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<navigation xmlns:app=\"http://schemas.android.com/apk/res-auto\">\n"
+                        + "    <include app:graph=\"@navigation/nav_broken\" />\n"
+                        + "    <deepLink app:uri=\"https://www.example.com/valid_nav\" />\n"
+                        + "</navigation>";
+
+        File mainFile = temporaryFolder.newFile("nav_parse_main_AndroidManifest.xml");
+        File highPriorityDir = temporaryFolder.newFolder("res_debug_nav");
+        File lowPriorityDir = temporaryFolder.newFolder("res_main_nav");
+        File brokenNavFile = new File(highPriorityDir, "nav_broken.xml");
+        File shadowedNavFile = new File(lowPriorityDir, "nav_broken.xml");
+        File validNavFile = new File(lowPriorityDir, "nav_valid.xml");
+        Files.writeString(mainFile.toPath(), mainXml, StandardCharsets.UTF_8);
+        Files.writeString(brokenNavFile.toPath(), brokenNavXml, StandardCharsets.UTF_8);
+        Files.writeString(shadowedNavFile.toPath(), shadowedNavXml, StandardCharsets.UTF_8);
+        Files.writeString(validNavFile.toPath(), validNavXml, StandardCharsets.UTF_8);
+
+        ManifestMerger2.MergeFailureException defaultException =
+                assertThrows(
+                        ManifestMerger2.MergeFailureException.class,
+                        () ->
+                                ManifestMerger2.newMerger(
+                                                mainFile,
+                                                mockLog,
+                                                ManifestMerger2.MergeType.APPLICATION)
+                                        .addNavigationFiles(
+                                                Lists.newArrayList(
+                                                        brokenNavFile,
+                                                        shadowedNavFile,
+                                                        validNavFile))
+                                        .merge());
+        assertThat(defaultException.getCause()).isInstanceOf(SAXParseException.class);
+
+        MergingReport keepGoingReport =
+                ManifestMerger2.newMerger(mainFile, mockLog, ManifestMerger2.MergeType.APPLICATION)
+                        .addNavigationFiles(
+                                Lists.newArrayList(brokenNavFile, shadowedNavFile, validNavFile))
+                        .withFeatures(Feature.KEEP_GOING_AFTER_ERRORS)
+                        .merge();
+        assertThat(keepGoingReport.getResult()).isEqualTo(MergingReport.Result.ERROR);
+        String mergedXml = keepGoingReport.getMergedDocument(MergedManifestKind.MERGED);
+        assertThat(mergedXml).isNotNull();
+        assertThat(mergedXml).contains("<data android:path=\"/valid_nav\" />");
+        assertThat(mergedXml).doesNotContain("/shadowed");
+
+        // Only the XML parse error on brokenNavFile is recorded; no redundant "not found" error is
+        // logged for @navigation/nav_broken on MainActivity or via <include>.
+        List<MergingReport.Record> errors =
+                keepGoingReport.getLoggingRecords().stream()
+                        .filter(r -> r.getSeverity() == MergingReport.Record.Severity.ERROR)
+                        .collect(Collectors.toList());
+        assertThat(errors).hasSize(1);
+        MergingReport.Record errorRecord = errors.get(0);
+        assertThat(errorRecord.getSourceLocation().getFile().getSourceFile())
+                .isEqualTo(brokenNavFile);
+        assertThat(errorRecord.getSourceLocation().getPosition().getStartLine()).isEqualTo(3);
+        assertThat(errorRecord.getMessage()).contains("nav_broken.xml");
+    }
+
+    @Test
     public void testMainManifestParseErrorAndRuntimeException_notSwallowedWithKeepGoingAfterErrors()
             throws Exception {
         MockLog mockLog = new MockLog();

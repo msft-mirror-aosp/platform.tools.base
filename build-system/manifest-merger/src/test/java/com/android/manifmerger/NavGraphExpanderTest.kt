@@ -1574,6 +1574,37 @@ class NavGraphExpanderTest {
     assertThat(warningPosCaptor.firstValue.file).isEqualTo(manifestSourceFile)
   }
 
+  @Test
+  fun testExpandNavGraphsSuppressesNotFoundForErroredNavigationIds() {
+    val inputManifestString =
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<manifest
+      |    xmlns:android="http://schemas.android.com/apk/res/android"
+      |    package="com.example.app1">
+      |    <application android:name="TheApp">
+      |        <activity android:name=".MainActivity">
+      |            <nav-graph android:value="@navigation/errored_nav" />
+      |            <nav-graph android:value="@navigation/missing_nav" />
+      |        </activity>
+      |    </application>
+      |</manifest>
+      """
+        .trimMargin()
+
+    val xmlDocument = TestUtils.xmlDocumentFromString(UNKNOWN, inputManifestString, model)
+
+    expandNavGraphs(xmlDocument, emptyMap(), mergingReportBuilder, setOf("errored_nav"))
+
+    verify(mergingReportBuilder)
+      .addMessage(
+        any<SourceFilePosition>(),
+        eq(MergingReport.Record.Severity.ERROR),
+        eq("Referenced navigation file with navigationXmlId = missing_nav not found"),
+      )
+    verify(mergingReportBuilder).addMessage(any<SourceFilePosition>(), eq(MergingReport.Record.Severity.ERROR), any())
+  }
+
   private fun validateDeepLinksGoToOneIntentFilter(expectedOutputManifestString: String, vararg navigationStrings: String) {
     val inputManifestString =
       """
