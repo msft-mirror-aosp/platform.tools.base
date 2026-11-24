@@ -1113,6 +1113,8 @@ _CLASS_JARS = [
     "com.google.protobuf:protobuf-parent:pom:3.25.5",
     "com.google.protobuf:protobuf-parent:pom:4.28.2",  # XR template
     "com.google.protobuf:protobuf-parent:pom:4.28.3",
+    "com.google.protobuf:protoc:exe:linux-aarch_64:3.25.5",
+    "com.google.protobuf:protoc:exe:linux-aarch_64:4.33.2",  # Dependency for ASwB logs.
     "com.google.protobuf:protoc:exe:linux-x86_64:3.25.5",
     "com.google.protobuf:protoc:exe:linux-x86_64:4.33.2",  # Dependency for ASwB logs.
     "com.google.protobuf:protoc:exe:osx-aarch_64:3.25.5",
@@ -1177,6 +1179,7 @@ _CLASS_JARS = [
     "io.github.alexarchambault.windows-ansi:windows-ansi:0.0.5",
     "io.grpc:grpc-inprocess:1.66.0",
     "io.grpc:grpc-kotlin-stub:1.4.1",
+    "io.grpc:protoc-gen-grpc-java:exe:linux-aarch_64:1.66.0",
     "io.grpc:protoc-gen-grpc-java:exe:linux-x86_64:1.66.0",
     "io.grpc:protoc-gen-grpc-java:exe:osx-aarch_64:1.66.0",
     "io.grpc:protoc-gen-grpc-java:exe:osx-x86_64:1.66.0",

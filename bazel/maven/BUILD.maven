@@ -6598,6 +6598,17 @@ maven_artifact(
 )
 
 maven_import(
+    name = "com.google.protobuf.protoc.linux-aarch_64",
+    classifiers = [],
+    parent = "com.google.google_5",
+    original_deps = [],
+    pom = "com/google/protobuf/protoc/3.25.5/protoc-3.25.5.pom",
+    repo_root_path = "",
+    repo_path = "com/google/protobuf/protoc/3.25.5",
+    visibility = ["//visibility:public"],
+)
+
+maven_import(
     name = "com.google.protobuf.protoc.linux-x86_64",
     classifiers = [],
     parent = "com.google.google_5",
@@ -8170,6 +8181,16 @@ maven_import(
 
 maven_artifact(
     name = "io.grpc.protoc-gen-grpc-java_1.57.0",
+    pom = "io/grpc/protoc-gen-grpc-java/1.57.0/protoc-gen-grpc-java-1.57.0.pom",
+    repo_root_path = "",
+    repo_path = "io/grpc/protoc-gen-grpc-java/1.57.0",
+    visibility = ["//visibility:public"],
+)
+
+maven_import(
+    name = "io.grpc.protoc-gen-grpc-java.linux-aarch_64",
+    classifiers = [],
+    original_deps = [],
     pom = "io/grpc/protoc-gen-grpc-java/1.57.0/protoc-gen-grpc-java-1.57.0.pom",
     repo_root_path = "",
     repo_path = "io/grpc/protoc-gen-grpc-java/1.57.0",
