@@ -36,6 +36,7 @@ object UiCheckAnalyzer {
       BottomNavCheck,
       BottomAppBarCheck,
       LongTextCheck,
+      SystemUiCheck,
     )
 
   /** Checks for Wear OS watches. */
@@ -55,14 +56,18 @@ object UiCheckAnalyzer {
     renderedImage: BufferedImage?,
     userCode: UserCodeFilter,
   ): UiCheckSnapshot {
+    // SystemUiCheck needs full unscaled screen height from renderedImage (componentTree.height omits system bars).
+    // If RenderTask downscaled renderedImage below unscaled tree bounds, skip showSystemUi to avoid shifted nav-bar false positives.
+    val unscaledImage = renderedImage?.takeIf { it.width >= componentTree.width && it.height >= componentTree.height }
     val context =
       CheckContext(
         roots = componentTree.components,
-        screenWidthPx = renderedImage?.width ?: componentTree.width,
-        screenHeightPx = renderedImage?.height ?: componentTree.height,
+        screenWidthPx = unscaledImage?.width ?: componentTree.width,
+        screenHeightPx = unscaledImage?.height ?: componentTree.height,
         densityDpi = componentTree.densityDpi?.takeIf { it > 0 } ?: DEFAULT_DENSITY_DPI,
         fontScale = componentTree.fontScale?.takeIf { it.isFinite() && it > 0f } ?: DEFAULT_FONT_SCALE,
         isRoundDevice = componentTree.isScreenRound,
+        showSystemUi = componentTree.showSystemUi && unscaledImage != null,
         renderedImage = renderedImage,
         sourceLocations = SourceLocations.resolve(componentTree.components, userCode),
       )

@@ -94,7 +94,13 @@ class UiCheckAnalyzerTest {
   @Test
   fun runsAllChecks() {
     val snapshot =
-      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet (fontScale=1.0)", dashboard, renderedImage = null, userCode = userCode)
+      UiCheckAnalyzer.analyze(
+        DASHBOARD_PREVIEW,
+        "Medium Tablet (fontScale=1.0)",
+        dashboard.copy(showSystemUi = true),
+        renderedImage = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB),
+        userCode = userCode,
+      )
     val errorTypes = snapshot.issues.map { it.errorType }
 
     assertTrue("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
@@ -104,10 +110,64 @@ class UiCheckAnalyzerTest {
     assertTrue("$errorTypes", VisualLintErrorType.LONG_TEXT in errorTypes)
     assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicated clickable Views" })
+    assertTrue("$errorTypes", VisualLintErrorType.SYSTEM_UI in errorTypes)
     assertEquals(
       UiCheckSourceLocation(DASHBOARD_FILE, 25, "Button"),
       snapshot.issues.first { it.errorType == VisualLintErrorType.BUTTON_SIZE }.sourceLocation,
     )
+  }
+
+  /**
+   * Verifies that `SystemUiCheck` is skipped when `componentTree.showSystemUi` is false, when `renderedImage` is null, or when
+   * `renderedImage` is downscaled below `componentTree`'s unscaled dimensions (e.g., `RenderTask` `MAX_IMAGE_SIZE` auto-scale).
+   */
+  @Test
+  fun skipsSystemUiCheckWithoutSystemUi() {
+    val image = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB)
+    val withoutFlag = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet (fontScale=1.0)", dashboard, image, userCode)
+    assertFalse(withoutFlag.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+
+    // Real exported DecorView-inset phone shape: tree height is 2066px while screen-space root spans 210..2276px on a 2339px screen.
+    val insetPhone =
+      tree(
+          methodFqn = DASHBOARD_PREVIEW,
+          width = 1079,
+          height = 2066,
+          densityDpi = 420,
+          components =
+            listOf(
+              node(
+                "VisualLintIssuesTheme",
+                bounds(0, 210, 1079, 2276),
+                children = listOf(node("Button", bounds(24, 2020, 400, 2125), semantics = mapOf("text" to "Action"))),
+              )
+            ),
+        )
+        .copy(showSystemUi = true)
+    val withoutImage = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", insetPhone, renderedImage = null, userCode = userCode)
+    assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+
+    val downscaledWidth =
+      UiCheckAnalyzer.analyze(
+        DASHBOARD_PREVIEW,
+        "Medium Tablet",
+        dashboard.copy(showSystemUi = true),
+        renderedImage = BufferedImage(1919, 1200, BufferedImage.TYPE_INT_ARGB),
+        userCode = userCode,
+      )
+    assertFalse("${downscaledWidth.issues}", downscaledWidth.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+    assertEquals(1920, downscaledWidth.screenWidthPx)
+
+    val downscaledHeight =
+      UiCheckAnalyzer.analyze(
+        DASHBOARD_PREVIEW,
+        "Medium Tablet",
+        dashboard.copy(showSystemUi = true),
+        renderedImage = BufferedImage(1920, 1199, BufferedImage.TYPE_INT_ARGB),
+        userCode = userCode,
+      )
+    assertFalse("${downscaledHeight.issues}", downscaledHeight.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+    assertEquals(1200, downscaledHeight.screenHeightPx)
   }
 
   /**
@@ -260,7 +320,7 @@ class UiCheckAnalyzerTest {
             listOf(
               node(
                 "Button",
-                bounds(0, 90, 400, 120),
+                bounds(0, 4, 400, 34),
                 semantics = mapOf("text" to "A 400dp wide button"),
               ),
               // A clickable item wrapping another with the same bounds, for the basic checks that also run on Wear OS.
@@ -282,7 +342,13 @@ class UiCheckAnalyzerTest {
         deviceId = "phone",
         components = wideButtonComponents,
       )
-    val wearTree = nonWearTree.copy(methodFqn = "com.example.WearAppKt.WatchPreview", deviceId = "wearos_small_round", isWearDevice = true)
+    val wearTree =
+      nonWearTree.copy(
+        methodFqn = "com.example.WearAppKt.WatchPreview",
+        deviceId = "wearos_small_round",
+        isWearDevice = true,
+        showSystemUi = true,
+      )
     val customWearTree = nonWearTree.copy(methodFqn = "com.example.WearAppKt.WatchPreview", deviceId = "Custom", isWearDevice = true)
 
     val nonWearTypes =
@@ -291,17 +357,19 @@ class UiCheckAnalyzerTest {
         .map { it.errorType }
     assertTrue("$nonWearTypes", VisualLintErrorType.BUTTON_SIZE in nonWearTypes)
     assertFalse("$nonWearTypes", VisualLintErrorType.WEAR_MARGIN in nonWearTypes)
+    val wearImage = BufferedImage(400, 400, BufferedImage.TYPE_INT_ARGB)
     val wearTypes =
       UiCheckAnalyzer.analyze(
           "com.example.WearAppKt.WatchPreview",
           "Wear OS Small Round",
           wearTree,
-          renderedImage = null,
+          renderedImage = wearImage,
           userCode = userCode,
         )
         .issues
         .map { it.errorType }
     assertFalse("$wearTypes", VisualLintErrorType.BUTTON_SIZE in wearTypes)
+    assertFalse("$wearTypes", VisualLintErrorType.SYSTEM_UI in wearTypes)
     assertTrue("$wearTypes", VisualLintErrorType.WEAR_MARGIN in wearTypes)
     assertTrue("$wearTypes", VisualLintErrorType.ATF in wearTypes)
 
