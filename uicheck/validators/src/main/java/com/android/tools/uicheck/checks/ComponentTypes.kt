@@ -202,3 +202,21 @@ internal val COMPOSE_PURE_LAYOUT_NAMES =
     "ConstraintLayout",
     "Spacer",
   )
+
+/**
+ * Non-painting Compose lazy list and pager containers whose outer node has no semantics or modifiers because Compose puts scroll metadata
+ * on an inner node (`LazySaveableStateHolderProvider`). Check `!isViewNode()` first before comparing `simpleComponentName()`.
+ */
+internal val COMPOSE_LAZY_CONTAINER_NAMES =
+  setOf(
+    "LazyColumn",
+    "LazyRow",
+    "LazyVerticalGrid",
+    "LazyHorizontalGrid",
+    "LazyVerticalStaggeredGrid",
+    "LazyHorizontalStaggeredGrid",
+    "HorizontalPager",
+    "VerticalPager",
+    "ScalingLazyColumn",
+    "TransformingLazyColumn",
+  )

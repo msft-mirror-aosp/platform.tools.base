@@ -32,24 +32,6 @@ object OverlapCheck : ComponentTreeCheck {
   private const val HEX_ARGB_COLOR_LENGTH = 9
   private const val ZERO_ALPHA_COLOR_PREFIX = "#00"
 
-  /**
-   * Non-painting Compose lazy list and pager containers. Their exported node has no semantics, but Compose puts the scroll semantics on an
-   * inner node (`LazySaveableStateHolderProvider`), so the accessibility tree always keeps a scroll node and never lifts their items.
-   */
-  private val COMPOSE_LAZY_CONTAINER_NAMES =
-    setOf(
-      "LazyColumn",
-      "LazyRow",
-      "LazyVerticalGrid",
-      "LazyHorizontalGrid",
-      "LazyVerticalStaggeredGrid",
-      "LazyHorizontalStaggeredGrid",
-      "HorizontalPager",
-      "VerticalPager",
-      "ScalingLazyColumn",
-      "TransformingLazyColumn",
-    )
-
   /** Checks for text components obscured by overlapping sibling views or Composables. */
   override fun check(context: CheckContext): List<UiCheckIssue> {
     if (context.screenWidthPx <= 0 || context.screenHeightPx <= 0) return emptyList()

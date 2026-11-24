@@ -33,6 +33,7 @@ object UiCheckAnalyzer {
   /** Checks for every device, Wear OS included, like Studio's basic analyzers. */
   private val BASIC_CHECKS: List<ComponentTreeCheck> =
     listOf(
+      BoundsCheck,
       DuplicateClickableBoundsCheck,
       DuplicateSpeakableTextCheck,
       OverlapCheck,

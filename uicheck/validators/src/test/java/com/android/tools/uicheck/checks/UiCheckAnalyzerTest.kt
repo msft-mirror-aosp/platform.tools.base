@@ -46,6 +46,8 @@ class UiCheckAnalyzerTest {
             sourceLoc(DASHBOARD_FILE, 20, PACKAGE),
             children =
               listOf(
+                // Text extending past the 1920px parent edge.
+                node("Text", bounds(1700, 400, 2100, 440), sourceLoc(DASHBOARD_FILE, 48, PACKAGE), semantics = mapOf("text" to "Clipped")),
                 // 400dp wide button (> 320dp).
                 node("Button", bounds(0, 4, 600, 80), sourceLoc(DASHBOARD_FILE, 25, PACKAGE), semantics = mapOf("text" to "Continue")),
                 // 600dp wide text field (> 488dp).
@@ -119,6 +121,7 @@ class UiCheckAnalyzerTest {
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicated clickable Views" })
     assertTrue("$errorTypes", VisualLintErrorType.SYSTEM_UI in errorTypes)
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" })
+    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.BOUNDS && it.message == "Text is partially hidden in layout" })
     assertEquals(
       UiCheckSourceLocation(DASHBOARD_FILE, 25, "Button"),
       snapshot.issues.first { it.errorType == VisualLintErrorType.BUTTON_SIZE }.sourceLocation,
@@ -154,6 +157,7 @@ class UiCheckAnalyzerTest {
         .copy(showSystemUi = true)
     val withoutImage = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", insetPhone, renderedImage = null, userCode = userCode)
     assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+    assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.BOUNDS })
 
     val downscaledWidth =
       UiCheckAnalyzer.analyze(
@@ -466,6 +470,7 @@ class UiCheckAnalyzerTest {
         .issues
         .map { it.errorType }
 
+    assertTrue("$errorTypes", VisualLintErrorType.BOUNDS in errorTypes)
     assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
     assertFalse("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
   }
