@@ -42,6 +42,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 
@@ -367,6 +369,38 @@ class TestResultsCollectionTaskTest {
   }
 
   @Test
+  fun testCodeCoverageCollectionWorkerAction_mergesJacocoAndOnDeviceCoverageOfTestSuite() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    // A test suite with host and device tests whose device tests use the on-device agent has both kinds of data, with an on-device run
+    // per device.
+    val suiteDir = temporaryFolder.newFolder("suite_coverage")
+    File(suiteDir, TEST_SUITE_METADATA_FILE).writeText("$TEST_SUITE_METADATA_SUITE_KEY=mySuite")
+    File(suiteDir, "testDebugMySuiteT1TestSuite.exec").writeText("")
+    writeOnDeviceCoverage(File(suiteDir, "device-1/coverage_data"))
+    writeOnDeviceCoverage(
+      File(suiteDir, "device-2/coverage_data"),
+      onDeviceClass(className = "Lcom/example/app/Qux;", sourceFile = "Qux.kt", methodName = "qux", blockId = 2, line = 3),
+    )
+    File(temporaryFolder.root, "src/main/kotlin/com/example/app/Qux.kt").apply { parentFile.mkdirs() }.writeText("package com.example.app")
+    // Only the JaCoCo report has Bar, a class of the tested variant, only the on-device reports have Foo, and only the second run has Qux.
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeClass(classFolder, "com/example/app/Bar")
+
+    coverageWorker(reportOutputDir, testSuiteCoverageData = suiteDir, classFolders = listOf(classFolder)).execute()
+
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    // The test suite has a single report, which merges both kinds of data, from every on-device run.
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(suiteReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, "mySuite")
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      assertThat(xmlReport.readText()).contains("<class name=\"com/example/app/Bar\"")
+      assertThat(xmlReport.readText()).contains("<class name=\"com/example/app/Foo\"")
+      assertThat(xmlReport.readText()).contains("<class name=\"com/example/app/Qux\"")
+    }
+  }
+
+  @Test
   fun testCodeCoverageCollectionWorkerAction_reportsClassesThatTheTestedVariantCompilesWithoutASource() {
     val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
     val connectedDir = temporaryFolder.newFolder("connected")
@@ -429,6 +463,24 @@ class TestResultsCollectionTaskTest {
           )
       )
       .build()
+
+  /**
+   * Writes the class file of a class [name] with a default constructor into [folder], which JaCoCo reports as code of the tested variant.
+   */
+  private fun writeClass(folder: File, name: String) {
+    val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+    writer.visit(Opcodes.V11, Opcodes.ACC_PUBLIC, name, null, "java/lang/Object", null)
+    writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null).apply {
+      visitCode()
+      visitVarInsn(Opcodes.ALOAD, 0)
+      visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false)
+      visitInsn(Opcodes.RETURN)
+      visitMaxs(0, 0)
+      visitEnd()
+    }
+    writer.visitEnd()
+    File(folder, "$name.class").apply { parentFile.mkdirs() }.writeBytes(writer.toByteArray())
+  }
 
   /**
    * Returns a worker for the given coverage inputs, where only `com/example/app/Foo.kt` has a source in the tested variant, which compiles

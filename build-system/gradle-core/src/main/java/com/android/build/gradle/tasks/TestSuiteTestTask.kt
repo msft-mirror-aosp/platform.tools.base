@@ -204,6 +204,12 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   @get:OutputDirectory @get:Optional abstract val additionalTestOutputDir: DirectoryProperty
 
+  /**
+   * The coverage data of the tests, which the task publishes: JaCoCo's execution data of the host tests (see
+   * [configureCoverageAndMetadata]), the coverage files that the test engine pulls from the devices, and the [TEST_SUITE_METADATA_FILE] of
+   * the test suite. The consumers of the published directory, such as the coverage reports of `testAllSuites`, only find the coverage data
+   * of the task there.
+   */
   @get:OutputDirectory abstract val coverageDir: DirectoryProperty
 
   @get:Nested abstract val deviceProviderFactory: DeviceProviderFactory
@@ -282,8 +288,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
   @get:Input @get:Optional abstract val coverageEnabled: Property<Boolean>
 
   @get:OutputDirectory @get:Optional abstract val coverageReportDir: DirectoryProperty
-
-  @get:Internal abstract val jacocoHostDestinationFile: RegularFileProperty
 
   @get:Input @get:Optional abstract val hasDeviceTests: Property<Boolean>
 
@@ -741,7 +745,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           try {
             val coverageFiles = mutableListOf<File>()
 
-            // Device coverage files: JaCoCo's execution data, or the .pb files of the on-device coverage agent
+            // JaCoCo's execution data of the host and device tests, or the .pb files of the on-device coverage agent.
             val (pbFiles, rawJacocoFiles) =
               this.coverageDir
                 .get()
@@ -753,14 +757,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
             coverageFiles.addAll(pbFiles)
             coverageFiles.addAll(filterValidJacocoCoverageFiles(rawJacocoFiles, coverageWarnings::add))
             coverageWarnings.forEach(taskLogger::warn)
-
-            // Host coverage files
-            if (jacocoHostDestinationFile.isPresent) {
-              val destinationFile = jacocoHostDestinationFile.get().asFile
-              if (destinationFile.exists()) {
-                coverageFiles.addAll(filterValidJacocoCoverageFiles(listOf(destinationFile), taskLogger::warn))
-              }
-            }
 
             val sourceFolders: List<File> =
               coverageSourceDirectories
@@ -1904,8 +1900,15 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           )
 
           if (hasHostJar) {
-            val jacocoExtension = task.extensions.findByType(JacocoTaskExtension::class.java)
-            jacocoExtension?.let { task.jacocoHostDestinationFile.set(it.destinationFile) }
+            // Gradle's JaCoCo plugin writes the execution data of the host tests to build/jacoco/<task>.exec, which the task doesn't
+            // publish. Like the coverage files of the device tests, it goes to the coverage directory instead: TestResultsCollectionTask
+            // only reads the coverage data of a test suite from there, for the coverage reports of testAllSuites. Only the location of
+            // the directory is mapped: mapping the output of the task itself can't be queried before the task runs, such as when the
+            // configuration cache stores the destination file.
+            val hostCoverageFileName = "${task.name}${SdkConstants.DOT_EXEC}"
+            task.extensions
+              .findByType(JacocoTaskExtension::class.java)
+              ?.setDestinationFile(task.coverageDir.locationOnly.map { it.file(hostCoverageFileName).asFile })
           }
         }
       } else {

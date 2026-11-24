@@ -422,6 +422,53 @@ class TestSuitesTestReportTest {
   }
 
   @Test
+  fun testAllSuitesCoverageReportIncludesHostTestSuite() {
+    val build = rule.build {
+      androidApplication {
+        android {
+          testOptions.customSuites.create("hostCoverageSuite") {
+            it.codeCoverage = true
+            it.useJunitEngine.apply {
+              inputs.add(AgpTestSuiteInputParameters.MERGED_MANIFEST)
+              includeEngines.add("[engine:custom-junit-engine-for-tests]")
+              enginesDependencies.add("com.android.tools.build:gradle-api:${Version.ANDROID_GRADLE_PLUGIN_VERSION}")
+              enginesDependencies.add("org.junit.platform:junit-platform-launcher")
+              enginesDependencies.add("com.test:custom-junit-engine:1.0")
+              enginesDependencies.add("org.junit.platform:junit-platform-engine:1.13.3")
+            }
+            it.hostJar {}
+            it.targetVariants.add("debug")
+            it.targets.create("t1") {}
+          }
+        }
+        files {
+          add("src/main/java/com/example/dummy/Dummy.java", "package com.example.dummy; public class Dummy {}")
+          add("src/hostCoverageSuite/java/DummyTest.java", "package com.example.dummy; public class DummyTest {}")
+        }
+      }
+    }
+
+    build.executor.run(":app:testAllSuites")
+
+    // The JaCoCo data of the host tests is in the coverage directory that the test task publishes, where testResultsCollectionDebug reads
+    // the coverage data of the test suites.
+    val app = build.androidApplication()
+    val taskName = "testDebugHostCoverageSuiteT1TestSuite"
+    PathSubject.assertThat(app.intermediatesDir.resolve("test_suite_code_coverage/debug/$taskName/$taskName.exec")).isFile()
+    PathSubject.assertThat(app.buildDir.resolve("jacoco/$taskName.exec")).doesNotExist()
+    PathSubject.assertThat(
+        app.intermediatesDir.resolve("code_coverage_data/global/testResultsCollectionDebug/debugAppHostCoverageSuiteXmlReport.xml")
+      )
+      .isFile()
+
+    val report =
+      parseReportJs<TestCoverageReport>(app.buildDir.resolve("reports/testAllSuites/coverage-report/data/report-data.js").toFile())
+    val appModule = report.modules.single { it.name == ":app" }
+    assertThat(appModule.testSuiteCoverages.map { it.name }).containsExactly("hostCoverageSuite", "Aggregated")
+    assertThat(appModule.packages.single { it.name == "com.example.dummy" }.classes.map { it.name }).contains("Dummy")
+  }
+
+  @Test
   fun testTestSuiteCodeCoverageDisabled() {
     val build = rule.build {
       androidApplication {
