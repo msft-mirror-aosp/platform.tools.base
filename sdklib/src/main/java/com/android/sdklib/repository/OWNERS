@@ -4,3 +4,4 @@ rosej@google.com
 jbakermalone@google.com
 tnorbye@google.com
 xav@google.com
+include platform/tools/base:/owners/android_studio_OWNERS

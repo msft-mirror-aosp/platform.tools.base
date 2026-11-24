@@ -2,3 +2,4 @@
 include platform/tools/base:/owners/profilers_OWNERS
 
 aalbert@google.com
+include platform/tools/base:/owners/android_studio_OWNERS

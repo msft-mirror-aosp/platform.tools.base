@@ -1,3 +1,4 @@
 # Bug component: 1135080
 
 include platform/tools/adt/idea:/build-attribution/OWNERS
+include platform/tools/base:/owners/android_studio_OWNERS
