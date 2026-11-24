@@ -67,6 +67,13 @@ class UiCheckAnalyzerTest {
                       node("Card", bounds(20, 300, 220, 340)),
                     ),
                 ),
+                // 24x24dp clickable icon (< 48x48dp touch target).
+                node(
+                  "IconButton",
+                  bounds(20, 500, 56, 536),
+                  sourceLoc(DASHBOARD_FILE, 52, PACKAGE),
+                  semantics = mapOf("actions" to "OnClick", "contentDescription" to "Close"),
+                ),
                 // A clickable container wrapping a button with identical bounds.
                 node(
                   "Box",
@@ -111,6 +118,7 @@ class UiCheckAnalyzerTest {
     assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicated clickable Views" })
     assertTrue("$errorTypes", VisualLintErrorType.SYSTEM_UI in errorTypes)
+    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" })
     assertEquals(
       UiCheckSourceLocation(DASHBOARD_FILE, 25, "Button"),
       snapshot.issues.first { it.errorType == VisualLintErrorType.BUTTON_SIZE }.sourceLocation,
@@ -308,7 +316,7 @@ class UiCheckAnalyzerTest {
     }
   }
 
-  /** Verifies that Wear OS devices suppress phone/tablet adaptive checks even when a button exceeds 320dp. */
+  /** Verifies that Wear OS devices suppress phone/tablet adaptive checks even when a button exceeds 320dp, but still run basic checks. */
   @Test
   fun skipsPhoneAndTabletAdaptiveChecksOnWear() {
     val wideButtonComponents =
@@ -330,6 +338,8 @@ class UiCheckAnalyzerTest {
                 semantics = mapOf("actions" to "OnClick"),
                 children = listOf(node("Button", bounds(100, 200, 300, 260), semantics = mapOf("text" to "OK", "actions" to "OnClick"))),
               ),
+              // 20x20dp clickable in the middle of the screen (< 48x48dp touch target).
+              node("Box", bounds(190, 140, 210, 160), semantics = mapOf("actions" to "OnClick")),
             ),
         )
       )
@@ -358,7 +368,7 @@ class UiCheckAnalyzerTest {
     assertTrue("$nonWearTypes", VisualLintErrorType.BUTTON_SIZE in nonWearTypes)
     assertFalse("$nonWearTypes", VisualLintErrorType.WEAR_MARGIN in nonWearTypes)
     val wearImage = BufferedImage(400, 400, BufferedImage.TYPE_INT_ARGB)
-    val wearTypes =
+    val wearIssues =
       UiCheckAnalyzer.analyze(
           "com.example.WearAppKt.WatchPreview",
           "Wear OS Small Round",
@@ -367,13 +377,14 @@ class UiCheckAnalyzerTest {
           userCode = userCode,
         )
         .issues
-        .map { it.errorType }
+    val wearTypes = wearIssues.map { it.errorType }
     assertFalse("$wearTypes", VisualLintErrorType.BUTTON_SIZE in wearTypes)
     assertFalse("$wearTypes", VisualLintErrorType.SYSTEM_UI in wearTypes)
     assertTrue("$wearTypes", VisualLintErrorType.WEAR_MARGIN in wearTypes)
     assertTrue("$wearTypes", VisualLintErrorType.ATF in wearTypes)
+    assertTrue("$wearIssues", wearIssues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" })
 
-    val customWearTypes =
+    val customWearIssues =
       UiCheckAnalyzer.analyze(
           "com.example.WearAppKt.WatchPreview",
           "Font scale 124%",
@@ -382,10 +393,14 @@ class UiCheckAnalyzerTest {
           userCode = userCode,
         )
         .issues
-        .map { it.errorType }
+    val customWearTypes = customWearIssues.map { it.errorType }
     assertFalse("$customWearTypes", VisualLintErrorType.BUTTON_SIZE in customWearTypes)
     assertTrue("$customWearTypes", VisualLintErrorType.WEAR_MARGIN in customWearTypes)
     assertTrue("$customWearTypes", VisualLintErrorType.ATF in customWearTypes)
+    assertTrue(
+      "$customWearIssues",
+      customWearIssues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" },
+    )
   }
 
   /** Verifies that `isWearDevice` and `isScreenRound` select the 5.2% round vs 2.5% rectangular Wear OS margin thresholds. */

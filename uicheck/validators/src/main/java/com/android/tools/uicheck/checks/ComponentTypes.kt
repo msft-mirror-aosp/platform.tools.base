@@ -186,3 +186,19 @@ internal val COMPOSE_IMAGE_OR_ICON_NAMES =
     "Image",
     "Icon",
   )
+
+/**
+ * Non-painting Compose layout containers that Compose's accessibility tree leaves out when they have no semantics and that bound
+ * `Modifier.zIndex` sibling ordering. Check `!isViewNode()` first before comparing `simpleComponentName()` against this set.
+ */
+internal val COMPOSE_PURE_LAYOUT_NAMES =
+  setOf(
+    "Box",
+    "BoxWithConstraints",
+    "Row",
+    "Column",
+    "FlowRow",
+    "FlowColumn",
+    "ConstraintLayout",
+    "Spacer",
+  )

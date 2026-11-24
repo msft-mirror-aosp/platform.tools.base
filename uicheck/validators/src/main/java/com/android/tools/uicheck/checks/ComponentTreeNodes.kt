@@ -153,3 +153,20 @@ private fun ComponentTreeNode.isViewImageOrIcon(): Boolean =
  */
 private fun ComponentTreeNode.isComposeImageOrIcon(): Boolean =
   simpleComponentName() in COMPOSE_IMAGE_OR_ICON_NAMES || semantics?.get("role") == "Image"
+
+/**
+ * Unwraps single-child, same-bounds composable call wrappers on a non-`View` node (such as `Button` -> `Surface` -> `Box` or `LazyColumn`
+ * -> `LazyList` -> `LazyLayout` -> `LazySaveableStateHolderProvider`) that carry no modifiers or semantics of their own, stopping at pure
+ * layout containers ([COMPOSE_PURE_LAYOUT_NAMES]). Callers must ensure `!isViewNode()`.
+ */
+internal fun ComponentTreeNode.layoutDelegate(): ComponentTreeNode {
+  var current = this
+  while (
+    current.modifiers.isNullOrEmpty() && current.semantics.isNullOrEmpty() && current.simpleComponentName() !in COMPOSE_PURE_LAYOUT_NAMES
+  ) {
+    val child = current.children?.singleOrNull() ?: break
+    if (child.bounds != current.bounds) break
+    current = child
+  }
+  return current
+}

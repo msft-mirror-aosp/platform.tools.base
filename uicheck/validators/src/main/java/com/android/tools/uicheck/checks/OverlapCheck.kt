@@ -32,19 +32,6 @@ object OverlapCheck : ComponentTreeCheck {
   private const val HEX_ARGB_COLOR_LENGTH = 9
   private const val ZERO_ALPHA_COLOR_PREFIX = "#00"
 
-  /** Non-painting Compose layout containers that Compose's accessibility tree leaves out when they have no semantics. */
-  private val COMPOSE_PURE_LAYOUT_NAMES =
-    setOf(
-      "Box",
-      "BoxWithConstraints",
-      "Row",
-      "Column",
-      "FlowRow",
-      "FlowColumn",
-      "ConstraintLayout",
-      "Spacer",
-    )
-
   /**
    * Non-painting Compose lazy list and pager containers. Their exported node has no semantics, but Compose puts the scroll semantics on an
    * inner node (`LazySaveableStateHolderProvider`), so the accessibility tree always keeps a scroll node and never lifts their items.
@@ -237,23 +224,6 @@ object OverlapCheck : ComponentTreeCheck {
    */
   private fun ComponentTreeNode.isFlattenedInAccessibilityTree(): Boolean =
     isTransparentComposeLayoutExtension() && simpleComponentName() in COMPOSE_PURE_LAYOUT_NAMES && semantics.isNullOrEmpty()
-
-  /**
-   * Unwraps single-child, same-bounds composable call wrappers on a non-`View` node (such as `Card` -> `Surface` -> `Box` or `LazyColumn`
-   * -> `LazyList` -> `LazyLayout` -> `LazySaveableStateHolderProvider`) that carry no modifiers or semantics of their own, stopping at pure
-   * layout containers. Callers must ensure `!isViewNode()`.
-   */
-  private fun ComponentTreeNode.layoutDelegate(): ComponentTreeNode {
-    var current = this
-    while (
-      current.modifiers.isNullOrEmpty() && current.semantics.isNullOrEmpty() && current.simpleComponentName() !in COMPOSE_PURE_LAYOUT_NAMES
-    ) {
-      val child = current.children?.singleOrNull() ?: break
-      if (child.bounds != current.bounds) break
-      current = child
-    }
-    return current
-  }
 
   /**
    * Returns true if this Composable has the `Button` role. `OverlapAnalyzer` skips `android.widget.Button` (reported in Compose for leaf
