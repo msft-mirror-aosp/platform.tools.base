@@ -172,6 +172,8 @@ single_version_override(
     version = "1.83.0",
 )
 
+bazel_dep(name = "googleapis", version = "0.0.0-20251003-2193a2bf")
+
 # grpc depends on an older version of envoy_api, which has compatiblility issues
 # with googleapis module.
 single_version_override(
