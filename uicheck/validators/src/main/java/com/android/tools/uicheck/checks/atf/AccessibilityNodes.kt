@@ -29,7 +29,7 @@ private const val NOT_IMPORTANT = "no"
 private const val NO_HIDE_DESCENDANTS = "noHideDescendants"
 
 /** Compose roles whose selected nodes the accessibility delegate reports as not clickable. */
-private val SELECTABLE_ONCE_ROLES = setOf("Tab", "RadioButton")
+internal val SELECTABLE_ONCE_ROLES = setOf("Tab", "RadioButton")
 
 /**
  * Formats an ATF-style issue description with a link to the accessibility help page.

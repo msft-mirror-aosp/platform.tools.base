@@ -21,6 +21,7 @@ import com.android.tools.uicheck.checks.atf.DuplicateClickableBoundsCheck
 import com.android.tools.uicheck.checks.atf.DuplicateSpeakableTextCheck
 import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
 import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
+import com.android.tools.uicheck.checks.atf.SpeakableTextPresentCheck
 import com.android.tools.uicheck.checks.atf.TouchTargetSizeCheck
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
@@ -38,6 +39,7 @@ object UiCheckAnalyzer {
       EditableContentDescCheck,
       TouchTargetSizeCheck,
       RedundantDescriptionCheck,
+      SpeakableTextPresentCheck,
     )
 
   /** Checks for phones, foldables, tablets and desktops, which don't apply to Wear OS. */

@@ -563,6 +563,32 @@ class UiCheckAnalyzerTest {
     assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicate speakable text present" })
   }
 
+  /** Verifies that `SpeakableTextPresentCheck` reports unlabeled touch targets on both phone and Wear OS via `UiCheckAnalyzer`. */
+  @Test
+  fun reportsMissingSpeakableText() {
+    val unlabeledTree =
+      tree(
+        methodFqn = DASHBOARD_PREVIEW,
+        width = 1080,
+        height = 2340,
+        densityDpi = 420,
+        components = listOf(node("IconButton", bounds(20, 100, 220, 300), semantics = mapOf("actions" to "OnClick"))),
+      )
+
+    val snapshot = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", unlabeledTree, renderedImage = null, userCode = userCode)
+    val wearSnapshot =
+      UiCheckAnalyzer.analyze(
+        DASHBOARD_PREVIEW,
+        "Wear OS",
+        unlabeledTree.copy(isWearDevice = true),
+        renderedImage = null,
+        userCode = userCode,
+      )
+
+    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
+    assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
+  }
+
   private companion object {
     const val PACKAGE = "com.example"
     const val MATERIAL3_PACKAGE = "androidx.compose.material3"
