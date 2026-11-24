@@ -68,7 +68,7 @@ class BottomNavCheckTest {
   @Test
   fun reportsBottomNavigationInsideScrollableContainer() {
     val nav = node("NavigationBar", bounds(0, 700, 800, 800))
-    val pager = node("HorizontalPager", bounds(0, 0, 800, 800), children = listOf(nav))
+    val pager = node("HorizontalPager", bounds(0, 0, 800, 800), semantics = mapOf("scrollAxis" to "horizontal"), children = listOf(nav))
 
     assertEquals(1, BottomNavCheck.check(context(pager, screenWidthPx = 800, screenHeightPx = 800, densityDpi = 160)).size)
   }

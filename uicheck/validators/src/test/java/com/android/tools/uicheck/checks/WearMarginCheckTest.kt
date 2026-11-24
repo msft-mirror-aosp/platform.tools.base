@@ -75,7 +75,7 @@ class WearMarginCheckTest {
       node(
         "LazyColumn",
         bounds(0, 40, 200, 140),
-        semantics = mapOf("actions" to "ScrollBy"),
+        semantics = mapOf("actions" to "ScrollBy", "scrollAxis" to "vertical"),
         children = listOf(node("Text", bounds(2, 150, 198, 180), semantics = mapOf("text" to "Clipped"))),
       )
 
@@ -175,7 +175,7 @@ class WearMarginCheckTest {
             node("Canvas", bounds(0, 0, 200, 200)),
             node("Spacer", bounds(0, 0, 200, 8)),
             node("Icon", bounds(0, 30, 24, 54), children = listOf(node("Box", bounds(0, 30, 24, 54)))),
-            node("ScalingLazyColumn", bounds(0, 0, 200, 200), semantics = mapOf("actions" to "ScrollBy")),
+            node("ScalingLazyColumn", bounds(0, 0, 200, 200), semantics = mapOf("actions" to "ScrollBy", "scrollAxis" to "vertical")),
             node("TitleCard", bounds(0, 60, 200, 90), semantics = mapOf("actions" to "OnClick")),
             node("Text", bounds(0, 90, 200, 105), semantics = mapOf("text" to "")),
             node(

@@ -21,26 +21,8 @@ import com.android.tools.uicheck.ComponentTreeNode
 import kotlin.math.max
 import kotlin.math.min
 
-private val SCROLLABLE_CONTAINER_NAMES =
-  setOf(
-    "ScrollView",
-    "HorizontalScrollView",
-    "NestedScrollView",
-    "RecyclerView",
-    "ListView",
-    "GridView",
-    "LazyColumn",
-    "LazyRow",
-    "LazyVerticalGrid",
-    "LazyHorizontalGrid",
-    "LazyVerticalStaggeredGrid",
-    "LazyHorizontalStaggeredGrid",
-    "HorizontalPager",
-    "VerticalPager",
-  )
-
 /** Returns true if this [ComponentBounds] and [other] both have positive dimensions and intersect with non-zero overlapping area. */
-private fun ComponentBounds.intersects(other: ComponentBounds): Boolean =
+internal fun ComponentBounds.intersects(other: ComponentBounds): Boolean =
   width > 0 &&
     height > 0 &&
     other.width > 0 &&
@@ -51,7 +33,7 @@ private fun ComponentBounds.intersects(other: ComponentBounds): Boolean =
     bottom > other.top
 
 /** Computes the rectangular intersection between this [ComponentBounds] and [other]. */
-private fun ComponentBounds.intersection(other: ComponentBounds): ComponentBounds {
+internal fun ComponentBounds.intersection(other: ComponentBounds): ComponentBounds {
   val l = max(left, other.left)
   val t = max(top, other.top)
   val r = max(l, min(right, other.right))
@@ -60,26 +42,125 @@ private fun ComponentBounds.intersection(other: ComponentBounds): ComponentBound
 }
 
 /**
- * Returns every visible node in pre-order whose bounds intersect the screen and any enclosing scrollable container's viewport. The subtree
- * of an invisible or scrolled-off node is skipped, and when [stopAt] returns true for a node, that node is yielded and its descendants are
- * skipped.
+ * Returns every visible node in pre-order whose bounds intersect the screen and any enclosing scrollable container's viewport. Nodes
+ * matching [skipSubtree] and their descendants are skipped, and when [stopAt] returns true for a node, that node is yielded and its
+ * descendants are skipped.
  */
-internal fun CheckContext.visibleNodes(stopAt: (ComponentTreeNode) -> Boolean = { false }): Sequence<ComponentTreeNode> = sequence {
+internal fun CheckContext.visibleNodes(
+  skipSubtree: (ComponentTreeNode) -> Boolean = { false },
+  stopAt: (ComponentTreeNode) -> Boolean = { false },
+): Sequence<ComponentTreeNode> = visibleNodesWithClip(skipSubtree, stopAt).map { it.first }
+
+/**
+ * Calls [action] on every visible node in pre-order (with its active viewport [ComponentBounds] clip) whose bounds intersect the screen and
+ * any enclosing scrollable container's viewport. Nodes matching [skipSubtree] and their descendants are skipped, and when [stopAt] returns
+ * true for a node, [action] runs on that node and its descendants are skipped.
+ */
+internal fun CheckContext.forEachVisibleNodeWithClip(
+  skipSubtree: (ComponentTreeNode) -> Boolean = { false },
+  stopAt: (ComponentTreeNode) -> Boolean = { false },
+  action: (ComponentTreeNode, ComponentBounds) -> Unit,
+) = visibleNodesWithClip(skipSubtree, stopAt).forEach { (node, clip) -> action(node, clip) }
+
+/** Shared traversal behind [visibleNodes] and [forEachVisibleNodeWithClip]: yields each visible node with the clip active at it. */
+private fun CheckContext.visibleNodesWithClip(
+  skipSubtree: (ComponentTreeNode) -> Boolean,
+  stopAt: (ComponentTreeNode) -> Boolean,
+): Sequence<Pair<ComponentTreeNode, ComponentBounds>> = sequence {
   val screenClip = ComponentBounds(0, 0, screenWidthPx.coerceAtLeast(0), screenHeightPx.coerceAtLeast(0))
-  roots.forEach { yieldVisibleNode(it, screenClip, stopAt) }
+  val bottomBars = findBottomBars()
+  roots.forEach { yieldVisibleNode(it, screenClip, bottomBars, screenHeightPx, skipSubtree, stopAt) }
 }
 
-/** Recursively yields [node] and its visible descendants that intersect [clip], stopping recursion into children when [stopAt] matches. */
-private suspend fun SequenceScope<ComponentTreeNode>.yieldVisibleNode(
+/**
+ * Recursively yields [node] with [clip] and its non-skipped visible descendants that intersect [clip], stopping recursion into children
+ * when [stopAt] matches.
+ */
+private suspend fun SequenceScope<Pair<ComponentTreeNode, ComponentBounds>>.yieldVisibleNode(
   node: ComponentTreeNode,
   clip: ComponentBounds,
+  bottomBars: List<ComponentBounds>,
+  screenHeightPx: Int,
+  skipSubtree: (ComponentTreeNode) -> Boolean,
   stopAt: (ComponentTreeNode) -> Boolean,
 ) {
-  if (!node.isVisible() || !node.bounds.intersects(clip)) return
-  yield(node)
+  if (!node.isVisible() || !node.bounds.intersects(clip) || skipSubtree(node)) return
+  yield(node to clip)
   if (stopAt(node)) return
+  val childClip = node.childViewportClip(clip, bottomBars, screenHeightPx)
+  node.children?.forEach { yieldVisibleNode(it, childClip, bottomBars, screenHeightPx, skipSubtree, stopAt) }
+}
+
+/**
+ * Computes the visible viewport clip for children of this node, clipping scrollable containers to their own bounds and, for Compose, above
+ * any horizontally overlapping external bottom bar in [bottomBars] (unless a visible bottom-half bar resides inside this container's
+ * subtree).
+ *
+ * The bar clip mirrors Studio's Compose hierarchy: `AccessibilityViewInfoParser` reads `AccessibilityNodeInfo` children, and Compose only
+ * lists nodes that are not covered by another node. Studio's View hierarchy has no such filter, so classic Views are not clipped by bars.
+ */
+internal fun ComponentTreeNode.childViewportClip(
+  clip: ComponentBounds,
+  bottomBars: List<ComponentBounds>,
+  screenHeightPx: Int,
+): ComponentBounds {
+  if (!isScrollableContainer()) return clip
+  val maxBottom = if (isViewNode()) bounds.bottom else coveringBarTop(clip, bottomBars, screenHeightPx) ?: bounds.bottom
+  return clip.intersection(ComponentBounds(bounds.left, bounds.top, bounds.right, maxBottom))
+}
+
+/**
+ * Returns the top of the highest outer bottom bar in [bottomBars] that covers the lower part of this container, or null if no bar clips it.
+ * A container that holds its own bottom bar is never clipped by outer bars.
+ */
+private fun ComponentTreeNode.coveringBarTop(clip: ComponentBounds, bottomBars: List<ComponentBounds>, screenHeightPx: Int): Int? {
+  // Only the part of this container that its ancestors leave on screen can sit under a bar.
+  val visible = clip.intersection(bounds)
+  val barTop = bottomBars.filter { it.coversBottomOf(visible) }.minOfOrNull { it.top } ?: return null
+  if (barTop >= bounds.bottom) return null
+  // Checked last because it walks the whole subtree.
+  return if (containsBottomBar(clip, screenHeightPx)) null else barTop
+}
+
+/** Returns true if this bar overlaps [area] horizontally and starts below the top of [area]. */
+private fun ComponentBounds.coversBottomOf(area: ComponentBounds): Boolean = left < area.right && right > area.left && top > area.top
+
+/** Collects the bounds of visible bottom bar components intersecting the active viewport in the bottom half of the screen. */
+internal fun CheckContext.findBottomBars(): List<ComponentBounds> {
+  if (screenWidthPx <= 0 || screenHeightPx <= 0) return emptyList()
+  val screenClip = ComponentBounds(0, 0, screenWidthPx, screenHeightPx)
+  val bars = mutableListOf<ComponentBounds>()
+  for (root in roots) {
+    scanBottomBars(root, screenClip, screenHeightPx, bars)
+  }
+  return bars
+}
+
+/** Recursively scans [node] within [clip] to collect visible bottom bar bounds into [out]. */
+private fun scanBottomBars(
+  node: ComponentTreeNode,
+  clip: ComponentBounds,
+  screenHeightPx: Int,
+  out: MutableList<ComponentBounds>,
+) {
+  if (!node.isVisible() || !node.bounds.intersects(clip)) return
+  // Records only the on-screen part, so a bar on a half-visible pager page does not cover the next page.
+  val visibleBar = node.bounds.intersection(clip)
+  if (node.name in BOTTOM_BAR_NAMES && visibleBar.top >= screenHeightPx / 2) {
+    out.add(visibleBar)
+  }
   val childClip = if (node.isScrollableContainer()) clip.intersection(node.bounds) else clip
-  node.children?.forEach { yieldVisibleNode(it, childClip, stopAt) }
+  for (child in node.children.orEmpty()) {
+    scanBottomBars(child, childClip, screenHeightPx, out)
+  }
+}
+
+/** Returns true if this visible node or any visible descendant intersecting [clip] is a bottom-half bottom bar component. */
+private fun ComponentTreeNode.containsBottomBar(clip: ComponentBounds, screenHeightPx: Int): Boolean {
+  if (!isVisible() || !bounds.intersects(clip)) return false
+  if (name in BOTTOM_BAR_NAMES && bounds.intersection(clip).top >= screenHeightPx / 2) return true
+  val nextClip = if (isScrollableContainer()) clip.intersection(bounds) else clip
+  return children?.any { it.containsBottomBar(nextClip, screenHeightPx) } == true
 }
 
 /** Returns true if this node is non-zero in size and not hidden by visibility or alpha modifiers. */
@@ -99,8 +180,4 @@ internal fun ComponentTreeNode.hasAction(actionName: String): Boolean =
   } == true
 
 /** Returns true if this node represents a vertically or horizontally scrollable viewport. */
-private fun ComponentTreeNode.isScrollableContainer(): Boolean =
-  modifiers?.get("scroll") == "true" ||
-    hasAction("ScrollBy") ||
-    hasAction("ScrollToIndex") ||
-    simpleComponentName() in SCROLLABLE_CONTAINER_NAMES
+internal fun ComponentTreeNode.isScrollableContainer(): Boolean = semantics?.get("scrollAxis") != null || modifiers?.get("scroll") == "true"

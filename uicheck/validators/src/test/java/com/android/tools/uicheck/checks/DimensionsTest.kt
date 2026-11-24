@@ -21,9 +21,14 @@ import org.junit.Test
 
 class DimensionsTest {
 
-  /** Verifies nearest-integer rounding in [pxToDp], fractional conversion in [dpToPx], and non-positive density guards. */
+  /** Verifies consistent nearest-integer rounding and non-positive density guards in [pxToDp] and [dpToPx]. */
   @Test
-  fun convertsBetweenPxAndDpWithSafeDensity() {
+  fun convertsBetweenPxAndDpWithConsistentRounding() {
+    assertEquals(126, 48.dpToPx(420))
+    assertEquals(1, 160.dpToPx(0))
+    // 1dp is 1.5px at 240dpi and 2.625px at 420dpi; both round up instead of truncating.
+    assertEquals(2, 1.dpToPx(240))
+    assertEquals(3, 1.dpToPx(420))
     // 125px at 420dpi is 47.619dp and rounds to 48dp rather than truncating to 47dp.
     assertEquals(48, 125.pxToDp(420))
     assertEquals(48, 126.pxToDp(420))

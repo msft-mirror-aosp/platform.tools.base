@@ -16,13 +16,17 @@
 
 package com.android.tools.uicheck.checks
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ComponentTypesTest {
 
-  /** Verifies Compose and View button, text field, text, and container constant sets and non-wide button exclusions. */
+  /**
+   * Verifies Compose and View button, text field, text, image, wrapper, app bar, and container constant sets and non-wide button
+   * exclusions.
+   */
   @Test
   fun verifiesComponentTypeConstants() {
     assertTrue("Button" in COMPOSE_BUTTON_NAMES)
@@ -36,7 +40,13 @@ class ComponentTypesTest {
     assertTrue("TextInputEditText" in VIEW_TEXT_FIELD_NAMES)
     assertTrue("Text" in COMPOSE_TEXT_NAMES)
     assertTrue("TextView" in VIEW_TEXT_NAMES)
+    assertTrue("Image" in COMPOSE_IMAGE_OR_ICON_NAMES)
+    assertTrue("Box" in COMPOSE_GENERIC_WRAPPER_NAMES)
     assertTrue("Box" in COMPOSE_CONTAINER_NAMES)
+    assertTrue("TopAppBar" in APP_BAR_COMPONENT_NAMES)
+    assertTrue("NavigationBar" in APP_BAR_COMPONENT_NAMES)
+    assertFalse("Button" in APP_BAR_COMPONENT_NAMES)
+    assertEquals(BOTTOM_APP_BAR_NAMES + BOTTOM_NAV_NAMES, BOTTOM_BAR_NAMES)
     assertFalse("Button" in COMPOSE_NON_WIDE_BUTTON_NAMES)
   }
 }

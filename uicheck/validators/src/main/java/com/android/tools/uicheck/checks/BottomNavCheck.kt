@@ -24,12 +24,6 @@ import com.android.tools.visuallint.VisualLintErrorType
 object BottomNavCheck : ComponentTreeCheck {
   private const val NAVIGATION_RAIL_URL = "https://d.android.com/r/studio-ui/designer/material/navigation-rail"
   private const val NAVIGATION_DRAWER_URL = "https://d.android.com/r/studio-ui/designer/material/navigation-drawer"
-  private val BOTTOM_NAV_NAMES =
-    setOf(
-      "NavigationBar",
-      "BottomNavigation",
-      "com.google.android.material.bottomnavigation.BottomNavigationView",
-    )
 
   /** Checks for bottom navigation bars wider than 600dp. */
   override fun check(context: CheckContext): List<UiCheckIssue> =

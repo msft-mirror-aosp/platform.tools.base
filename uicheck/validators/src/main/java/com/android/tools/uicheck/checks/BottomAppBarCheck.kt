@@ -26,11 +26,6 @@ object BottomAppBarCheck : ComponentTreeCheck {
   private const val NAVIGATION_RAIL_URL = "https://d.android.com/r/studio-ui/designer/material/navigation-rail"
   private const val NAVIGATION_DRAWER_URL = "https://d.android.com/r/studio-ui/designer/material/navigation-drawer"
   private const val TOP_APP_BAR_URL = "https://d.android.com/r/studio-ui/designer/material/top-app-bar"
-  private val BOTTOM_APP_BAR_NAMES =
-    setOf(
-      "BottomAppBar",
-      "com.google.android.material.bottomappbar.BottomAppBar",
-    )
 
   /** Checks for bottom app bars placed on screens both wider than 600dp and taller than 360dp. */
   override fun check(context: CheckContext): List<UiCheckIssue> {

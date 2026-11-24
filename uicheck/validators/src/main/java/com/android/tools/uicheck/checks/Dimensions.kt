@@ -18,7 +18,7 @@ package com.android.tools.uicheck.checks
 
 import kotlin.math.roundToInt
 
-private const val MDPI_DENSITY_DPI = 160
+internal const val MDPI_DENSITY_DPI = 160
 internal const val COMPACT_WIDTH_BREAKPOINT_DP = 600
 
 /**
@@ -28,6 +28,12 @@ internal const val COMPACT_WIDTH_BREAKPOINT_DP = 600
 internal fun Int.pxToDp(densityDpi: Int): Int {
   val dpi = densityDpi.coerceAtLeast(1)
   return (this * MDPI_DENSITY_DPI.toFloat() / dpi).roundToInt()
+}
+
+/** Converts this density-independent pixel value to pixels at [densityDpi], rounded to the nearest integer px. */
+internal fun Int.dpToPx(densityDpi: Int): Int {
+  val dpi = densityDpi.coerceAtLeast(1)
+  return (this * dpi.toFloat() / MDPI_DENSITY_DPI).roundToInt()
 }
 
 /** Converts this fractional density-independent pixel value to unrounded pixels at [densityDpi]. */

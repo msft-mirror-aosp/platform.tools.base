@@ -18,6 +18,45 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
 
+/** Framework `AccessibilityNodeInfo.className` values emitted by `android.widget.TextView` and its subclasses. */
+private val VIEW_TEXT_ACCESSIBILITY_CLASS_NAMES =
+  setOf(
+    "android.widget.TextView",
+    "android.widget.EditText",
+    "android.widget.AutoCompleteTextView",
+    "android.widget.MultiAutoCompleteTextView",
+    "android.widget.Button",
+    "android.widget.CompoundButton",
+    "android.widget.CheckBox",
+    "android.widget.RadioButton",
+    "android.widget.Switch",
+    "android.widget.ToggleButton",
+    "android.widget.CheckedTextView",
+    "android.widget.Chronometer",
+    "android.widget.DigitalClock",
+  )
+
+/**
+ * `AccessibilityNodeInfo.className` values of `ImageView`, `ImageButton`, and subclasses that keep the framework class name, plus Material
+ * `FloatingActionButton`, which reports its own class name in newer Material versions.
+ */
+private val VIEW_IMAGE_ACCESSIBILITY_CLASS_NAMES =
+  setOf(
+    "android.widget.ImageView",
+    "android.widget.ImageButton",
+    "com.google.android.material.floatingactionbutton.FloatingActionButton",
+  )
+
+/**
+ * Returns true if this classic Android `View` node is a `TextView` or `TextView` subclass (including `Button`, `CompoundButton`, and
+ * `EditText`), matching `VisualLintAnalyzer.checkIsClass(view, TextView::class.java)` via the exported `accessibilityClassName`.
+ *
+ * Known divergences: non-clickable/non-checkable Material `Chip`s report `android.view.View`, and custom `TextView` subclasses that
+ * override `getAccessibilityClassName()` to a non-framework class name are not matched.
+ */
+internal fun ComponentTreeNode.isViewTextOrButton(): Boolean =
+  isViewNode() && semantics?.get("accessibilityClassName") in VIEW_TEXT_ACCESSIBILITY_CLASS_NAMES
+
 /**
  * Returns true if this node originates from a classic Android `View` (which uses a fully qualified class name) rather than a Composable.
  */
@@ -87,3 +126,24 @@ private fun ComponentTreeNode.isViewText(): Boolean =
 private fun ComponentTreeNode.isComposeText(): Boolean =
   simpleComponentName() in COMPOSE_TEXT_NAMES ||
     (children.isNullOrEmpty() && !semantics?.get("text").isNullOrEmpty() && !isTextFieldComponent() && !isButtonComponent())
+
+/**
+ * Returns true if this Composable is a plain layout wrapper (such as `Box`, `Row`, or `Column`). Compose exports no semantics that mark a
+ * layout wrapper, so this matches by name, skipping nodes with a role (such as the `Box` with `role=Image` inside every `Icon`).
+ */
+internal fun ComponentTreeNode.isGenericWrapper(): Boolean =
+  !isViewNode() && simpleComponentName() in COMPOSE_GENERIC_WRAPPER_NAMES && semantics?.get("role") == null
+
+/** Returns true if this node displays an image or icon in either a classic Android `View` (XML) or Compose hierarchy. */
+internal fun ComponentTreeNode.isImageOrIconComponent(): Boolean = if (isViewNode()) isViewImageOrIcon() else isComposeImageOrIcon()
+
+/** Returns true if this classic Android `View` node is an `ImageView` or subclass, read from the exported `accessibilityClassName`. */
+private fun ComponentTreeNode.isViewImageOrIcon(): Boolean =
+  semantics?.get("accessibilityClassName") in VIEW_IMAGE_ACCESSIBILITY_CLASS_NAMES
+
+/**
+ * Returns true if this Composable node is an `Image` or `Icon`, or has the `Image` semantic role. Names are still needed because `Image`
+ * and `Icon` only set the role when they have a content description.
+ */
+private fun ComponentTreeNode.isComposeImageOrIcon(): Boolean =
+  simpleComponentName() in COMPOSE_IMAGE_OR_ICON_NAMES || semantics?.get("role") == "Image"

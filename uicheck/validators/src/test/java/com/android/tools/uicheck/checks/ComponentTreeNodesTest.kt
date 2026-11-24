@@ -64,4 +64,75 @@ class ComponentTreeNodesTest {
     assertFalse(node("TextField", bounds(0, 0, 200, 56), semantics = mapOf("text" to "Input")).isTextComponent())
     assertFalse(node("android.widget.EditText", bounds(0, 0, 200, 56), semantics = mapOf("text" to "Input")).isTextComponent())
   }
+
+  /** Verifies classic View `TextView`/`Button` subclass matching via `accessibilityClassName`. */
+  @Test
+  fun classifiesViewTextOrButtonNodes() {
+    assertTrue(viewNode("com.google.android.material.button.MaterialButton", "android.widget.Button").isViewTextOrButton())
+    assertTrue(viewNode("androidx.appcompat.widget.AppCompatEditText", "android.widget.EditText").isViewTextOrButton())
+    assertTrue(
+      node("com.example.CustomBadge", bounds(0, 0, 80, 32), semantics = mapOf("accessibilityClassName" to "android.widget.TextView"))
+        .isViewTextOrButton()
+    )
+    assertTrue(
+      node(
+          "com.google.android.material.textfield.MaterialAutoCompleteTextView",
+          bounds(0, 0, 200, 56),
+          semantics = mapOf("accessibilityClassName" to "android.widget.AutoCompleteTextView"),
+        )
+        .isViewTextOrButton()
+    )
+    assertFalse(
+      node(
+          "com.google.android.material.floatingactionbutton.FloatingActionButton",
+          bounds(0, 0, 56, 56),
+          semantics = mapOf("accessibilityClassName" to "android.widget.ImageButton"),
+        )
+        .isViewTextOrButton()
+    )
+    assertFalse(
+      node(
+          "com.google.android.material.chip.Chip",
+          bounds(0, 0, 80, 32),
+          semantics = mapOf("accessibilityClassName" to "android.view.View"),
+        )
+        .isViewTextOrButton()
+    )
+    // Compose nodes are never matched, even when they carry a View-like class name in semantics.
+    assertFalse(
+      node("Button", bounds(0, 0, 100, 48), semantics = mapOf("accessibilityClassName" to "android.widget.Button")).isViewTextOrButton()
+    )
+  }
+
+  /** Verifies image and icon classification across Compose, classic Views, and the Compose `Image` role. */
+  @Test
+  fun classifiesImageAndIconComponents() {
+    assertTrue(node("Image", bounds(0, 0, 50, 50)).isImageOrIconComponent())
+    assertTrue(node("Icon", bounds(0, 0, 24, 24)).isImageOrIconComponent())
+    assertTrue(node("CustomAsset", bounds(0, 0, 50, 50), semantics = mapOf("role" to "Image")).isImageOrIconComponent())
+    assertTrue(viewNode("com.google.android.material.imageview.ShapeableImageView", "android.widget.ImageView").isImageOrIconComponent())
+    assertTrue(viewNode("androidx.appcompat.widget.AppCompatImageButton", "android.widget.ImageButton").isImageOrIconComponent())
+    val fabClass = "com.google.android.material.floatingactionbutton.FloatingActionButton"
+    assertTrue(viewNode(fabClass, fabClass).isImageOrIconComponent())
+    assertFalse(node("Text", bounds(0, 0, 50, 50)).isImageOrIconComponent())
+    assertFalse(viewNode("android.widget.TextView", "android.widget.TextView").isImageOrIconComponent())
+    // View nodes without an exported `accessibilityClassName` are not matched by name.
+    assertFalse(node("android.widget.ImageView", bounds(0, 0, 50, 50)).isImageOrIconComponent())
+  }
+
+  /** Verifies that only Compose layout wrappers count as generic wrappers. */
+  @Test
+  fun classifiesGenericWrappers() {
+    assertTrue(node("Box", bounds(0, 0, 100, 100)).isGenericWrapper())
+    assertTrue(node("Column", bounds(0, 0, 100, 100)).isGenericWrapper())
+    // A View whose simple name is in the Compose wrapper list is still not a Compose wrapper.
+    assertFalse(node("androidx.constraintlayout.widget.ConstraintLayout", bounds(0, 0, 100, 100)).isGenericWrapper())
+    // The Box with role=Image inside every real Icon is the icon, not a wrapper.
+    assertFalse(node("Box", bounds(0, 0, 24, 24), semantics = mapOf("role" to "Image", "contentDescription" to "Close")).isGenericWrapper())
+    assertFalse(node("Button", bounds(0, 0, 100, 100)).isGenericWrapper())
+  }
+
+  /** Builds a 50x50 classic View node named [name] that reports [accessibilityClassName]. */
+  private fun viewNode(name: String, accessibilityClassName: String) =
+    node(name, bounds(0, 0, 50, 50), semantics = mapOf("accessibilityClassName" to accessibilityClassName))
 }

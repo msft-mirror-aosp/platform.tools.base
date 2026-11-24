@@ -16,6 +16,37 @@
 
 package com.android.tools.uicheck.checks
 
+/** Compose and Material View class names of bottom app bars. */
+internal val BOTTOM_APP_BAR_NAMES =
+  setOf(
+    "BottomAppBar",
+    "com.google.android.material.bottomappbar.BottomAppBar",
+  )
+
+/** Compose and Material View class names of bottom navigation bars. */
+internal val BOTTOM_NAV_NAMES =
+  setOf(
+    "NavigationBar",
+    "BottomNavigation",
+    "com.google.android.material.bottomnavigation.BottomNavigationView",
+  )
+
+/** Every bottom bar that can cover the content behind it. */
+internal val BOTTOM_BAR_NAMES = BOTTOM_APP_BAR_NAMES + BOTTOM_NAV_NAMES
+
+/** Compose top app bar names. */
+private val TOP_APP_BAR_NAMES =
+  setOf(
+    "TopAppBar",
+    "SmallTopAppBar",
+    "CenterAlignedTopAppBar",
+    "MediumTopAppBar",
+    "LargeTopAppBar",
+  )
+
+/** Compose app bar names. Check `!isViewNode()` first: Material `BottomAppBar` and LayoutLib `NavigationBar` Views share these names. */
+internal val APP_BAR_COMPONENT_NAMES = TOP_APP_BAR_NAMES + BOTTOM_BAR_NAMES
+
 internal val COMPOSE_BUTTON_NAMES =
   setOf(
     "Button",
@@ -137,4 +168,21 @@ internal val VIEW_TEXT_FIELD_NAMES =
     "MultiAutoCompleteTextView",
     "AppCompatMultiAutoCompleteTextView",
     "ExtractEditText",
+  )
+
+internal val COMPOSE_GENERIC_WRAPPER_NAMES =
+  setOf(
+    "Composable",
+    "Box",
+    "Surface",
+    "Row",
+    "Column",
+    "Layout",
+    "ConstraintLayout",
+  )
+
+internal val COMPOSE_IMAGE_OR_ICON_NAMES =
+  setOf(
+    "Image",
+    "Icon",
   )

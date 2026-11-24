@@ -60,7 +60,8 @@ class BottomAppBarCheckTest {
   /** Verifies that a BottomAppBar nested inside a HorizontalPager is still detected. */
   @Test
   fun reportsBottomAppBarInsideHorizontalPager() {
-    val pager = node("HorizontalPager", bounds(0, 0, 1920, 1200), children = listOf(bottomAppBar))
+    val pager =
+      node("HorizontalPager", bounds(0, 0, 1920, 1200), semantics = mapOf("scrollAxis" to "horizontal"), children = listOf(bottomAppBar))
     val issue = BottomAppBarCheck.check(context(pager, screenWidthPx = 1920, screenHeightPx = 1200, densityDpi = 240)).single()
 
     assertEquals(VisualLintErrorType.BOTTOM_APP_BAR, issue.errorType)
