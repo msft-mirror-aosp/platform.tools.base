@@ -29,6 +29,8 @@ import com.android.AndroidXConstants;
 import com.android.SdkConstants;
 import com.android.annotations.concurrency.Immutable;
 import com.android.ide.common.blame.SourceFile;
+import com.android.ide.common.blame.SourceFilePosition;
+import com.android.ide.common.blame.SourcePosition;
 import com.android.ide.common.xml.XmlFormatPreferences;
 import com.android.ide.common.xml.XmlFormatStyle;
 import com.android.ide.common.xml.XmlPrettyPrinter;
@@ -57,6 +59,8 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -74,9 +78,9 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/**
- * merges android manifest files, idempotent.
- */
+import javax.xml.parsers.ParserConfigurationException;
+
+/** merges android manifest files, idempotent. */
 @Immutable
 public class ManifestMerger2 {
 
@@ -320,12 +324,23 @@ public class ManifestMerger2 {
         for (File inputFile : mFlavorsAndBuildTypeFiles) {
             mProcessCancellationChecker.check();
             mLogger.verbose("Merging flavors and build manifest %s \n", inputFile.getPath());
-            LoadedManifestInfo overlayDocument =
-                    load(
-                            new ManifestInfo(null, inputFile, XmlDocument.Type.OVERLAY),
-                            selectors,
-                            mergingReportBuilder,
-                            mNamespace);
+            LoadedManifestInfo overlayDocument;
+            try {
+                overlayDocument =
+                        load(
+                                new ManifestInfo(null, inputFile, XmlDocument.Type.OVERLAY),
+                                selectors,
+                                mergingReportBuilder,
+                                mNamespace);
+            } catch (MergeFailureException e) {
+                if (mOptionalFeatures.contains(Invoker.Feature.KEEP_GOING_AFTER_ERRORS)
+                        && isXmlLoadException(e.getCause())) {
+                    recordXmlParseError(
+                            mergingReportBuilder, new SourceFile(inputFile), e.getCause());
+                    continue;
+                }
+                throw e;
+            }
 
             if (!mFeatureName.isEmpty()) {
                 overlayDocument =
@@ -1105,8 +1120,7 @@ public class ManifestMerger2 {
 
         File xmlFile = manifestInfo.mLocation;
         XmlDocument xmlDocument;
-        try {
-            InputStream inputStream = mFileStreamProvider.getInputStream(xmlFile);
+        try (InputStream inputStream = mFileStreamProvider.getInputStream(xmlFile)) {
             xmlDocument =
                     XmlLoader.load(
                             selectors,
@@ -1284,19 +1298,28 @@ public class ManifestMerger2 {
                                     mModel,
                                     mergingReportBuilder);
                 } else {
-                    libraryDocument =
-                            XmlLoader.load(
-                                    selectors,
-                                    mSystemPropertyResolver,
-                                    manifestInfo.mName,
-                                    xmlFile,
-                                    mFileStreamProvider.getInputStream(xmlFile),
-                                    XmlDocument.Type.LIBRARY,
-                                    null, /* namespace */
-                                    mModel,
-                                    mergingReportBuilder);
+                    try (InputStream inputStream = mFileStreamProvider.getInputStream(xmlFile)) {
+                        libraryDocument =
+                                XmlLoader.load(
+                                        selectors,
+                                        mSystemPropertyResolver,
+                                        manifestInfo.mName,
+                                        xmlFile,
+                                        inputStream,
+                                        XmlDocument.Type.LIBRARY,
+                                        null, /* namespace */
+                                        mModel,
+                                        mergingReportBuilder);
+                    }
                 }
             } catch (Exception e) {
+                if (mOptionalFeatures.contains(Invoker.Feature.KEEP_GOING_AFTER_ERRORS)
+                        && isXmlLoadException(e)) {
+                    recordXmlParseError(
+                            mergingReportBuilder, new SourceFile(xmlFile, manifestInfo.mName), e);
+                    mProcessCancellationChecker.check();
+                    continue;
+                }
                 throw new MergeFailureException(e);
             }
             // extract the package name...
@@ -1331,6 +1354,40 @@ public class ManifestMerger2 {
         }
 
         return loadedLibraryDocuments.build();
+    }
+
+    private static boolean isXmlLoadException(@Nullable Throwable throwable) {
+        return throwable instanceof IOException
+                || throwable instanceof SAXException
+                || throwable instanceof ParserConfigurationException;
+    }
+
+    private static void recordXmlParseError(
+            @NotNull MergingReport.Builder reportBuilder,
+            @NotNull SourceFile sourceFile,
+            @NotNull Throwable error) {
+        SourcePosition position = SourcePosition.UNKNOWN;
+        if (error instanceof SAXParseException) {
+            SAXParseException saxParseException = (SAXParseException) error;
+            int line = saxParseException.getLineNumber();
+            int column = saxParseException.getColumnNumber();
+            if (line > 0) {
+                // SAXParseException uses 1-based line and column numbers; SourcePosition is
+                // 0-based. If the column is unknown, fall back to the start of the line rather
+                // than -1, since some consumers (e.g. file links in Studio's Merged Manifest
+                // view) can't handle a negative column.
+                position = new SourcePosition(line - 1, column > 0 ? column - 1 : 0, -1);
+            }
+        }
+        String detail = error.getMessage();
+        String message =
+                !Strings.isNullOrEmpty(detail)
+                        ? "Error parsing " + sourceFile.print(true) + ": " + detail
+                        : "Error parsing " + sourceFile.print(true);
+        reportBuilder.addMessage(
+                new SourceFilePosition(sourceFile, position),
+                MergingReport.Record.Severity.ERROR,
+                message);
     }
 
     /**

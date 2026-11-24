@@ -34,6 +34,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -67,6 +69,7 @@ import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -2337,6 +2340,222 @@ public class ManifestMerger2SmallTest {
                                 .map(r -> r.getSourceLocation().getFile().getSourceFile())
                                 .collect(Collectors.toList()))
                 .containsExactly(navFile1, navFile1);
+    }
+
+    @Test
+    public void testOverlayManifestParseError_keepGoingAfterErrors() throws Exception {
+        MockLog mockLog = new MockLog();
+        String mainXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app1\">\n"
+                        + "    <application android:name=\".TheApp\">\n"
+                        + "        <activity android:name=\".MainActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String brokenOverlayXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    + "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                    + "    <application>\n"
+                    + "        <activity android:name=\".BrokenOverlayActivity\">\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+        String validOverlayXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    + "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                    + "    <application>\n"
+                    + "        <activity android:name=\".ValidOverlayActivity\" />\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        File mainFile = temporaryFolder.newFile("main_AndroidManifest.xml");
+        File brokenOverlayFile = temporaryFolder.newFile("broken_overlay_AndroidManifest.xml");
+        File validOverlayFile = temporaryFolder.newFile("valid_overlay_AndroidManifest.xml");
+        Files.writeString(mainFile.toPath(), mainXml, StandardCharsets.UTF_8);
+        Files.writeString(brokenOverlayFile.toPath(), brokenOverlayXml, StandardCharsets.UTF_8);
+        Files.writeString(validOverlayFile.toPath(), validOverlayXml, StandardCharsets.UTF_8);
+
+        ManifestMerger2.MergeFailureException defaultException =
+                assertThrows(
+                        ManifestMerger2.MergeFailureException.class,
+                        () ->
+                                ManifestMerger2.newMerger(
+                                                mainFile,
+                                                mockLog,
+                                                ManifestMerger2.MergeType.APPLICATION)
+                                        .addFlavorAndBuildTypeManifests(
+                                                brokenOverlayFile, validOverlayFile)
+                                        .merge());
+        assertThat(defaultException.getCause()).isInstanceOf(SAXParseException.class);
+
+        MergingReport keepGoingReport =
+                ManifestMerger2.newMerger(mainFile, mockLog, ManifestMerger2.MergeType.APPLICATION)
+                        .addFlavorAndBuildTypeManifests(brokenOverlayFile, validOverlayFile)
+                        .withFeatures(Feature.KEEP_GOING_AFTER_ERRORS)
+                        .merge();
+        assertThat(keepGoingReport.getResult()).isEqualTo(MergingReport.Result.ERROR);
+        String mergedXml = keepGoingReport.getMergedDocument(MergedManifestKind.MERGED);
+        assertThat(mergedXml).isNotNull();
+        assertThat(mergedXml).contains("com.example.app1.MainActivity");
+        assertThat(mergedXml).contains(".ValidOverlayActivity");
+        assertThat(mergedXml).doesNotContain("BrokenOverlayActivity");
+
+        List<MergingReport.Record> errors =
+                keepGoingReport.getLoggingRecords().stream()
+                        .filter(r -> r.getSeverity() == MergingReport.Record.Severity.ERROR)
+                        .collect(Collectors.toList());
+        assertThat(errors).hasSize(1);
+        MergingReport.Record errorRecord = errors.get(0);
+        assertThat(errorRecord.getSourceLocation().getFile().getSourceFile())
+                .isEqualTo(brokenOverlayFile);
+        // Line 5 (1-based) in brokenOverlayXml is "</application>", which is 4 in 0-based
+        // SourcePosition.
+        assertThat(errorRecord.getSourceLocation().getPosition().getStartLine()).isEqualTo(4);
+        assertThat(errorRecord.getSourceLocation().getPosition().getStartColumn()).isAtLeast(0);
+        assertThat(errorRecord.getMessage()).contains("Error parsing");
+    }
+
+    @Test
+    public void testLibraryManifestParseError_keepGoingAfterErrors() throws Exception {
+        MockLog mockLog = new MockLog();
+        String mainXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app1\">\n"
+                        + "    <application android:name=\".TheApp\">\n"
+                        + "        <activity android:name=\".MainActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String brokenLibXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.brokenlib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".BrokenLibActivity\">\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String validLibXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.validlib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.example.validlib.ValidLibActivity\""
+                        + " />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File mainFile = temporaryFolder.newFile("lib_test_main_AndroidManifest.xml");
+        File brokenLibFile = temporaryFolder.newFile("broken_lib_AndroidManifest.xml");
+        File validLibFile = temporaryFolder.newFile("valid_lib_AndroidManifest.xml");
+        Files.writeString(mainFile.toPath(), mainXml, StandardCharsets.UTF_8);
+        Files.writeString(brokenLibFile.toPath(), brokenLibXml, StandardCharsets.UTF_8);
+        Files.writeString(validLibFile.toPath(), validLibXml, StandardCharsets.UTF_8);
+
+        ManifestMerger2.MergeFailureException defaultException =
+                assertThrows(
+                        ManifestMerger2.MergeFailureException.class,
+                        () ->
+                                ManifestMerger2.newMerger(
+                                                mainFile,
+                                                mockLog,
+                                                ManifestMerger2.MergeType.APPLICATION)
+                                        .addLibraryManifest("broken_lib", brokenLibFile)
+                                        .addLibraryManifest("valid_lib", validLibFile)
+                                        .merge());
+        assertThat(defaultException.getCause()).isInstanceOf(SAXParseException.class);
+
+        MergingReport keepGoingReport =
+                ManifestMerger2.newMerger(mainFile, mockLog, ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest("broken_lib", brokenLibFile)
+                        .addLibraryManifest("valid_lib", validLibFile)
+                        .withFeatures(Feature.KEEP_GOING_AFTER_ERRORS)
+                        .merge();
+        assertThat(keepGoingReport.getResult()).isEqualTo(MergingReport.Result.ERROR);
+        String mergedXml = keepGoingReport.getMergedDocument(MergedManifestKind.MERGED);
+        assertThat(mergedXml).isNotNull();
+        assertThat(mergedXml).contains("com.example.app1.MainActivity");
+        assertThat(mergedXml).contains("com.example.validlib.ValidLibActivity");
+        assertThat(mergedXml).doesNotContain("BrokenLibActivity");
+
+        List<MergingReport.Record> errors =
+                keepGoingReport.getLoggingRecords().stream()
+                        .filter(r -> r.getSeverity() == MergingReport.Record.Severity.ERROR)
+                        .collect(Collectors.toList());
+        assertThat(errors).hasSize(1);
+        MergingReport.Record errorRecord = errors.get(0);
+        assertThat(errorRecord.getSourceLocation().getFile().getSourceFile())
+                .isEqualTo(brokenLibFile);
+        assertThat(errorRecord.getSourceLocation().getFile().getDescription())
+                .isEqualTo("broken_lib");
+        assertThat(errorRecord.getSourceLocation().getPosition().getStartLine()).isEqualTo(6);
+        assertThat(errorRecord.getMessage()).contains("broken_lib");
+    }
+
+    @Test
+    public void testMainManifestParseErrorAndRuntimeException_notSwallowedWithKeepGoingAfterErrors()
+            throws Exception {
+        MockLog mockLog = new MockLog();
+        String brokenMainXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app1\">\n"
+                        + "    <application>\n"
+                        + "</manifest>";
+        File brokenMainFile = temporaryFolder.newFile("broken_main_AndroidManifest.xml");
+        Files.writeString(brokenMainFile.toPath(), brokenMainXml, StandardCharsets.UTF_8);
+
+        ManifestMerger2.MergeFailureException mainException =
+                assertThrows(
+                        ManifestMerger2.MergeFailureException.class,
+                        () ->
+                                ManifestMerger2.newMerger(
+                                                brokenMainFile,
+                                                mockLog,
+                                                ManifestMerger2.MergeType.APPLICATION)
+                                        .withFeatures(Feature.KEEP_GOING_AFTER_ERRORS)
+                                        .merge());
+        assertThat(mainException.getCause()).isInstanceOf(SAXParseException.class);
+
+        String validMainXml =
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                        + "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app1\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        File validMainFile = temporaryFolder.newFile("valid_main_AndroidManifest.xml");
+        File libFile = temporaryFolder.newFile("canceled_lib_AndroidManifest.xml");
+        Files.writeString(validMainFile.toPath(), validMainXml, StandardCharsets.UTF_8);
+        Files.writeString(libFile.toPath(), validMainXml, StandardCharsets.UTF_8);
+
+        RuntimeException simulatedCancellation = new RuntimeException("Simulated cancellation");
+        ManifestMerger2.MergeFailureException canceledException =
+                assertThrows(
+                        ManifestMerger2.MergeFailureException.class,
+                        () ->
+                                ManifestMerger2.newMerger(
+                                                validMainFile,
+                                                mockLog,
+                                                ManifestMerger2.MergeType.APPLICATION)
+                                        .addLibraryManifest("canceled_lib", libFile)
+                                        .withFeatures(Feature.KEEP_GOING_AFTER_ERRORS)
+                                        .withFileStreamProvider(
+                                                new ManifestMerger2.FileStreamProvider() {
+                                                    @Override
+                                                    protected InputStream getInputStream(
+                                                            @NotNull File file) throws IOException {
+                                                        if (Files.isSameFile(
+                                                                file.toPath(), libFile.toPath())) {
+                                                            throw simulatedCancellation;
+                                                        }
+                                                        return super.getInputStream(file);
+                                                    }
+                                                })
+                                        .merge());
+        assertSame(simulatedCancellation, canceledException.getCause());
     }
 
     @Test
