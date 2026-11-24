@@ -48,11 +48,23 @@ internal fun learnMore(message: String, helpUrl: String): String =
  * the `OnClick` and `OnLongClick` actions, which the Compose accessibility delegate maps to clickable and long-clickable, except that it
  * reports a selected `Tab` or `RadioButton` as not clickable (Compose 1.7+; 1.5 and 1.6 report every selected node as not clickable).
  */
-internal fun ComponentTreeNode.isClickable(): Boolean {
+internal fun ComponentTreeNode.isClickable(): Boolean = isTapClickable() || isLongClickable()
+
+/**
+ * Returns true if accessibility services see this node as clickable by tap (`AccessibilityNodeInfo.isClickable`): a View exporting
+ * `semantics["clickable"]`, or a Compose node with the `OnClick` action that is not a selected `Tab` or `RadioButton`.
+ */
+internal fun ComponentTreeNode.isTapClickable(): Boolean {
   if (isViewNode()) return semantics?.get("clickable") == "true"
   val selectedOnce = semantics?.get("selected") == "true" && semantics?.get("role") in SELECTABLE_ONCE_ROLES
-  return (hasAction("OnClick") && !selectedOnce) || hasAction("OnLongClick")
+  return hasAction("OnClick") && !selectedOnce
 }
+
+/**
+ * Returns true if accessibility services see this node as long-clickable: a Compose node with the `OnLongClick` action (Views do not export
+ * this flag).
+ */
+internal fun ComponentTreeNode.isLongClickable(): Boolean = !isViewNode() && hasAction("OnLongClick")
 
 /**
  * Returns true if this node is disabled: a View whose `isEnabled()` is false (exported as `semantics["enabled"] = "false"`), or a Compose

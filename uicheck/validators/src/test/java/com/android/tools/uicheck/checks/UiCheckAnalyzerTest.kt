@@ -57,6 +57,22 @@ class UiCheckAnalyzerTest {
                   sourceLoc(DASHBOARD_FILE, 35, PACKAGE),
                   semantics = mapOf("text" to "A".repeat(145)),
                 ),
+                // A clickable container wrapping a button with identical bounds.
+                node(
+                  "Box",
+                  bounds(20, 600, 320, 700),
+                  sourceLoc(DASHBOARD_FILE, 53, PACKAGE),
+                  semantics = mapOf("actions" to "OnClick"),
+                  children =
+                    listOf(
+                      node(
+                        "Button",
+                        bounds(20, 600, 320, 700),
+                        sourceLoc(DASHBOARD_FILE, 54, PACKAGE),
+                        semantics = mapOf("text" to "A", "actions" to "OnClick"),
+                      )
+                    ),
+                ),
                 node("NavigationBar", bounds(0, 1000, 1920, 1120), sourceLoc(DASHBOARD_FILE, 55, PACKAGE)),
                 node("BottomAppBar", bounds(0, 1120, 1920, 1200), sourceLoc(DASHBOARD_FILE, 60, PACKAGE)),
               ),
@@ -76,6 +92,7 @@ class UiCheckAnalyzerTest {
     assertTrue("$errorTypes", VisualLintErrorType.BOTTOM_NAV in errorTypes)
     assertTrue("$errorTypes", VisualLintErrorType.BOTTOM_APP_BAR in errorTypes)
     assertTrue("$errorTypes", VisualLintErrorType.LONG_TEXT in errorTypes)
+    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicated clickable Views" })
     assertEquals(
       UiCheckSourceLocation(DASHBOARD_FILE, 25, "Button"),
       snapshot.issues.first { it.errorType == VisualLintErrorType.BUTTON_SIZE }.sourceLocation,
@@ -234,7 +251,14 @@ class UiCheckAnalyzerTest {
                 "Button",
                 bounds(0, 90, 400, 120),
                 semantics = mapOf("text" to "A 400dp wide button"),
-              )
+              ),
+              // A clickable item wrapping another with the same bounds, for the basic checks that also run on Wear OS.
+              node(
+                "Box",
+                bounds(100, 200, 300, 260),
+                semantics = mapOf("actions" to "OnClick"),
+                children = listOf(node("Button", bounds(100, 200, 300, 260), semantics = mapOf("text" to "OK", "actions" to "OnClick"))),
+              ),
             ),
         )
       )
@@ -268,6 +292,7 @@ class UiCheckAnalyzerTest {
         .map { it.errorType }
     assertFalse("$wearTypes", VisualLintErrorType.BUTTON_SIZE in wearTypes)
     assertTrue("$wearTypes", VisualLintErrorType.WEAR_MARGIN in wearTypes)
+    assertTrue("$wearTypes", VisualLintErrorType.ATF in wearTypes)
 
     val customWearTypes =
       UiCheckAnalyzer.analyze(
@@ -281,6 +306,7 @@ class UiCheckAnalyzerTest {
         .map { it.errorType }
     assertFalse("$customWearTypes", VisualLintErrorType.BUTTON_SIZE in customWearTypes)
     assertTrue("$customWearTypes", VisualLintErrorType.WEAR_MARGIN in customWearTypes)
+    assertTrue("$customWearTypes", VisualLintErrorType.ATF in customWearTypes)
   }
 
   /** Verifies that `isWearDevice` and `isScreenRound` select the 5.2% round vs 2.5% rectangular Wear OS margin thresholds. */

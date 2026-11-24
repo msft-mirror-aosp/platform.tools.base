@@ -41,6 +41,7 @@ internal fun node(
   semantics: Map<String, String>? = null,
   parameters: Map<String, String>? = null,
   modifiers: Map<String, String>? = null,
+  touchBounds: ComponentBounds? = null,
 ): ComponentTreeNode =
   ComponentTreeNode(
     name = name,
@@ -50,6 +51,7 @@ internal fun node(
     semantics = semantics,
     parameters = parameters,
     modifiers = modifiers,
+    touchBounds = touchBounds,
   )
 
 /** Builds a [PreviewComponentTree] wrapping [components] at the given pixel dimensions and density. */
