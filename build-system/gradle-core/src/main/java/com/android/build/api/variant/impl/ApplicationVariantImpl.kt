@@ -43,6 +43,7 @@ import com.android.build.gradle.internal.core.dsl.ApplicationVariantDslInfo
 import com.android.build.gradle.internal.dependency.VariantDependencies
 import com.android.build.gradle.internal.dsl.ModulePropertyKey
 import com.android.build.gradle.internal.profile.ProfilingMode
+import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.publishing.VariantPublishingInfo
 import com.android.build.gradle.internal.scope.BuildFeatureValues
 import com.android.build.gradle.internal.scope.MutableTaskContainer
@@ -59,6 +60,7 @@ import com.android.builder.errors.IssueReporter
 import com.google.wireless.android.sdk.stats.GradleBuildVariant
 import javax.inject.Inject
 import org.gradle.api.Task
+import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.TaskProvider
 
@@ -285,6 +287,15 @@ constructor(
 
   override val bundleConfig: BundleConfigImpl =
     BundleConfigImpl(CodeTransparencyImpl(global.bundleOptions.codeTransparency.signing), internalServices)
+
+  override val dynamicFeatureClasses: FileCollection by lazy {
+    // Final classes published by dynamic feature modules (also consumed by BaseR8Task).
+    variantDependencies.getArtifactFileCollection(
+      AndroidArtifacts.ConsumedConfigType.REVERSE_METADATA_VALUES,
+      AndroidArtifacts.ArtifactScope.PROJECT,
+      AndroidArtifacts.ArtifactType.REVERSE_METADATA_CLASSES,
+    )
+  }
 
   override val isWearAppUnbundled: Boolean? = dslInfo.isWearAppUnbundled
 

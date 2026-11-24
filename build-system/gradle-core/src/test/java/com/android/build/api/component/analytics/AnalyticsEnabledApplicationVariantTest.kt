@@ -34,6 +34,7 @@ import com.android.tools.build.gradle.internal.profile.VariantPropertiesMethodTy
 import com.google.common.truth.Truth
 import com.google.wireless.android.sdk.stats.GradleBuildVariant
 import kotlin.test.fail
+import org.gradle.api.file.FileCollection
 import org.junit.Rule
 import org.junit.Test
 import org.mockito.junit.MockitoJUnit
@@ -99,6 +100,18 @@ class AnalyticsEnabledApplicationVariantTest {
     Truth.assertThat(stats.variantApiAccess.variantPropertiesAccessList.first().type)
       .isEqualTo(VariantPropertiesMethodType.AAPT_OPTIONS_VALUE)
     verify(delegate, times(1)).androidResources
+  }
+
+  @Test
+  fun getDynamicFeatureClasses() {
+    val dynamicFeatureClasses = mock<FileCollection>()
+    whenever(delegate.dynamicFeatureClasses).thenReturn(dynamicFeatureClasses)
+    Truth.assertThat(proxy.dynamicFeatureClasses).isEqualTo(dynamicFeatureClasses)
+
+    Truth.assertThat(stats.variantApiAccess.variantPropertiesAccessCount).isEqualTo(1)
+    Truth.assertThat(stats.variantApiAccess.variantPropertiesAccessList.first().type)
+      .isEqualTo(VariantPropertiesMethodType.DYNAMIC_FEATURE_CLASSES_VALUE)
+    verify(delegate, times(1)).dynamicFeatureClasses
   }
 
   @Test

@@ -36,6 +36,7 @@ import com.android.build.api.variant.VariantOutput
 import com.android.tools.build.gradle.internal.profile.VariantPropertiesMethodType
 import com.google.wireless.android.sdk.stats.GradleBuildVariant
 import javax.inject.Inject
+import org.gradle.api.file.FileCollection
 import org.gradle.api.model.ObjectFactory
 import org.gradle.api.provider.Property
 
@@ -126,6 +127,12 @@ constructor(override val delegate: ApplicationVariant, stats: GradleBuildVariant
     get() {
       stats.variantApiAccessBuilder.addVariantPropertiesAccessBuilder().type = VariantPropertiesMethodType.GET_BUNDLE_CONFIG_VALUE
       return userVisibleBundleConfig
+    }
+
+  override val dynamicFeatureClasses: FileCollection
+    get() {
+      stats.variantApiAccessBuilder.addVariantPropertiesAccessBuilder().type = VariantPropertiesMethodType.DYNAMIC_FEATURE_CLASSES_VALUE
+      return delegate.dynamicFeatureClasses
     }
 
   override val isMinifyEnabled: Boolean

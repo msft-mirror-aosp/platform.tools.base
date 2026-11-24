@@ -2848,6 +2848,7 @@ package com.android.build.api.variant {
     method @InaccessibleFromKotlin public org.gradle.api.provider.Property<java.lang.String> getApplicationId();
     method @InaccessibleFromKotlin @org.gradle.api.Incubating public com.android.build.api.variant.BundleConfig getBundleConfig();
     method @InaccessibleFromKotlin public com.android.build.api.variant.DependenciesInfo getDependenciesInfo();
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public org.gradle.api.file.FileCollection getDynamicFeatureClasses();
     method @InaccessibleFromKotlin public java.util.List<com.android.build.api.variant.VariantOutput> getOutputs();
     method @InaccessibleFromKotlin public com.android.build.api.variant.TestedApkPackaging getPackaging();
     method @InaccessibleFromKotlin public com.android.build.api.variant.SigningConfig getSigningConfig();
@@ -2855,6 +2856,7 @@ package com.android.build.api.variant {
     property public abstract org.gradle.api.provider.Property<java.lang.String> applicationId;
     property @org.gradle.api.Incubating public abstract com.android.build.api.variant.BundleConfig bundleConfig;
     property public abstract com.android.build.api.variant.DependenciesInfo dependenciesInfo;
+    property @org.gradle.api.Incubating public abstract org.gradle.api.file.FileCollection dynamicFeatureClasses;
     property public abstract java.util.List<com.android.build.api.variant.VariantOutput> outputs;
     property public abstract com.android.build.api.variant.TestedApkPackaging packaging;
     property public abstract com.android.build.api.variant.SigningConfig signingConfig;

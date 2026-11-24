@@ -17,6 +17,7 @@
 package com.android.build.api.variant
 
 import org.gradle.api.Incubating
+import org.gradle.api.file.FileCollection
 import org.gradle.api.provider.Property
 
 /**
@@ -68,6 +69,22 @@ interface ApplicationVariant :
    * @return Variant's [BundleConfig].
    */
   @get:Incubating val bundleConfig: BundleConfig
+
+  /**
+   * Access to the runtime classes of the dynamic feature modules that depend on this base module, including their runtime dependencies.
+   *
+   * These are the final classes of each dynamic feature, after the class transformations registered in that feature module. They are not
+   * part of this variant's classes (see [ScopedArtifacts.Scope.ALL]). Plugins processing the complete set of classes of the application can
+   * use them, for example to resolve references and class hierarchies the same way the code shrinker does. The collection is empty when the
+   * application has no dynamic features.
+   *
+   * Because dynamic feature modules depend on this module, tasks consuming this collection must not produce inputs of the dynamic feature
+   * modules, as this would create a dependency cycle.
+   *
+   * The returned [FileCollection] carries the dependencies on the tasks producing these classes. It should not be resolved until execution
+   * time.
+   */
+  @get:Incubating val dynamicFeatureClasses: FileCollection
 
   /** Variant's android resources processing configuration, initialized by the corresponding global DSL element. */
   @get:Incubating override val androidResources: ApplicationAndroidResources

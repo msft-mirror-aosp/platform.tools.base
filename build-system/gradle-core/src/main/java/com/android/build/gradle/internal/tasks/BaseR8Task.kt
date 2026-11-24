@@ -223,15 +223,9 @@ abstract class BaseR8Task(projectLayout: ProjectLayout) : ProguardConfigurableTa
           task.coreLibDesugarConfig.set(getDesugarLibConfig(creationConfig.services))
         }
 
-        if ((creationConfig as? ApplicationCreationConfig)?.shrinkingWithDynamicFeatures == true) {
+        if (creationConfig is ApplicationCreationConfig && creationConfig.shrinkingWithDynamicFeatures) {
           creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.MODULE_AND_RUNTIME_DEPS_CLASSES, task.baseJar)
-          task.featureClassJars.from(
-            creationConfig.variantDependencies.getArtifactFileCollection(
-              AndroidArtifacts.ConsumedConfigType.REVERSE_METADATA_VALUES,
-              AndroidArtifacts.ArtifactScope.PROJECT,
-              AndroidArtifacts.ArtifactType.REVERSE_METADATA_CLASSES,
-            )
-          )
+          task.featureClassJars.from(creationConfig.dynamicFeatureClasses)
           task.featureJavaResourceJars.from(
             creationConfig.variantDependencies.getArtifactFileCollection(
               AndroidArtifacts.ConsumedConfigType.REVERSE_METADATA_VALUES,

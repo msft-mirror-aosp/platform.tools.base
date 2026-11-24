@@ -22,6 +22,7 @@ import com.android.build.api.variant.impl.BundleConfigImpl
 import com.android.build.api.variant.impl.VariantOutputList
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.ArtifactType.FEATURE_SHRUNK_RESOURCES_PROTO_FORMAT
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.ArtifactType.REVERSE_METADATA_LINKED_RESOURCES_PROTO_FORMAT
+import org.gradle.api.file.FileCollection
 
 interface ApplicationCreationConfig : ApkCreationConfig, VariantCreationConfig, PublishableCreationConfig {
   val profileable: Boolean
@@ -38,6 +39,9 @@ interface ApplicationCreationConfig : ApkCreationConfig, VariantCreationConfig, 
    * 3. From dynamic features, consume [FEATURE_SHRUNK_RESOURCES_PROTO_FORMAT]
    */
   val shrinkingWithDynamicFeatures: Boolean
+
+  /** The final classes of the dynamic feature modules that depend on this base module, including their runtime dependencies. */
+  val dynamicFeatureClasses: FileCollection
 
   val needAssetPackTasks: Boolean
   val isWearAppUnbundled: Boolean?

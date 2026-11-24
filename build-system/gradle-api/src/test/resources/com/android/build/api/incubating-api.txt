@@ -764,3 +764,4 @@ https://issuetracker.google.com/552337242
   * com.android.build.api.dsl.TestOptions.getInstrumentInPrivateComputeCore: boolean ()
 https://issuetracker.google.com/586898549
   * com.android.build.api.artifact.SingleArtifact$R8_METADATA extends com.android.build.api.artifact.SingleArtifact
+  * com.android.build.api.variant.ApplicationVariant.getDynamicFeatureClasses: org.gradle.api.file.FileCollection ()
