@@ -39,6 +39,12 @@ class TestRunStorage(
 
   fun uploadToStorage(file: File): StorageObject = storageManager.uploadFile(file, bucketName, prefix = "${testRunId}_")
 
-  fun downloadFromStorage(fileUri: String, destination: (objectName: String) -> File): File? =
-    storageManager.downloadFile(fileUri) { objectName -> destination(objectName.removePrefix("$testRunId/")) }
+  fun downloadFromStorage(
+    fileUri: String,
+    containmentRoot: File,
+    destination: (objectName: String) -> File,
+  ): File? =
+    storageManager.downloadFile(fileUri, containmentRoot) { objectName ->
+      destination(objectName.removePrefix("$testRunId/"))
+    }
 }

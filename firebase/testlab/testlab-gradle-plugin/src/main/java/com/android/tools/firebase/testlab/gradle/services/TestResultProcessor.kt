@@ -140,7 +140,7 @@ class TestResultProcessor(private val directoriesToPull: List<String>) {
           // Need to download the output if it is requested by the dsl.
           val shouldDownload = directoriesToPull.any { directory -> fileUri.contains(directory) }
           if (shouldDownload) {
-            val downloadedFile = testRunStorage.downloadFromStorage(fileUri) { File(resultsOutDir, it) } ?: return@forEach
+            val downloadedFile = testRunStorage.downloadFromStorage(fileUri, resultsOutDir) { File(resultsOutDir, it) } ?: return@forEach
             addOutputArtifact(createOutputArtifact(label = "firebase.toolOutput", path = downloadedFile.path))
           }
         }
@@ -235,7 +235,7 @@ class TestResultProcessor(private val directoriesToPull: List<String>) {
                   ?.filter { uri -> uri.endsWith("logcat") }
                   ?.forEach { uri ->
                     testRunStorage
-                      .downloadFromStorage(uri) { File(resultsOutDir, it) }
+                      .downloadFromStorage(uri, resultsOutDir) { File(resultsOutDir, it) }
                       ?.also { file -> addOutputArtifact(createOutputArtifact(label = "logcat", path = file.path)) }
                   }
 

@@ -18,14 +18,22 @@ package com.android.tools.firebase.testlab.gradle.services.testrunner
 
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import javax.xml.XMLConstants
+import javax.xml.transform.TransformerConfigurationException
+import javax.xml.transform.TransformerFactory
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.mockito.Mock
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
+import org.xml.sax.SAXParseException
 
 class TestResultsXmlHandlerTest {
 
@@ -73,5 +81,48 @@ class TestResultsXmlHandlerTest {
       }
 
     assertThat(xml.readLines()).isEqualTo(expectedFile.readLines())
+  }
+
+  @Test
+  fun test_updateXml_rejectsXxeDoctype() {
+    val secretFile = temporaryFolderRule.newFile("secret.txt").apply { writeText("TOP_SECRET_TOKEN") }
+    xml.writeText(
+      """
+      <?xml version='1.0' encoding='UTF-8'?>
+      <!DOCTYPE testsuite [
+        <!ENTITY xxe SYSTEM "${secretFile.toURI()}">
+      ]>
+      <testsuite name='&xxe;' tests='1'>
+        <properties />
+      </testsuite>
+      """
+        .trimIndent()
+    )
+
+    assertThrows(SAXParseException::class.java) {
+      TestRunner.getDefaultHandler(device).updateXml(xml, "variant", "project")
+    }
+    assertThat(xml.readText()).doesNotContain("TOP_SECRET_TOKEN")
+  }
+
+  @Test
+  fun test_configureSafeTransformerFactory_ignoresUnsupportedFeaturesAndAttributes() {
+    val factory = mock(TransformerFactory::class.java)
+    doThrow(TransformerConfigurationException("unsupported feature"))
+      .`when`(factory)
+      .setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+    doThrow(IllegalArgumentException("unsupported attribute"))
+      .`when`(factory)
+      .setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+    doThrow(IllegalArgumentException("unsupported attribute"))
+      .`when`(factory)
+      .setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
+
+    val configured = TestRunner.configureSafeTransformerFactory(factory)
+
+    assertThat(configured).isSameInstanceAs(factory)
+    verify(factory).setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+    verify(factory).setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+    verify(factory).setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
   }
 }

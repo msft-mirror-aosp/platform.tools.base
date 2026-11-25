@@ -379,7 +379,14 @@ class TestRunnerTest {
       `when`(mockTestExecutionStep.testSuiteOverviews).thenReturn(listOf(it))
     }
     val fakeOverviewDownload =
-      temporaryFolderRule.newFile("overview").also { `when`(mockTestRunStorage.downloadFromStorage(any(), any())).thenReturn(it) }
+      temporaryFolderRule.newFile("overview").also {
+        `when`(mockTestRunStorage.downloadFromStorage(any(), any(), any())).thenAnswer { invocation ->
+          val destination = invocation.getArgument<(String) -> File>(2)
+          val sanitized = destination("foo/bar\\baz.xml")
+          assertThat(sanitized).isEqualTo(File(resultsOutDir, "TEST-foo_bar_baz.xml"))
+          it
+        }
+      }
 
     val runner = getTestRunner()
 
@@ -391,7 +398,7 @@ class TestRunnerTest {
 
     verifyTestRun(basicVerifySuiteOverview = false)
 
-    verify(mockTestRunStorage).downloadFromStorage(eq("some/long/fileUri"), any())
+    verify(mockTestRunStorage).downloadFromStorage(eq("some/long/fileUri"), eq(resultsOutDir), any())
     verifyNoMoreInteractions(mockTestRunStorage)
 
     verify(xmlHandler).updateXml(fakeOverviewDownload, "project", "variant")

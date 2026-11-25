@@ -323,4 +323,52 @@ class StorageManagerTest {
     verifyNoMoreInteractions(mockGet)
     verifyNoMoreInteractions(mockInsert)
   }
+
+  @Test
+  fun testDownloadFileByUri_containedTargetSucceeds() {
+    val rootDir = temporaryFolderRule.newFolder("results")
+    val storageManager = StorageManager(cloudStorageClient)
+
+    val downloaded =
+      storageManager.downloadFile("gs://some-bucket/run1/subdir/logcat", rootDir) { objectName ->
+        File(rootDir, objectName)
+      }
+
+    assertThat(downloaded).isEqualTo(File(rootDir, "run1/subdir/logcat").canonicalFile)
+    verify(mockObjects).get(eq("some-bucket"), eq("run1/subdir/logcat"))
+    verify(mockGet).executeMediaAndDownloadTo(any())
+    verifyNoMoreInteractions(mockObjects)
+    verifyNoMoreInteractions(mockGet)
+  }
+
+  @Test
+  fun testDownloadFileByUri_rejectsPathTraversalAndEscape() {
+    val rootDir = temporaryFolderRule.newFolder("results")
+    val siblingDir = temporaryFolderRule.newFolder("results-sibling")
+    val outsideDir = temporaryFolderRule.newFolder("outside")
+    val storageManager = StorageManager(cloudStorageClient)
+
+    val maliciousUris =
+      listOf(
+        "gs://some-bucket/../../outside/evil.logcat",
+        "gs://some-bucket/..\\..\\outside\\evil.logcat",
+        "gs://some-bucket/../results-sibling/evil.logcat",
+        "gs://some-bucket/${File(outsideDir, "abs.logcat").absolutePath}",
+        "gs://some-bucket/bad\u0000name.logcat",
+      )
+
+    for (uri in maliciousUris) {
+      val downloaded =
+        storageManager.downloadFile(uri, rootDir) { objectName ->
+          if (File(objectName).isAbsolute) File(objectName) else File(rootDir, objectName)
+        }
+      assertThat(downloaded).isNull()
+    }
+
+    assertThat(File(outsideDir, "evil.logcat").exists()).isFalse()
+    assertThat(File(outsideDir, "abs.logcat").exists()).isFalse()
+    assertThat(File(siblingDir, "evil.logcat").exists()).isFalse()
+    verifyNoMoreInteractions(mockObjects)
+    verifyNoMoreInteractions(mockGet)
+  }
 }

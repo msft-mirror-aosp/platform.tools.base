@@ -57,7 +57,7 @@ class TestResultProcessorTest {
   fun setup() {
     processor = TestResultProcessor(listOf())
 
-    `when`(mockStorage.downloadFromStorage(any(), any())).thenAnswer { temporaryFolderRule.newFile() }
+    `when`(mockStorage.downloadFromStorage(any(), any(), any())).thenAnswer { temporaryFolderRule.newFile() }
 
     resultsOutDir = temporaryFolderRule.newFolder("results")
 

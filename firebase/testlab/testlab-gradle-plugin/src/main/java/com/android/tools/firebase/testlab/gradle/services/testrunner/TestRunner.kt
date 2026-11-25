@@ -31,6 +31,7 @@ import com.google.api.services.testing.model.ToolResultsStep
 import com.google.testing.platform.proto.api.core.TestSuiteResultProto.TestSuiteResult
 import java.io.File
 import java.util.UUID
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.transform.TransformerFactory
 import javax.xml.transform.dom.DOMSource
@@ -67,7 +68,18 @@ class TestRunner(
     fun getDefaultHandler(device: TestDeviceData): TestResultsXmlHandler =
       object : TestResultsXmlHandler {
         override fun updateXml(xml: File, variantName: String, projectPath: String) {
-          val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+          val factory =
+            DocumentBuilderFactory.newInstance().apply {
+              isValidating = false
+              setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+              setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+              setFeature("http://xml.org/sax/features/external-general-entities", false)
+              setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+              setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+              isXIncludeAware = false
+              isExpandEntityReferences = false
+            }
+          val builder = factory.newDocumentBuilder()
           val document = builder.parse(xml)
           val testSuiteElements =
             document.getElementsByTagName("testsuite").let { nodeList -> List(nodeList.length) { index -> nodeList.item(index) } }
@@ -104,10 +116,19 @@ class TestRunner(
             )
           }
 
-          val transformerFactory = TransformerFactory.newInstance()
+          val transformerFactory = configureSafeTransformerFactory(TransformerFactory.newInstance())
           val transformer = transformerFactory.newTransformer()
           transformer.transform(DOMSource(document), StreamResult(xml))
         }
+      }
+
+    internal fun configureSafeTransformerFactory(
+      transformerFactory: TransformerFactory
+    ): TransformerFactory =
+      transformerFactory.apply {
+        runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "") }
       }
   }
 
@@ -210,7 +231,9 @@ class TestRunner(
       val executionStep = toolResultsManager.requestStep(requestInfo)
       executionStep.testExecutionStep.testSuiteOverviews?.forEach { suiteOverview ->
         testRunStorage
-          .downloadFromStorage(suiteOverview.xmlSource.fileUri) { File(resultsOutDir, "TEST-${it.replace("/", "_")}") }
+          .downloadFromStorage(suiteOverview.xmlSource.fileUri, resultsOutDir) {
+            File(resultsOutDir, "TEST-${it.replace('/', '_').replace('\\', '_')}")
+          }
           ?.also { xmlHandler.updateXml(it, projectPath, variantName) }
       }
 

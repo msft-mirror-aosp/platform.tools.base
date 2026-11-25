@@ -25,6 +25,8 @@ import com.google.api.services.storage.Storage
 import com.google.api.services.storage.model.StorageObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
+import java.nio.file.InvalidPathException
 import java.util.concurrent.ConcurrentHashMap
 import org.gradle.api.logging.LogLevel
 import org.gradle.api.logging.Logger
@@ -112,10 +114,44 @@ class StorageManager(
   fun downloadFile(storageObject: StorageObject, destination: (objectName: String) -> File): File? =
     download(storageObject.bucket, storageObject.name, destination(storageObject.name))
 
-  fun downloadFile(fileUri: String, destination: (objectName: String) -> File): File? {
+  fun downloadFile(
+    fileUri: String,
+    containmentRoot: File,
+    destination: (objectName: String) -> File,
+  ): File? {
     val matchResult = cloudStorageUrlRegex.find(fileUri) ?: return null
     val (bucketName, objectName) = matchResult.destructured
-    return download(bucketName, objectName, destination(objectName))
+    if (objectName.split('/', '\\').any { it == ".." }) {
+      logger.log(
+        LogLevel.WARN,
+        "Refusing to download storage object '$objectName': path traversal segment detected",
+      )
+      return null
+    }
+    val (canonicalRoot, canonicalTarget) =
+      try {
+        containmentRoot.canonicalFile.toPath() to destination(objectName).canonicalFile.toPath()
+      } catch (e: IOException) {
+        logger.log(
+          LogLevel.WARN,
+          "Refusing to download storage object '$objectName': invalid destination path (${e.message})",
+        )
+        return null
+      } catch (e: InvalidPathException) {
+        logger.log(
+          LogLevel.WARN,
+          "Refusing to download storage object '$objectName': invalid destination path (${e.message})",
+        )
+        return null
+      }
+    if (!canonicalTarget.startsWith(canonicalRoot) || canonicalTarget == canonicalRoot) {
+      logger.log(
+        LogLevel.WARN,
+        "Refusing to download storage object '$objectName' outside $canonicalRoot",
+      )
+      return null
+    }
+    return download(bucketName, objectName, canonicalTarget.toFile())
   }
 
   private fun download(bucketName: String, objectName: String, destination: File): File? =
