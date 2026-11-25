@@ -21,6 +21,7 @@ kotlin_library(
         "//tools/base/sdklib:tools.sdklib",
         "//tools/base/standalone-render/lib:tools.standalone-render.lib",
         "@maven//:org.jetbrains.kotlin.kotlin-reflect",
+        "@maven//:org.ow2.asm.asm",
     ],
 )
 
