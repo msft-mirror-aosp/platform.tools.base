@@ -109,11 +109,10 @@ class AndroidAdditionalTestOutputCollector(
   /**
    * Pulls a single file from the device to the host.
    *
-   * If the file is located in a package-private directory (starting with "/data/"), it cannot be pulled directly by `adb pull` on
-   * non-rooted devices. In this case, we use `run-as <package_name>` to copy the file to a world-readable temporary directory in
-   * "/data/local/tmp/" first, and then pull it from there.
-   *
-   * This is a proven pattern used in other UTP plugins (like the Coverage plugin) to bypass permission restrictions.
+   * Files under "/data/" live in a package-private directory that `adb pull` cannot read on non-rooted devices, so their accessibility is
+   * checked via `adb shell` (with `run-as <package_name>` when configured) before streaming their contents via `adb exec-out`. Checking
+   * with `adb shell` first avoids saving `run-as` or `cat` error output into [hostFilePath], since `adb exec-out` merges remote stderr into
+   * stdout and exits with status 0 even when the remote command fails.
    */
   fun pullFile(deviceFilePath: String, hostFilePath: File) {
     if (!deviceFilePath.startsWith("/data/")) {
@@ -126,25 +125,51 @@ class AndroidAdditionalTestOutputCollector(
       return
     }
 
-    hostFilePath.parentFile?.mkdirs()
-    hostFilePath.outputStream().use { outputStream ->
-      val exitCode =
-        if (!runAsPackageName.isNullOrBlank() && deviceFilePath.startsWith("/data/")) {
-          adbController.runAdbExecOutCommandToOutputStream(
-            deviceSerial,
-            listOf("run-as", runAsPackageName, "cat", deviceFilePath),
-            outputStream,
-          )
-        } else {
-          adbController.runAdbExecOutCommandToOutputStream(deviceSerial, listOf("cat", deviceFilePath), outputStream)
-        }
-      if (exitCode != 0) {
-        logger.warning("Failed to pull file from device via cat: $deviceFilePath. exitCode=$exitCode")
-        // Clean up the potentially incomplete file on host.
-        hostFilePath.delete()
+    // `adb shell` passes its arguments to the device shell as one unquoted command line, so the `test -f` check quotes the path.
+    // `adb exec-out` quotes each argument after the first itself, so `cat` gets the raw path. Quoting it here too would make
+    // `cat` look for a file whose name includes the quote characters.
+    val quotedPath = shellQuote(deviceFilePath)
+    val checkArgs =
+      if (!runAsPackageName.isNullOrBlank()) {
+        // Run `test -f` via `sh -c` because `/system/bin/run-as` calls `execvp` directly and `/system/bin/test` did not exist as a
+        // standalone binary before Android 10 (API 29).
+        listOf("run-as", runAsPackageName, "sh", "-c", shellQuote("test -f $quotedPath"))
+      } else {
+        listOf("test", "-f", quotedPath)
       }
+    val checkResult = adbController.runAdbShellCommand(deviceSerial, checkArgs)
+    if (!runAsPackageName.isNullOrBlank() && isNotDebuggableOutput(checkResult)) {
+      logger.warning("Cannot pull $deviceFilePath from device because package '$runAsPackageName' is not debuggable.")
+      hostFilePath.delete()
+      return
+    }
+    if (checkResult.exitCode != 0 || checkResult.output.isNotBlank()) {
+      logger.warning(
+        "Failed to access file on device: $deviceFilePath. exitCode=${checkResult.exitCode}, " +
+          "output=${checkResult.output.trim()}, error=${checkResult.errorOutput.trim()}"
+      )
+      hostFilePath.delete()
+      return
+    }
+
+    hostFilePath.parentFile?.mkdirs()
+    val exitCode =
+      hostFilePath.outputStream().use { outputStream ->
+        val catArgs =
+          if (!runAsPackageName.isNullOrBlank()) {
+            listOf("run-as", runAsPackageName, "cat", deviceFilePath)
+          } else {
+            listOf("cat", deviceFilePath)
+          }
+        adbController.runAdbExecOutCommandToOutputStream(deviceSerial, catArgs, outputStream)
+      }
+    if (exitCode != 0) {
+      logger.warning("Failed to pull file from device via cat: $deviceFilePath. exitCode=$exitCode")
+      hostFilePath.delete()
     }
   }
+
+  private fun shellQuote(value: String): String = "'${value.replace("'", "'\\''")}'"
 
   /** Pulls all files in a directory from the device to the host. */
   fun pullDirectory(deviceDirPath: String, hostDirPath: File, extension: String? = null) {
@@ -154,6 +179,10 @@ class AndroidAdditionalTestOutputCollector(
       } else {
         adbController.runAdbShellCommand(deviceSerial, listOf("ls", deviceDirPath))
       }
+    if (!runAsPackageName.isNullOrBlank() && deviceDirPath.startsWith("/data/") && isNotDebuggableOutput(result)) {
+      logger.warning("Cannot list directory $deviceDirPath on device because package '$runAsPackageName' is not debuggable.")
+      return
+    }
     if (result.exitCode != 0) {
       logger.warning("Failed to list directory on device: $deviceDirPath. exitCode=${result.exitCode}, error=${result.errorOutput}")
       return

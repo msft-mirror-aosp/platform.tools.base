@@ -19,6 +19,9 @@ package com.android.tools.androidtest.testengine.collector
 import com.android.tools.androidtest.testengine.adb.AdbController
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +36,7 @@ import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 /** Unit tests for [AndroidTestCoverageCollector]. */
 class AndroidTestCoverageCollectorTest {
@@ -425,6 +429,65 @@ class AndroidTestCoverageCollectorTest {
     }
   }
 
+  @Test
+  fun prepareAndCollect_nonDebuggablePackage_logsWarningAndSkipsPull() {
+    val records = mutableListOf<String>()
+    val coverageFileOnDevice = "/data/data/pkg/coverage.ec"
+    val collector =
+      AndroidTestCoverageCollector(
+        adbController,
+        deviceSerial,
+        coverageDirOnHost,
+        coverageFileOnDevice = coverageFileOnDevice,
+        coverageDirOnDevice = null,
+        useTestStorageService = false,
+        additionalOutputCollector,
+        runAsPackageName = "pkg",
+        logger = recordingLogger(records),
+      )
+    mockAdbResponse(listOf("pm", "list", "packages", "androidx.test.services"), "package:other")
+    doReturn(AdbController.CommandResult(1, "", "run-as: package not debuggable: pkg"))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("run-as", "pkg", "rm", "-f", coverageFileOnDevice)), anyOrNull())
+
+    collector.prepare()
+    collector.collect()
+
+    verify(additionalOutputCollector, never()).pullFile(anyString(), anyOrNull())
+    assertThat(records).contains("Cannot collect code coverage because tested package 'pkg' is not debuggable.")
+  }
+
+  @Test
+  fun collect_deletesInvalidPulledCoverageFileAndKeepsValidJacocoHeader() {
+    val coverageFileOnDevice = "/data/data/pkg/coverage.ec"
+    val hostFile = File(coverageDirOnHost, "coverage.ec")
+    val collector =
+      AndroidTestCoverageCollector(
+        adbController,
+        deviceSerial,
+        coverageDirOnHost,
+        coverageFileOnDevice = coverageFileOnDevice,
+        coverageDirOnDevice = null,
+        useTestStorageService = false,
+        additionalOutputCollector,
+        runAsPackageName = "pkg",
+      )
+
+    whenever(additionalOutputCollector.pullFile(eq(coverageFileOnDevice), eq(hostFile))).thenAnswer {
+      hostFile.writeText("run-as: package not debuggable: pkg")
+    }
+    collector.collect()
+    assertThat(hostFile.exists()).isFalse()
+
+    mockAdbResponse(listOf("pm", "list", "packages", "androidx.test.services"), "package:other")
+    collector.prepare()
+    whenever(additionalOutputCollector.pullFile(eq(coverageFileOnDevice), eq(hostFile))).thenAnswer {
+      hostFile.writeBytes(byteArrayOf(0x01, 0xC0.toByte(), 0xC0.toByte(), 0x10, 0x07))
+    }
+    collector.collect()
+    assertThat(hostFile.exists()).isTrue()
+  }
+
   private fun mockAdbResponse(args: List<String>, output: String, exitCode: Int = 0) {
     doReturn(AdbController.CommandResult(exitCode, output, ""))
       .`when`(adbController)
@@ -454,3 +517,19 @@ class AndroidTestCoverageCollectorTest {
     val REMOVE_CLASS_LIST = listOf("run-as", "pkg", "rm", "-f", "$AGENT_DIR/coverage_classes.txt")
   }
 }
+
+internal fun recordingLogger(records: MutableList<String>): Logger =
+  Logger.getAnonymousLogger().apply {
+    useParentHandlers = false
+    addHandler(
+      object : Handler() {
+        override fun publish(record: LogRecord) {
+          records += record.message
+        }
+
+        override fun flush() {}
+
+        override fun close() {}
+      }
+    )
+  }

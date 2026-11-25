@@ -38,10 +38,12 @@ class AndroidTestCoverageCollector(
 ) {
 
   private var effectiveUseTestStorageService: Boolean = false
+  @Volatile private var runAsPackageNotDebuggable: Boolean = false
 
   /** Prepares directories on host and device before test execution. */
   fun prepare() {
     logger.info("Preparing code coverage collector. hostDir=$coverageDirOnHost, singleFile=$coverageFileOnDevice, dir=$coverageDirOnDevice")
+    runAsPackageNotDebuggable = false
 
     val isTestServiceInstalled = isTestServiceInstalled()
     if (useTestStorageService && !isTestServiceInstalled) {
@@ -110,10 +112,19 @@ class AndroidTestCoverageCollector(
 
   private fun runShellCommandWithRunAs(commands: List<String>): AdbController.CommandResult {
     val lastArg = commands.lastOrNull()
-    return if (!runAsPackageName.isNullOrBlank() && lastArg != null && lastArg.startsWith("/data/")) {
-      adbController.runAdbShellCommand(deviceSerial, listOf("run-as", runAsPackageName) + commands)
-    } else {
-      adbController.runAdbShellCommand(deviceSerial, commands)
+    if (!runAsPackageName.isNullOrBlank() && lastArg != null && lastArg.startsWith("/data/")) {
+      if (runAsPackageNotDebuggable) return AdbController.CommandResult(1, "", "")
+      val result = adbController.runAdbShellCommand(deviceSerial, listOf("run-as", runAsPackageName) + commands)
+      if (isNotDebuggableOutput(result)) markPackageNotDebuggable(runAsPackageName)
+      return result
+    }
+    return adbController.runAdbShellCommand(deviceSerial, commands)
+  }
+
+  private fun markPackageNotDebuggable(packageName: String) {
+    if (!runAsPackageNotDebuggable) {
+      runAsPackageNotDebuggable = true
+      logger.warning(nonDebuggableCoverageWarning(packageName))
     }
   }
 
@@ -127,6 +138,7 @@ class AndroidTestCoverageCollector(
       // On-the-fly coverage artifacts from the agent.
       val agentDataDir = agentFilesystemInfo.dataDirectoryOnDevice
       if (agentDataDir != null) {
+        if (runAsPackageNotDebuggable && agentDataDir.startsWith("/data/")) return
         logger.info("Pulling coverage artifacts from: $agentDataDir")
         additionalTestOutputCollector.pullDirectory(agentDataDir, coverageDirOnHost, ".pb")
         return
@@ -139,9 +151,11 @@ class AndroidTestCoverageCollector(
           } else {
             coverageFileOnDevice
           }
+        if (runAsPackageNotDebuggable && devicePath.startsWith("/data/")) return
         val hostFile = File(coverageDirOnHost, File(devicePath).name)
         logger.info("Pulling coverage file: $devicePath to ${hostFile.absolutePath}")
         additionalTestOutputCollector.pullFile(devicePath, hostFile)
+        validateOrDeleteJacocoExecFile(hostFile)
       } else if (!coverageDirOnDevice.isNullOrBlank()) {
         val devicePath =
           if (effectiveUseTestStorageService) {
@@ -149,8 +163,10 @@ class AndroidTestCoverageCollector(
           } else {
             coverageDirOnDevice
           }
+        if (runAsPackageNotDebuggable && devicePath.startsWith("/data/")) return
         logger.info("Pulling coverage directory: $devicePath to ${coverageDirOnHost.absolutePath}")
         additionalTestOutputCollector.pullDirectory(devicePath, coverageDirOnHost, ".ec")
+        coverageDirOnHost.listFiles { file -> file.isFile && file.extension == "ec" }?.forEach(::validateOrDeleteJacocoExecFile)
       }
     } catch (e: Exception) {
       logger.log(Level.WARNING, "Failed to retrieve code coverage data from device.", e)
@@ -169,6 +185,17 @@ class AndroidTestCoverageCollector(
     }
   }
 
+  private fun validateOrDeleteJacocoExecFile(file: File) {
+    if (!file.exists() || isValidJacocoExecFile(file)) return
+    val snippet = runCatching { file.inputStream().use { String(it.readNBytes(256), Charsets.UTF_8) } }.getOrDefault("")
+    if (snippet.contains("not debuggable", ignoreCase = true) && !runAsPackageName.isNullOrBlank()) {
+      markPackageNotDebuggable(runAsPackageName)
+    } else {
+      logger.warning("Deleting invalid JaCoCo coverage file: ${file.absolutePath}")
+    }
+    file.delete()
+  }
+
   private fun isTestServiceInstalled(): Boolean {
     return adbController
       .runAdbShellCommand(deviceSerial, listOf("pm", "list", "packages", "androidx.test.services"))
@@ -181,4 +208,33 @@ class AndroidTestCoverageCollector(
       ?: adbController.runAdbShellCommand(deviceSerial, listOf("getprop", "ro.build.version.sdk")).output.trim().toIntOrNull()
       ?: 0
   }
+
+  companion object {
+    // JaCoCo ExecutionDataWriter header: 1-byte BLOCK_HEADER (0x01), 2-byte MAGIC_NUMBER (0xC0C0), 2-byte FORMAT_VERSION.
+    private const val JACOCO_HEADER_SIZE = 5L
+    private const val JACOCO_BLOCK_HEADER: Byte = 0x01
+    private const val JACOCO_MAGIC_BYTE: Byte = 0xC0.toByte()
+
+    internal fun isValidJacocoExecFile(file: File): Boolean {
+      if (!file.isFile || file.length() < JACOCO_HEADER_SIZE) return false
+      return runCatching {
+          file.inputStream().use { input ->
+            val header = ByteArray(3)
+            input.readNBytes(header, 0, header.size) == header.size &&
+              header[0] == JACOCO_BLOCK_HEADER &&
+              header[1] == JACOCO_MAGIC_BYTE &&
+              header[2] == JACOCO_MAGIC_BYTE
+          }
+        }
+        .getOrDefault(false)
+    }
+  }
 }
+
+internal fun isNotDebuggableOutput(result: AdbController.CommandResult): Boolean =
+  result.output.contains("not debuggable", ignoreCase = true) || result.errorOutput.contains("not debuggable", ignoreCase = true)
+
+// Keep prefix in sync with NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX in
+// com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction.kt.
+internal fun nonDebuggableCoverageWarning(packageName: String): String =
+  "Cannot collect code coverage because tested package '$packageName' is not debuggable."

@@ -21,6 +21,7 @@ import com.android.tools.androidtest.testengine.instrument.TestIdentifier
 import com.android.tools.androidtest.testengine.instrument.TestResult
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import org.junit.Before
@@ -30,6 +31,7 @@ import org.junit.rules.TemporaryFolder
 import org.mockito.ArgumentMatchers.anyList
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.atLeastOnce
+import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argThat
 import org.mockito.kotlin.doReturn
@@ -596,7 +598,92 @@ class AndroidAdditionalTestOutputCollectorTest {
     verify(adbController, never()).pull(eq(deviceSerial), eq("$benchmarkOutputDir/b.pb"), anyString(), anyOrNull())
   }
 
-  private fun createCollector() =
+  @Test
+  fun pullFile_nonDebuggablePackage_doesNotWriteHostFileOrRunExecOut() {
+    val collector = createCollector(runAsPackageName = "pkg")
+    val devicePath = "/data/data/pkg/coverage.ec"
+    val hostFile = File(hostOutputDir, "coverage.ec")
+    val expectedTestCmd = "'test -f '\\''$devicePath'\\'''"
+    doReturn(AdbController.CommandResult(1, "", "run-as: package not debuggable: pkg"))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("run-as", "pkg", "sh", "-c", expectedTestCmd)), anyOrNull())
+
+    collector.pullFile(devicePath, hostFile)
+
+    assertThat(hostFile.exists()).isFalse()
+    verify(adbController, never()).runAdbExecOutCommandToOutputStream(anyString(), anyList(), any(), anyOrNull())
+  }
+
+  @Test
+  fun pullFile_debuggablePackage_checksFileBeforeStreamingViaExecOut() {
+    val collector = createCollector(runAsPackageName = "pkg")
+    val devicePath = "/data/data/pkg/coverage.ec"
+    val hostFile = File(hostOutputDir, "coverage.ec")
+    val expectedTestCmd = "'test -f '\\''$devicePath'\\'''"
+    doReturn(AdbController.CommandResult(0, "", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("run-as", "pkg", "sh", "-c", expectedTestCmd)), anyOrNull())
+    whenever(
+        adbController.runAdbExecOutCommandToOutputStream(
+          eq(deviceSerial),
+          eq(listOf("run-as", "pkg", "cat", devicePath)),
+          any(),
+          anyOrNull(),
+        )
+      )
+      .thenAnswer { invocation ->
+        (invocation.arguments[2] as OutputStream).write(byteArrayOf(0x01, 0xC0.toByte(), 0xC0.toByte(), 0x10, 0x07))
+        0
+      }
+
+    collector.pullFile(devicePath, hostFile)
+
+    assertThat(hostFile.readBytes()).isEqualTo(byteArrayOf(0x01, 0xC0.toByte(), 0xC0.toByte(), 0x10, 0x07))
+  }
+
+  @Test
+  fun pullDirectory_nonDebuggablePackage_doesNotTreatRunAsErrorAsFileName() {
+    val collector = createCollector(runAsPackageName = "pkg")
+    val deviceDir = "/data/data/pkg/coverage_data"
+    // Older adbd without shell_v2 returns exitCode 0 with run-as error on stdout.
+    doReturn(AdbController.CommandResult(0, "run-as: package not debuggable: pkg", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("run-as", "pkg", "ls", deviceDir)), anyOrNull())
+
+    collector.pullDirectory(deviceDir, hostOutputDir)
+
+    assertThat(hostOutputDir.listFiles().orEmpty()).isEmpty()
+    verify(adbController, never()).runAdbExecOutCommandToOutputStream(anyString(), anyList(), any(), anyOrNull())
+  }
+
+  @Test
+  fun pullFile_withoutRunAs_quotesPathForShellCheckButNotForExecOut() {
+    val collector = createCollector()
+    val devicePath = "/data/local/tmp/my output.txt"
+    doReturn(AdbController.CommandResult(0, "", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-f", "'$devicePath'")), anyOrNull())
+
+    collector.pullFile(devicePath, File(hostOutputDir, "my_output.txt"))
+
+    // `adb exec-out` quotes each argument itself, so quoting the path again would make `cat` look for a file named `'<path>'`.
+    verify(adbController).runAdbExecOutCommandToOutputStream(eq(deviceSerial), eq(listOf("cat", devicePath)), any(), anyOrNull())
+  }
+
+  @Test
+  fun pullDirectory_runAsNotUsed_pullsFileWhoseNameContainsNotDebuggable() {
+    val collector = createCollector(runAsPackageName = "pkg")
+    val deviceDir = "/sdcard/files"
+    doReturn(AdbController.CommandResult(0, "app not debuggable.txt", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", deviceDir)), anyOrNull())
+
+    collector.pullDirectory(deviceDir, hostOutputDir)
+
+    verify(adbController).pull(eq(deviceSerial), eq("$deviceDir/app not debuggable.txt"), anyString(), anyOrNull())
+  }
+
+  private fun createCollector(runAsPackageName: String? = null) =
     AndroidAdditionalTestOutputCollector(
       adbController,
       deviceSerial,
@@ -605,6 +692,7 @@ class AndroidAdditionalTestOutputCollectorTest {
       instrumentationTargetPackageId = "instr.pkg",
       testedApplicationId = "pkg",
       useTestStorageService = false,
+      runAsPackageName = runAsPackageName,
     )
 
   private fun mockApiLevel(apiLevel: Int) {

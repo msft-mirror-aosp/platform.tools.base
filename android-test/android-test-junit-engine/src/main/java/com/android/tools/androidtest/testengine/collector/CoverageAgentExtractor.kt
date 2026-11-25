@@ -64,12 +64,20 @@ class CoverageAgentExtractor(
 
     // 3. Extract to the App's Internal Private Data directory (Secure and production-ready)
     // We target the instrumentationTargetPackageId because the instrumented process runs as the target app.
-    val dataDir =
-      preResolvedDataDir
-        ?: adbController.runAdbShellCommand(deviceSerial, listOf("run-as", instrumentationTargetPackageId, "sh", "-c", "pwd")).output.trim()
-
-    if (dataDir.isBlank() || dataDir.contains("not debuggable")) {
-      logger.warning("Extraction Failed - Could not resolve data directory for $instrumentationTargetPackageId via run-as.")
+    val pwdResult =
+      if (preResolvedDataDir != null) null
+      else adbController.runAdbShellCommand(deviceSerial, listOf("run-as", instrumentationTargetPackageId, "sh", "-c", "pwd"))
+    if (pwdResult != null && isNotDebuggableOutput(pwdResult)) {
+      logger.warning(nonDebuggableCoverageWarning(instrumentationTargetPackageId))
+      return null
+    }
+    val dataDir = preResolvedDataDir ?: pwdResult?.output?.trim().orEmpty()
+    if (dataDir.isBlank() || dataDir.contains("not debuggable", ignoreCase = true) || (pwdResult != null && pwdResult.exitCode != 0)) {
+      if (dataDir.contains("not debuggable", ignoreCase = true)) {
+        logger.warning(nonDebuggableCoverageWarning(instrumentationTargetPackageId))
+      } else {
+        logger.warning("Extraction Failed - Could not resolve data directory for $instrumentationTargetPackageId via run-as.")
+      }
       return null
     }
 

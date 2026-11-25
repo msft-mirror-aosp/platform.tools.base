@@ -144,4 +144,22 @@ class CoverageAgentExtractorTest {
     val result = extractor.extractAgentIfNeeded(testPackageId, targetPackageId)
     assertThat(result).isEqualTo(Pair("$dataDir/code_cache/coverage_agent.so", "$dataDir/code_cache"))
   }
+
+  @Test
+  fun `extractAgentIfNeeded logs non-debuggable warning when run-as fails on stderr`() {
+    val records = mutableListOf<String>()
+    val extractor = CoverageAgentExtractor(adbController, deviceSerial, logger = recordingLogger(records))
+    val testPackageId = "com.example.app.test"
+    val targetPackageId = "com.example.app"
+
+    whenever(adbController.runAdbShellCommand(eq(deviceSerial), eq(listOf("getprop", "ro.product.cpu.abi")), anyOrNull()))
+      .thenReturn(CommandResult(0, "x86_64", ""))
+    whenever(adbController.runAdbShellCommand(eq(deviceSerial), eq(listOf("pm", "path", testPackageId)), anyOrNull()))
+      .thenReturn(CommandResult(0, "package:/data/app/test.apk", ""))
+    whenever(adbController.runAdbShellCommand(eq(deviceSerial), eq(listOf("run-as", targetPackageId, "sh", "-c", "pwd")), anyOrNull()))
+      .thenReturn(CommandResult(1, "", "run-as: package not debuggable: $targetPackageId"))
+
+    assertThat(extractor.extractAgentIfNeeded(testPackageId, targetPackageId)).isNull()
+    assertThat(records).contains("Cannot collect code coverage because tested package '$targetPackageId' is not debuggable.")
+  }
 }
