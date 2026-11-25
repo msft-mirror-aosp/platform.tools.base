@@ -85,6 +85,14 @@ internal interface ManagedRenderer : Closeable {
   /** Reloads user project classes from [newProjectClassPath] while keeping warm external dependencies intact. */
   fun refreshClassPath(newClassPath: List<String>, newProjectClassPath: List<String>)
 
+  /**
+   * Replaces the project classloader with a fresh one for the classpath of the last [refreshClassPath], [newClassPath] and
+   * [newProjectClassPath], whose project classes did not change since.
+   */
+  fun renewProjectClassLoader(newClassPath: List<String>, newProjectClassPath: List<String>) {
+    refreshClassPath(newClassPath, newProjectClassPath)
+  }
+
   /** Renders [screenshot] into [outputFolderPath] according to [configuration]. */
   fun render(
     screenshot: PreviewScreenshot,
@@ -116,8 +124,37 @@ internal interface ManagedRenderer : Closeable {
    */
   fun checkRenderThreadPoisoned(): String? = renderThreadPoisonedReason
 
+  /**
+   * Whether Layoutlib's single render thread may still run the work of a preview that timed out, in this request or an earlier one. Does
+   * not probe or block.
+   */
+  val renderThreadMayBeBlocked: Boolean
+    get() = renderThreadPoisonedReason != null
+
   /** Disposes completed [RenderTask]s from the finished batch so sessions and view trees are not retained while idle. */
   fun disposeCompletedRenders() {}
+
+  /** Whether this renderer records the project classes whose code runs (see [executedProjectClasses]). */
+  val recordsExecutedProjectClasses: Boolean
+    get() = false
+
+  /** Forgets the project classes whose code ran so far (see [executedProjectClasses]). */
+  fun clearExecutedProjectClasses() {}
+
+  /**
+   * The internal names of the project classes whose code ran since the last [clearExecutedProjectClasses], or `null` if they are unknown,
+   * which disables selective rendering (see [SelectivePreviewCache]).
+   */
+  fun executedProjectClasses(): Set<String>? = null
+}
+
+/** Refreshes the project classloader of a warm batch (see [ManagedRenderer.refreshClassPath]). */
+internal interface ProjectClassLoaderRefresher {
+  /** Refreshes the project classloader once in the batch, before its first render, unless it is fresh already. */
+  fun ensureFresh()
+
+  /** Replaces the project classloader with a fresh one, so that the next render does not see the state left by the earlier ones. */
+  fun renew()
 }
 
 @VisibleForTesting
@@ -133,6 +170,10 @@ internal constructor(
   /** Reloads user project classes on [delegate]. */
   override fun refreshClassPath(newClassPath: List<String>, newProjectClassPath: List<String>) {
     delegate.refreshClassPath(newClassPath, newProjectClassPath)
+  }
+
+  override fun renewProjectClassLoader(newClassPath: List<String>, newProjectClassPath: List<String>) {
+    delegate.renewProjectClassLoader()
   }
 
   /** Delegates rendering of [screenshot] to [delegate]. */
@@ -153,10 +194,22 @@ internal constructor(
 
   override fun checkRenderThreadPoisoned(): String? = delegate.checkRenderThreadPoisoned(postRequestRecoveryTimeoutMs)
 
+  override val renderThreadMayBeBlocked: Boolean
+    get() = delegate.renderThreadMayBeBlocked
+
   /** Drains and disposes completed [RenderTask]s from the finished batch. */
   override fun disposeCompletedRenders() {
     delegate.disposeCompletedRenders()
   }
+
+  override val recordsExecutedProjectClasses: Boolean
+    get() = true
+
+  override fun clearExecutedProjectClasses() {
+    delegate.clearExecutedProjectClasses()
+  }
+
+  override fun executedProjectClasses(): Set<String>? = delegate.executedProjectClasses()
 
   /** Disposes the underlying [Renderer]. */
   override fun close() {
@@ -172,6 +225,16 @@ private val RESULT_COMPARATOR: Comparator<PreviewScreenshotResult> =
     { it.displayName.orEmpty() },
   )
 
+/** The largest number of previews a batch renders for which each one gets a fresh project classloader (see [SelectivePreviewCache]). */
+private const val MAX_ISOLATED_RENDERS = 4
+
+/**
+ * The number of previews that share a project classloader when a batch renders more than [MAX_ISOLATED_RENDERS] previews. Not more than
+ * [MAX_ISOLATED_RENDERS], so that an edit that invalidates the previews of a single group, which depend on each other's classes, renders
+ * them again in fresh classloaders.
+ */
+private const val RENDERS_PER_SHARED_CLASSLOADER = 4
+
 /** The image path that [Renderer] would have used for the first image of [screenshot], for results of screenshots that threw. */
 private fun defaultErrorImagePath(screenshot: PreviewScreenshot, renderImage: Boolean): String {
   if (!renderImage) return ""
@@ -186,13 +249,17 @@ private fun defaultErrorImagePath(screenshot: PreviewScreenshot, renderImage: Bo
  * Supports two execution lifecycles controlled by `reuseEnvironment` in [render]:
  * 1. **Warm Daemon Mode (`reuseEnvironment = true`, default)**: Reuses a process-wide warm [Renderer] across invocations (such as repeated
  *    gRPC requests in `PreviewRendererServiceImpl`) as long as [WarmEnvironmentKey] matches, refreshing the project `.class` loader via
- *    [Renderer.refreshClassPath] before each warm batch while preserving the initialized Layoutlib environment and
- *    [LibraryClassBinaryCache].
+ *    [Renderer.refreshClassPath] before each warm batch that renders a preview while preserving the initialized Layoutlib environment and
+ *    [LibraryClassBinaryCache]. Compose previews whose project classes did not change since the warm [Renderer] last rendered them are
+ *    copied from its [SelectivePreviewCache] instead (see [PreviewRenderingResult.selectiveCacheHits]).
  * 2. **One-Shot CLI Mode (`reuseEnvironment = false`)**: Bootstraps a dedicated [Renderer] for a single batch and closes it immediately
  *    after rendering (used by [main]).
  */
 class StandalonePreviewRenderer
-/** Allows tests to inject a fake [ManagedRenderer] through [rendererFactory] instead of bootstrapping a real [Renderer]. */
+/**
+ * Allows tests to inject a fake [ManagedRenderer] through [rendererFactory] instead of bootstrapping a real [Renderer], and to bound the
+ * [SelectivePreviewCache] of the warm renderer it bootstraps to [selectiveCacheMaxEntries] renders.
+ */
 internal constructor(
   private val fontsPath: String?,
   private val resourceApkPath: String,
@@ -203,6 +270,7 @@ internal constructor(
   private val resourceDirs: List<String>,
   private val rClassJars: List<String>,
   private val rendererFactory: (RendererBootstrapRequest) -> ManagedRenderer,
+  private val selectiveCacheMaxEntries: Int = SelectivePreviewCache.DEFAULT_MAX_ENTRIES,
 ) {
 
   constructor(
@@ -303,7 +371,7 @@ internal constructor(
         repeat(2) {
           val acquired =
             try {
-              acquireWarmRenderer(bootstrapRequest, fullClassPath, rendererFactory)
+              acquireWarmRenderer(bootstrapRequest, fullClassPath, rendererFactory, selectiveCacheMaxEntries)
             } catch (e: Error) {
               // Errors thrown while rendering are already handled by `renderBatch`, which evicts the affected handle. Errors thrown
               // before a handle is acquired (computing the environment key or bootstrapping) also close the warm renderer.
@@ -316,24 +384,30 @@ internal constructor(
             }
           val batchOutcome =
             try {
-              acquired.handle.renderBatch(fullClassPath, projectClassPath, acquired.freshlyBootstrapped) { managedRenderer ->
-                val screenshotResults = renderAll(managedRenderer, screenshots, outputFolder, configuration)
+              acquired.handle.renderBatch(fullClassPath, projectClassPath, acquired.freshlyBootstrapped) { managedRenderer, refresher ->
+                val selectiveResults =
+                  renderAllSelectively(managedRenderer, acquired.handle.selectiveCache, screenshots, outputFolder, configuration, refresher)
                 val poisonedReason =
-                  if (probeRenderThreadAfterBatch) managedRenderer.checkRenderThreadPoisoned()
-                  else managedRenderer.renderThreadPoisonedReason
-                screenshotResults to poisonedReason
+                  when {
+                    probeRenderThreadAfterBatch -> managedRenderer.checkRenderThreadPoisoned()
+                    // A batch that only copied cached renders started no request: the reason of an earlier one does not apply.
+                    selectiveResults.renderedAny -> managedRenderer.renderThreadPoisonedReason
+                    else -> null
+                  }
+                selectiveResults to poisonedReason
               }
             } finally {
               acquired.handle.unlockIfHeldByCurrentThread()
               acquired.handle.release()
             }
           if (batchOutcome != null) {
-            val (results, poisonedReason) = batchOutcome
+            val (selectiveResults, poisonedReason) = batchOutcome
             return PreviewRenderingResult(
               globalError = null,
-              screenshotResults = results,
+              screenshotResults = selectiveResults.results,
               fatalJvmError = null,
               renderThreadPoisonedReason = poisonedReason,
+              selectiveCacheHits = selectiveResults.cacheHits,
             )
           }
         }
@@ -400,29 +474,115 @@ internal constructor(
     outputFolder: String,
     configuration: RenderConfiguration,
   ): List<PreviewScreenshotResult> =
-    screenshots
-      .flatMap { screenshot ->
-        try {
-          renderer.render(screenshot, outputFolder, configuration)
-        } catch (e: InterruptedException) {
-          Thread.currentThread().interrupt()
-          throw e
-        } catch (e: ProcessCanceledException) {
-          throw e
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          listOf(
-            PreviewScreenshotResult(
-              previewId = screenshot.previewId,
-              methodFQN = screenshot.methodFQN,
-              imagePath = defaultErrorImagePath(screenshot, configuration.renderImage),
-              error = e.toScreenshotError(),
-            )
-          )
+    screenshots.flatMap { screenshot -> renderScreenshot(renderer, screenshot, outputFolder, configuration) }.sortedWith(RESULT_COMPARATOR)
+
+  /** Renders [screenshot] using [renderer], capturing non-fatal exceptions as an error. */
+  private fun renderScreenshot(
+    renderer: ManagedRenderer,
+    screenshot: PreviewScreenshot,
+    outputFolder: String,
+    configuration: RenderConfiguration,
+  ): List<PreviewScreenshotResult> =
+    try {
+      renderer.render(screenshot, outputFolder, configuration)
+    } catch (e: InterruptedException) {
+      Thread.currentThread().interrupt()
+      throw e
+    } catch (e: ProcessCanceledException) {
+      throw e
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      listOf(
+        PreviewScreenshotResult(
+          previewId = screenshot.previewId,
+          methodFQN = screenshot.methodFQN,
+          imagePath = defaultErrorImagePath(screenshot, configuration.renderImage),
+          error = e.toScreenshotError(),
+        )
+      )
+    }
+
+  /**
+   * The results of [renderAllSelectively]: [cacheHits] screenshots were copied from [SelectivePreviewCache], and [renderedAny] when it
+   * rendered previews instead of only copying cached renders.
+   */
+  private class SelectiveRenderResults(val results: List<PreviewScreenshotResult>, val cacheHits: Int, val renderedAny: Boolean)
+
+  /**
+   * Renders every screenshot in [screenshots] like [renderAll], except the screenshots whose renders [cache] holds, if none of the project
+   * classes they depended on changed: their files are copied instead. A batch that only copies files neither refreshes the project
+   * classloader nor runs Layoutlib.
+   *
+   * A render may depend on the state left in the project classloader by the earlier renders of the batch, like the caches they filled, so
+   * each render is cached with the classes that ran before it in the same classloader. When the batch renders a few previews, the usual
+   * case after an edit, each one gets a fresh project classloader, so that it depends on its own classes only. Otherwise, a fresh
+   * classloader for every preview would cost more than it saves, so groups of [RENDERS_PER_SHARED_CLASSLOADER] previews share one.
+   */
+  private fun renderAllSelectively(
+    renderer: ManagedRenderer,
+    cache: SelectivePreviewCache,
+    screenshots: List<PreviewScreenshot>,
+    outputFolder: String,
+    configuration: RenderConfiguration,
+    refresher: ProjectClassLoaderRefresher,
+  ): SelectiveRenderResults {
+    var cacheHits = 0
+    var renderedAny = false
+    val results =
+      cache.startBatch(projectClassPath).use { batch ->
+        val keys = screenshots.map { if (renderer.recordsExecutedProjectClasses) cache.keyOf(it, configuration) else null }
+        // Copy all the reusable results before rendering the others, whose new entries could evict them.
+        val reused = keys.map { key -> key?.let { batch.reuse(it, outputFolder) } }
+        cacheHits = reused.sumOf { it?.size ?: 0 }
+        val renders = reused.count { it == null }
+        renderedAny = renders > 0
+        val rendersPerClassLoader =
+          when {
+            !renderer.recordsExecutedProjectClasses -> Int.MAX_VALUE
+            renders <= MAX_ISOLATED_RENDERS -> 1
+            else -> RENDERS_PER_SHARED_CLASSLOADER
+          }
+        var rendersInClassLoader = 0
+        // The project classes whose code ran in the current project classloader, or null if they are unknown.
+        var classLoaderClasses: MutableSet<String>? = HashSet()
+        screenshots.indices.flatMap { index ->
+          reused[index]?.let {
+            return@flatMap it
+          }
+          val screenshot = screenshots[index]
+          val key = keys[index]
+          // Renewing waits for the disposal of the earlier renders on the render thread, which a render that timed out may still block.
+          if (rendersInClassLoader >= rendersPerClassLoader && !renderer.renderThreadMayBeBlocked) {
+            refresher.renew()
+            rendersInClassLoader = 0
+            classLoaderClasses = HashSet()
+          } else {
+            refresher.ensureFresh()
+            if (rendersInClassLoader > 0) {
+              // The code of the earlier renders may have kept running on other threads, like coroutines, and left more state.
+              val lateClasses = renderer.executedProjectClasses()
+              classLoaderClasses = if (lateClasses != null) classLoaderClasses?.apply { addAll(lateClasses) } else null
+            }
+          }
+          rendersInClassLoader++
+          renderer.clearExecutedProjectClasses()
+          val rendered = renderScreenshot(renderer, screenshot, outputFolder, configuration)
+          val executedClasses = renderer.executedProjectClasses()
+          val earlierClasses = classLoaderClasses
+          if (key != null) {
+            if (executedClasses != null && earlierClasses != null) {
+              batch.store(key, rendered, outputFolder, executedClasses, earlierClasses)
+            } else {
+              batch.remove(key)
+            }
+          }
+          classLoaderClasses = if (executedClasses != null) earlierClasses?.apply { addAll(executedClasses) } else null
+          rendered
         }
       }
-      .sortedWith(RESULT_COMPARATOR)
+    return SelectiveRenderResults(results.sortedWith(RESULT_COMPARATOR), cacheHits, renderedAny)
+  }
 
   /**
    * Renders animated [screenshots] across multiple `PreviewAnimationClock` timestamps into [outputFolder], reusing the process-wide warm
@@ -464,7 +624,7 @@ internal constructor(
         repeat(2) {
           val acquired =
             try {
-              acquireWarmRenderer(bootstrapRequest, fullClassPath, rendererFactory)
+              acquireWarmRenderer(bootstrapRequest, fullClassPath, rendererFactory, selectiveCacheMaxEntries)
             } catch (e: Error) {
               try {
                 closeWarmRenderer()
@@ -475,7 +635,8 @@ internal constructor(
             }
           val batchOutcome =
             try {
-              acquired.handle.renderBatch(fullClassPath, projectClassPath, acquired.freshlyBootstrapped) { managedRenderer ->
+              acquired.handle.renderBatch(fullClassPath, projectClassPath, acquired.freshlyBootstrapped) { managedRenderer, refresher ->
+                refresher.ensureFresh()
                 val animationResults = renderAllAnimations(managedRenderer, screenshots, outputFolder, normalizedOptions, animComparator)
                 val poisonedReason =
                   if (probeRenderThreadAfterBatch) managedRenderer.checkRenderThreadPoisoned()
@@ -579,17 +740,22 @@ internal constructor(
      * another thread, the underlying [ManagedRenderer] is not closed until that render completes its work and releases its reference.
      *
      * Rendering and `projectClassPath` refreshes on a given handle are serialized via [renderLock], matching [Renderer]'s single-caller
-     * contract. Every warm batch after the initial bootstrap refreshes `projectClassPath` so modified user `.class` files are reloaded into
-     * a fresh project classloader without leaking user static state across requests, while external library classloaders remain cached in
-     * [LibraryClassBinaryCache].
+     * contract. Every warm batch after the initial bootstrap that renders a preview refreshes `projectClassPath` first so modified user
+     * `.class` files are reloaded into a fresh project classloader without leaking user static state across requests, while external
+     * library classloaders remain cached in [LibraryClassBinaryCache].
+     *
+     * The renders of the previews whose project classes did not change are reused from [selectiveCache], which is dropped with this handle,
+     * so it never outlives the resources and library classes ([key]) it was rendered with.
      */
     private class WarmRendererHandle(
       val key: WarmEnvironmentKey,
       val renderer: ManagedRenderer,
       private val bootstrapProjectClassPath: List<String>,
+      selectiveCacheMaxEntries: Int,
     ) {
       private val refCount = AtomicInteger(1)
       private val renderLock = ReentrantLock()
+      val selectiveCache = SelectivePreviewCache(maxEntries = selectiveCacheMaxEntries)
       @Volatile private var isEvicted = false
       @Volatile private var isCorrupted = false
       private var skipInitialClassPathRefresh = true
@@ -630,8 +796,9 @@ internal constructor(
       }
 
       /**
-       * Executes [block] under [renderLock], refreshing `projectClassPath` before each warm batch (except the first batch run by the caller
-       * that freshly bootstrapped this handle with the same `projectClassPath`).
+       * Executes [block] under [renderLock]. [block] must call [ProjectClassLoaderRefresher.ensureFresh] before rendering, which refreshes
+       * `projectClassPath` once in each warm batch (except the first batch run by the caller that freshly bootstrapped this handle with the
+       * same `projectClassPath`).
        *
        * Any [CancellationException] (including [ProcessCanceledException]) thrown by [block] (including during an opt-in post-batch
        * render-thread probe submission) propagates out of [renderBatch] so the caller fails the batch rather than treating cancellation as
@@ -644,7 +811,7 @@ internal constructor(
         fullClassPath: List<String>,
         projectClassPath: List<String>,
         freshlyBootstrapped: Boolean,
-        block: (ManagedRenderer) -> T,
+        block: (renderer: ManagedRenderer, refresher: ProjectClassLoaderRefresher) -> T,
       ): T? {
         if (!freshlyBootstrapped) {
           renderLock.lock()
@@ -660,22 +827,38 @@ internal constructor(
           }
           val skipRefresh = freshlyBootstrapped && skipInitialClassPathRefresh && projectClassPath == bootstrapProjectClassPath
           skipInitialClassPathRefresh = false
-          if (!skipRefresh) {
-            try {
-              renderer.refreshClassPath(fullClassPath, projectClassPath)
-            } catch (t: Throwable) {
-              // A failed refresh leaves the classloader in an unknown state for any Throwable, not only Errors, so mark the handle as
-              // corrupted here. The outer catch below repeats the eviction, which is then a no-op.
-              isCorrupted = true
-              evictWarmHandleIfMatch(this)
-              throw t
+          var refreshed = skipRefresh
+          var refreshFailed = false
+          val handle = this
+          val refresher =
+            object : ProjectClassLoaderRefresher {
+              override fun ensureFresh() {
+                if (!refreshed) replace { renderer.refreshClassPath(fullClassPath, projectClassPath) }
+              }
+
+              override fun renew() {
+                if (refreshed) replace { renderer.renewProjectClassLoader(fullClassPath, projectClassPath) } else ensureFresh()
+              }
+
+              private fun replace(action: () -> Unit) {
+                refreshed = true
+                try {
+                  action()
+                } catch (t: Throwable) {
+                  // A failed refresh leaves the classloader in an unknown state for any Throwable, not only Errors, so mark the handle as
+                  // corrupted here. The outer catch below repeats the eviction, which is then a no-op.
+                  refreshFailed = true
+                  isCorrupted = true
+                  evictWarmHandleIfMatch(handle)
+                  throw t
+                }
+              }
             }
-          }
           val results =
             try {
-              block(renderer)
+              block(renderer, refresher)
             } catch (t: Throwable) {
-              if (t !is Error) {
+              if (t !is Error && !refreshFailed) {
                 try {
                   renderer.disposeCompletedRenders()
                 } catch (disposeFailure: Throwable) {
@@ -703,7 +886,11 @@ internal constructor(
 
       fun release() {
         if (refCount.decrementAndGet() == 0) {
-          renderer.close()
+          try {
+            renderer.close()
+          } finally {
+            selectiveCache.clear()
+          }
         }
       }
     }
@@ -731,6 +918,10 @@ internal constructor(
     internal val queuedWarmRenderCallers: Int
       get() = synchronized(warmStateLock) { warmHandle }?.queuedRenderCallers ?: 0
 
+    /** The [SelectivePreviewCache] of the cached warm handle, if any. */
+    internal val warmSelectiveCacheForTest: SelectivePreviewCache?
+      get() = synchronized(warmStateLock) { warmHandle }?.selectiveCache
+
     private fun computeEnvironmentKey(request: RendererBootstrapRequest, fullClassPath: List<String>): WarmEnvironmentKey {
       val stableDeps = LibraryClassBinaryCache.computeStableDepsClassPath(fullClassPath, request.projectClassPath)
       return WarmEnvironmentKey(
@@ -740,11 +931,12 @@ internal constructor(
         namespace = request.namespace,
         layoutlibPath = request.layoutlibPath,
         resourceDirs = request.resourceDirs,
-        resourceDirsTimestamps = request.resourceDirs.map { LibraryClassBinaryCache.computePathTimestamp(it) },
+        // Walk the directories again: a batch whose previews are all cached can follow the previous one by less than the cache period.
+        resourceDirsTimestamps = request.resourceDirs.map { LibraryClassBinaryCache.computePathTimestamp(it, maxCacheAgeMs = 0) },
         rClassJars = request.rClassJars,
         rClassJarTimestamps = request.rClassJars.map { File(it).lastModified() },
         stableDepsClassPath = stableDeps,
-        stableDepsTimestamps = stableDeps.map { LibraryClassBinaryCache.computePathTimestamp(it) },
+        stableDepsTimestamps = stableDeps.map { LibraryClassBinaryCache.computePathTimestamp(it, maxCacheAgeMs = 0) },
       )
     }
 
@@ -756,6 +948,7 @@ internal constructor(
       request: RendererBootstrapRequest,
       fullClassPath: List<String>,
       rendererFactory: (RendererBootstrapRequest) -> ManagedRenderer,
+      selectiveCacheMaxEntries: Int,
     ): AcquiredWarmRenderer {
       // Compute environment timestamps outside all locks so filesystem walks never block `closeWarmRenderer()` or other callers.
       val fastKey = computeEnvironmentKey(request, fullClassPath)
@@ -801,6 +994,7 @@ internal constructor(
             key = key,
             renderer = freshRenderer,
             bootstrapProjectClassPath = request.projectClassPath,
+            selectiveCacheMaxEntries = selectiveCacheMaxEntries,
           )
         if (!freshHandle.retain()) {
           // `freshRenderer` reported `isDisposed == true` immediately after creation; release the initial refCount (1 -> 0) to close it.
