@@ -32,8 +32,9 @@ class DefaultModuleClassLoader private constructor(parent: ClassLoader?, private
   internal constructor(
     warmDepsParent: WarmDepsClassLoader,
     projectClassPath: List<String>,
-    classesTrackerKey: String,
-  ) : this(warmDepsParent, DefaultLoader(warmDepsParent, projectClassPath, classesTrackerKey))
+    classesTrackerKey: String? = null,
+    transformedClassCache: TransformedClassCache? = null,
+  ) : this(warmDepsParent, DefaultLoader(warmDepsParent, projectClassPath, classesTrackerKey, transformedClassCache))
 
   constructor(
     parent: ClassLoader?,

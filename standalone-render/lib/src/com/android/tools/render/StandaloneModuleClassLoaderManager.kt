@@ -115,6 +115,9 @@ class StandaloneModuleClassLoaderManager(
    */
   internal val classesTrackerKey: String = "standalone-render-${nextClassesTrackerId.incrementAndGet()}"
 
+  /** The project classes transformed by the project classloaders of this manager, which record classes under [classesTrackerKey]. */
+  internal val transformedProjectClasses = TransformedClassCache(classesTrackerKey)
+
   private val sharedClassLoadersLock = ReentrantLock()
   @GuardedBy("sharedClassLoadersLock") private var currentSharedClassLoader: DefaultModuleClassLoader? = null
   @GuardedBy("sharedClassLoadersLock") private var refreshGeneration: Long = 1L
@@ -177,6 +180,7 @@ class StandaloneModuleClassLoaderManager(
     // FilteringClassLoader -> parent) holds a strong reference back to its key.
     wrappedParents.clear()
     ClassesTracker.clear(classesTrackerKey)
+    transformedProjectClasses.clear()
     return retired
   }
 
@@ -292,7 +296,7 @@ class StandaloneModuleClassLoaderManager(
     val wrapped = wrapParent(parent)
     return sharedClassLoadersLock.withLock {
       val warmDeps = getOrCreateWarmDepsClassLoaderLocked(wrapped, classPath, projectClassPath)
-      DefaultModuleClassLoader(warmDeps, projectClassPath, classesTrackerKey)
+      DefaultModuleClassLoader(warmDeps, projectClassPath, transformedClassCache = transformedProjectClasses)
     }
   }
 
@@ -337,5 +341,6 @@ class StandaloneModuleClassLoaderManager(
     }
     wrappedParents.clear()
     ClassesTracker.clear(classesTrackerKey)
+    transformedProjectClasses.clear()
   }
 }

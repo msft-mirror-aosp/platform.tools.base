@@ -70,8 +70,8 @@ internal val DEPS_CLASS_TRANSFORMS =
  * Bytecode transforms applied to user project classes (`projectClassPath`), recording the classes whose code runs in [ClassesTracker] under
  * [classesTrackerKey].
  *
- * These classes are loaded uncached on every render RPC so that incremental `.kt` / `.java` edits compiled to disk are picked up
- * immediately.
+ * These classes are loaded again by the project classloader of every render RPC so that incremental `.kt` / `.java` edits compiled to disk
+ * are picked up immediately; a [TransformedClassCache] avoids transforming the unchanged ones again.
  */
 private fun projectClassTransforms(classesTrackerKey: String) =
   toClassTransform(
@@ -277,9 +277,19 @@ internal class DefaultLoader : DelegatingClassLoader.Loader, AutoCloseable {
 
   /**
    * Fast constructor used by [StandaloneModuleClassLoaderManager] with a retained [WarmDepsClassLoader] parent, recording the project
-   * classes whose code runs under [classesTrackerKey] in [ClassesTracker].
+   * classes whose code runs under [classesTrackerKey] (defaulting to [TransformedClassCache.classesTrackerKey] or [CLASSES_TRACKER_KEY]) in
+   * [ClassesTracker], and reusing the project classes transformed before by the project classloaders that share [transformedClassCache].
    */
-  constructor(warmDepsParent: WarmDepsClassLoader, projectClassPath: List<String>, classesTrackerKey: String) {
+  constructor(
+    warmDepsParent: WarmDepsClassLoader,
+    projectClassPath: List<String>,
+    classesTrackerKey: String? = null,
+    transformedClassCache: TransformedClassCache? = null,
+  ) {
+    val effectiveTrackerKey = classesTrackerKey ?: transformedClassCache?.classesTrackerKey ?: CLASSES_TRACKER_KEY
+    require(transformedClassCache == null || effectiveTrackerKey == transformedClassCache.classesTrackerKey) {
+      "TransformedClassCache key (${transformedClassCache?.classesTrackerKey}) must match classesTrackerKey ($effectiveTrackerKey)"
+    }
     this.warmDepsParent = warmDepsParent
     this.depsLoader = warmDepsParent.depsBytecodeLoader
     this.depsClassLoader = null
@@ -290,13 +300,14 @@ internal class DefaultLoader : DelegatingClassLoader.Loader, AutoCloseable {
     val projectClassLoaderLoaderRaw = ClassLoaderLoader(projectClassLoader) { fqcn, path, _ -> classesToPaths[fqcn] = path }
     val projectClassLoaderLoader = NameRemapperLoader(projectClassLoaderLoaderRaw, ON_DISK_LOOKUP)
     val parentLoader = ClassLoaderLoader(warmDepsParent)
+    val pseudoClassLocator = PseudoClassLocatorForLoader(sequenceOf(projectClassLoaderLoader, depsLoader, parentLoader), warmDepsParent)
+    val transforms = projectClassTransforms(effectiveTrackerKey)
     this.projectLoader =
-      AsmTransformingLoader(
-        projectClassTransforms(classesTrackerKey),
-        projectClassLoaderLoader,
-        PseudoClassLocatorForLoader(sequenceOf(projectClassLoaderLoader, depsLoader, parentLoader), warmDepsParent),
-        asmFlags = ClassWriter.COMPUTE_MAXS,
-      )
+      if (transformedClassCache != null) {
+        CachingTransformingLoader(transforms, projectClassLoaderLoader, pseudoClassLocator, transformedClassCache)
+      } else {
+        AsmTransformingLoader(transforms, projectClassLoaderLoader, pseudoClassLocator, asmFlags = ClassWriter.COMPUTE_MAXS)
+      }
   }
 
   /** Standalone constructor used when [DefaultModuleClassLoader] is instantiated directly without a [WarmDepsClassLoader]. */

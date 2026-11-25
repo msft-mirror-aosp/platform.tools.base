@@ -20,10 +20,12 @@ import com.android.tools.render.common.ComposeSemanticsExtractor
 import com.android.tools.rendering.classloading.ClassesTracker
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import com.intellij.openapi.module.Module
 import com.intellij.util.ref.GCUtil
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
+import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
@@ -198,6 +200,104 @@ class StandaloneModuleClassLoaderManagerTest {
       }
     } finally {
       manager.close()
+    }
+  }
+
+  @Test
+  fun testRenewedClassLoadersReuseTheTransformedBytesOfUnchangedProjectClasses() {
+    val projectDir = temporaryFolder.newFolder("transformed-project")
+    writeValueClass(projectDir, "com/example/app/Widget", "v1")
+    val classPath = listOf(projectDir.absolutePath)
+
+    val manager = StandaloneModuleClassLoaderManager(classPath, classPath)
+    try {
+      manager.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(manager.transformedProjectClasses.hits).isEqualTo(0)
+
+      // A renewed classloader defines its own class from the cached bytes, which record the classes whose code runs under the same key.
+      manager.renewSharedClassLoader()
+      ClassesTracker.clear(manager.classesTrackerKey)
+      val widget = manager.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(manager.transformedProjectClasses.hits).isEqualTo(1)
+      assertThat(widget.getMethod("getValue").invoke(null)).isEqualTo("v1")
+      assertThat(ClassesTracker.getClasses(manager.classesTrackerKey)).containsExactly("com/example/app/Widget")
+
+      // Refreshing the classpath also keeps the cached transformed bytes of unchanged classes.
+      manager.refreshClassPath(classPath, classPath)
+      ClassesTracker.clear(manager.classesTrackerKey)
+      val refreshedWidget = manager.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(manager.transformedProjectClasses.hits).isEqualTo(2)
+      assertThat(refreshedWidget.getMethod("getValue").invoke(null)).isEqualTo("v1")
+      assertThat(ClassesTracker.getClasses(manager.classesTrackerKey)).containsExactly("com/example/app/Widget")
+
+      // A modified class is transformed again.
+      writeValueClass(projectDir, "com/example/app/Widget", "v2")
+      manager.renewSharedClassLoader()
+      val modifiedWidget = manager.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(modifiedWidget.getMethod("getValue").invoke(null)).isEqualTo("v2")
+      assertThat(manager.transformedProjectClasses.hits).isEqualTo(2)
+      assertThat(manager.transformedProjectClasses.size).isEqualTo(2)
+
+      // Both clearing the caches of the manager and closing it drop the transformed classes.
+      val module = Proxy.newProxyInstance(Module::class.java.classLoader, arrayOf(Module::class.java)) { _, _, _ -> null } as Module
+      manager.clearCache(module)
+      assertThat(manager.transformedProjectClasses.size).isEqualTo(0)
+      manager.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(manager.transformedProjectClasses.size).isEqualTo(1)
+      manager.close()
+      assertThat(manager.transformedProjectClasses.size).isEqualTo(0)
+    } finally {
+      manager.close()
+    }
+  }
+
+  @Test
+  fun testManagersOverSameProjectDirRecordSameClassUnderTheirOwnKeys() {
+    val projectDir = temporaryFolder.newFolder("shared-project-dir")
+    writeValueClass(projectDir, "com/example/app/Widget", "v1")
+    val classPath = listOf(projectDir.absolutePath)
+
+    val managerA = StandaloneModuleClassLoaderManager(classPath, classPath)
+    val managerB = StandaloneModuleClassLoaderManager(classPath, classPath)
+    try {
+      assertThat(managerA.classesTrackerKey).isNotEqualTo(managerB.classesTrackerKey)
+      assertThat(managerA.transformedProjectClasses.classesTrackerKey).isEqualTo(managerA.classesTrackerKey)
+      assertThat(managerB.transformedProjectClasses.classesTrackerKey).isEqualTo(managerB.classesTrackerKey)
+
+      val widgetA = managerA.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(widgetA.getMethod("getValue").invoke(null)).isEqualTo("v1")
+      assertThat(ClassesTracker.getClasses(managerA.classesTrackerKey)).containsExactly("com/example/app/Widget")
+
+      // Clearing managerA's tracker key before managerB loads the identical class bytes ensures managerB uses its own key and cache.
+      ClassesTracker.clear(managerA.classesTrackerKey)
+      val widgetB = managerB.getShared(null).classLoader.loadClass("com.example.app.Widget")
+      assertThat(widgetB.getMethod("getValue").invoke(null)).isEqualTo("v1")
+      assertThat(ClassesTracker.getClasses(managerA.classesTrackerKey)).isEmpty()
+      assertThat(ClassesTracker.getClasses(managerB.classesTrackerKey)).containsExactly("com/example/app/Widget")
+      assertThat(managerB.transformedProjectClasses.hits).isEqualTo(0)
+
+      // DefaultLoader rejects a TransformedClassCache whose key differs from classesTrackerKey.
+      val warmDepsParent = managerA.getShared(null).classLoader.parent as WarmDepsClassLoader
+      val mismatch = runCatching {
+        DefaultLoader(warmDepsParent, classPath, "other-key", managerA.transformedProjectClasses)
+      }
+        .exceptionOrNull()
+      assertThat(mismatch).isInstanceOf(IllegalArgumentException::class.java)
+
+      // When classesTrackerKey is omitted, DefaultModuleClassLoader inherits it from transformedClassCache.
+      val customCache = TransformedClassCache("custom-cache-key")
+      val customLoader = DefaultModuleClassLoader(warmDepsParent, classPath, transformedClassCache = customCache)
+      try {
+        val customWidget = customLoader.loadClass("com.example.app.Widget")
+        assertThat(customWidget.getMethod("getValue").invoke(null)).isEqualTo("v1")
+        assertThat(ClassesTracker.getClasses("custom-cache-key")).containsExactly("com/example/app/Widget")
+      } finally {
+        customLoader.dispose()
+        ClassesTracker.clear("custom-cache-key")
+      }
+    } finally {
+      managerA.close()
+      managerB.close()
     }
   }
 
