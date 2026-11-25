@@ -44,6 +44,7 @@ internal class TestClass(val name: String) {
     val name: String,
     val descriptor: String,
     val access: Int,
+    val abstract: Boolean,
     val annotations: List<String>,
     val parameterAnnotations: List<ParameterAnnotation>,
     val defaultClassValue: String?,
@@ -128,21 +129,23 @@ internal class TestClass(val name: String) {
   }
 
   /**
-   * Adds a method; static by default, like the top-level functions of a Kotlin file. [defaultClassValue] is the default value of a method
-   * of an annotation class, like `val theme: KClass<*> = DarkTheme::class`.
+   * Adds a method; static by default, like the top-level functions of a Kotlin file. [abstract] omits the method body (requiring `static =
+   * false`). [defaultClassValue] is the default value of a method of an annotation class, like `val theme: KClass<*> = DarkTheme::class`.
    */
   fun method(
     name: String,
     descriptor: String = "()V",
     static: Boolean = true,
     visibility: Int = Opcodes.ACC_PUBLIC,
+    abstract: Boolean = false,
     annotations: List<String> = emptyList(),
     parameterAnnotations: List<ParameterAnnotation> = emptyList(),
     defaultClassValue: String? = null,
     body: Body.() -> Unit = {},
   ): TestClass {
-    val access = visibility or (if (static) Opcodes.ACC_STATIC else 0)
-    methods.add(Method(name, descriptor, access, annotations, parameterAnnotations, defaultClassValue, body))
+    require(!abstract || !static) { "An abstract method cannot be static" }
+    val access = visibility or (if (static) Opcodes.ACC_STATIC else 0) or (if (abstract) Opcodes.ACC_ABSTRACT else 0)
+    methods.add(Method(name, descriptor, access, abstract, annotations, parameterAnnotations, defaultClassValue, body))
     return this
   }
 
@@ -169,10 +172,12 @@ internal class TestClass(val name: String) {
           visitEnd()
         }
       }
-      mv.visitCode()
-      Body(mv).apply(method.body)
-      mv.visitInsn(Opcodes.RETURN)
-      mv.visitMaxs(0, 0)
+      if (!method.abstract) {
+        mv.visitCode()
+        Body(mv).apply(method.body)
+        mv.visitInsn(Opcodes.RETURN)
+        mv.visitMaxs(0, 0)
+      }
       mv.visitEnd()
     }
     cw.visitEnd()
