@@ -17,12 +17,14 @@
 package com.android.tools.ui.inspector.common;
 
 import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Helper for reading and writing framed messages over a stream. Used by both the host and the agent
@@ -36,15 +38,48 @@ public final class FramingProtocol {
 
     private static final String HEADER_STRING = "UIINSPCT";
     private static final byte[] HEADER = HEADER_STRING.getBytes(StandardCharsets.US_ASCII);
-    private static final int HEADER_SIZE = 8;
+    private static final int HEADER_SIZE = HEADER.length;
+    private static final int LENGTH_SIZE = Integer.BYTES;
 
+    /**
+     * Maximum payload size coalesced with the header and length into a single write. Small frames
+     * are combined to avoid splitting them across multiple socket writes; larger payloads are
+     * written directly after the prefix to avoid allocating a full copy of large messages in memory
+     * (this class also runs inside the inspected app).
+     */
+    static final int MAX_COALESCED_PAYLOAD_BYTES = 64 * 1024;
+
+    /**
+     * Writes {@code payload} as a framed message to {@code outputStream}. Safe to call concurrently
+     * on the same {@code outputStream}.
+     */
     public static void writeMessage(OutputStream outputStream, byte[] payload) throws IOException {
-        synchronized (outputStream) {
-            DataOutputStream dataOutput = new DataOutputStream(outputStream);
-            dataOutput.write(HEADER);
-            dataOutput.writeInt(payload.length);
-            dataOutput.write(payload);
-            dataOutput.flush();
+        Objects.requireNonNull(outputStream, "outputStream");
+        Objects.requireNonNull(payload, "payload");
+        if (payload.length <= MAX_COALESCED_PAYLOAD_BYTES) {
+            byte[] frame =
+                    ByteBuffer.allocate(HEADER_SIZE + LENGTH_SIZE + payload.length)
+                            .order(ByteOrder.BIG_ENDIAN)
+                            .put(HEADER)
+                            .putInt(payload.length)
+                            .put(payload)
+                            .array();
+            synchronized (outputStream) {
+                outputStream.write(frame);
+                outputStream.flush();
+            }
+        } else {
+            byte[] prefix =
+                    ByteBuffer.allocate(HEADER_SIZE + LENGTH_SIZE)
+                            .order(ByteOrder.BIG_ENDIAN)
+                            .put(HEADER)
+                            .putInt(payload.length)
+                            .array();
+            synchronized (outputStream) {
+                outputStream.write(prefix);
+                outputStream.write(payload);
+                outputStream.flush();
+            }
         }
     }
 

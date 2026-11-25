@@ -89,6 +89,8 @@ private constructor(private val socket: Socket, private val scope: CoroutineScop
         return withContext(Dispatchers.IO) {
           val s = Socket(host, port)
           socket = s
+          // Commands are small frames; disable Nagle's algorithm to avoid delayed-ACK stalls.
+          s.tcpNoDelay = true
           val sender = CommandSender(s, scope, responseTimeout)
           commandSender = sender
           sender
@@ -120,6 +122,10 @@ private constructor(private val socket: Socket, private val scope: CoroutineScop
   @get:TestOnly
   internal val pendingCommandCount: Int
     get() = synchronized(stateLock) { pendingCommands.size }
+
+  @get:TestOnly
+  internal val tcpNoDelay: Boolean
+    get() = socket.tcpNoDelay
 
   private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
   /** A flow of asynchronous events received from the agent. */

@@ -64,6 +64,38 @@ class CommandSenderTest {
   }
 
   @Test
+  fun testConnect_enablesTcpNoDelay() = runTest {
+    val serverSocket = ServerSocket(0)
+    val port = serverSocket.localPort
+    val connectionAccepted = CompletableDeferred<Unit>()
+
+    coroutineScope {
+      val serverTask =
+        async(dispatcher) {
+          try {
+            serverSocket.accept().use { clientSocket ->
+              connectionAccepted.complete(Unit)
+              // Keep the connection open until the client closes so readerJob does not close the socket before the assertion.
+              clientSocket.getInputStream().read()
+            }
+          } catch (e: Exception) {
+            connectionAccepted.completeExceptionally(e)
+          }
+        }
+
+      try {
+        CommandSender.connect("127.0.0.1", port, this).use { sender ->
+          connectionAccepted.await()
+          assertThat(sender.tcpNoDelay).isTrue()
+        }
+        serverTask.await()
+      } finally {
+        serverSocket.close()
+      }
+    }
+  }
+
+  @Test
   fun testSendMessage(): Unit = runBlocking {
     val serverSocket = ServerSocket(0)
     val port = serverSocket.localPort
