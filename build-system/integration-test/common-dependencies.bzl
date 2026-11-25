@@ -11,7 +11,7 @@ load(
 
 # KGP version used in AGP tests
 # when editing this consider making a copy below so that our recipe tests can use any versions of Kotlin
-KGP_VERSION_FOR_TESTS = "2.5.0-Beta2"
+KGP_VERSION_FOR_TESTS = "2.5.0-RC2"
 
 # Minimum Kotlin Gradle plugin version that AGP supports and compiles against
 MINIMUM_BUILT_IN_KOTLIN_VERSION = KOTLIN_VERSION_AGP_COMPILES_AGAINST
