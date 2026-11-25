@@ -2873,6 +2873,260 @@ class RendererTest {
   }
 
   @Test
+  fun testExecutedProjectClassesAndRenewProjectClassLoader() {
+    // CountingView.java: a project view whose constructor counts its instances in a static field, like the state previews leave in the
+    // classes of the project classloader.
+    val projectDir =
+      compileCustomView(
+        "com.example.app",
+        "CountingView",
+        """
+        package com.example.app;
+        import android.content.Context;
+        import android.util.AttributeSet;
+        import android.view.View;
+        public class CountingView extends View {
+          public static int instances = 0;
+          public CountingView(Context context, AttributeSet attrs) {
+            super(context, attrs);
+            instances++;
+          }
+        }
+        """
+          .trimIndent(),
+      )
+    // language=xml
+    val layout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <com.example.app.CountingView xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "com.example.app",
+        classPath = emptyList(),
+        projectClassPath = listOf(projectDir.absolutePath),
+        layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib").absolutePathString(),
+      )
+
+    bootstrapper.bootstrap().use { renderer ->
+      fun renderCountingView(): Int {
+        val (_, result) = renderer.render(RenderRequest({}, { sequenceOf(layout) })).single()
+        Disposer.dispose(result)
+        renderer.disposeCompletedRenders()
+        val countingView =
+          renderer.module.environment.moduleClassLoaderManager.getShared(null).classLoader.loadClass("com.example.app.CountingView")
+        return countingView.getField("instances").getInt(null)
+      }
+
+      renderer.clearExecutedProjectClasses()
+      val firstInstances = renderCountingView()
+      assertThat(firstInstances).isGreaterThan(0)
+      assertThat(renderer.executedProjectClasses()).contains("com/example/app/CountingView")
+      renderer.clearExecutedProjectClasses()
+      assertThat(renderer.executedProjectClasses()).isEmpty()
+
+      // Rendering in the same project classloader keeps counting.
+      assertThat(renderCountingView()).isEqualTo(2 * firstInstances)
+
+      // A renewed project classloader starts from fresh static state, and records the classes that run in it.
+      val retiredLoader = captureSharedClassLoaderRef(renderer).get()
+      renderer.clearExecutedProjectClasses()
+      renderer.renewProjectClassLoader()
+      assertThat(renderer.module.isDisposed).isFalse()
+      assertThat(renderCountingView()).isEqualTo(firstInstances)
+      assertThat((retiredLoader as DefaultModuleClassLoader).isDisposed).isTrue()
+      assertThat(captureSharedClassLoaderRef(renderer).get() === retiredLoader).isFalse()
+      assertThat(renderer.executedProjectClasses()).contains("com/example/app/CountingView")
+    }
+  }
+
+  @Test
+  fun testExecutedProjectClassesDrainsInFlightDisposals() {
+    val projectDir =
+      compileCustomClasses(
+        Triple(
+          "com.example.app",
+          "DisposeHook",
+          """
+          package com.example.app;
+          public class DisposeHook {
+            public static void onDispose() {}
+          }
+          """
+            .trimIndent(),
+        ),
+        Triple(
+          "androidx.compose.ui.tooling",
+          "ComposeViewAdapter",
+          """
+          package androidx.compose.ui.tooling;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.view.View;
+          import com.example.app.DisposeHook;
+          public class ComposeViewAdapter extends View {
+            public ComposeViewAdapter(Context context, AttributeSet attrs) {
+              super(context, attrs);
+            }
+            public void dispose() {
+              try {
+                Thread.sleep(30);
+              } catch (InterruptedException ignored) {
+              }
+              DisposeHook.onDispose();
+            }
+          }
+          """
+            .trimIndent(),
+        ),
+      )
+    // language=xml
+    val layout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <androidx.compose.ui.tooling.ComposeViewAdapter xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="40dp"
+          android:layout_height="40dp" />
+      """
+        .trimIndent()
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "com.example.app",
+        classPath = listOf(projectDir.absolutePath),
+        projectClassPath = listOf(projectDir.absolutePath),
+        layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib").absolutePathString(),
+      )
+
+    bootstrapper.bootstrap().use { renderer ->
+      renderer.clearExecutedProjectClasses()
+      val (_, result) = renderer.render(RenderRequest({}, { sequenceOf(layout) })).single()
+      Disposer.dispose(result)
+      // Do not call disposeCompletedRenders() first: executedProjectClasses() drains in-flight render disposals itself.
+      assertThat(renderer.executedProjectClasses()).contains("com/example/app/DisposeHook")
+    }
+  }
+
+  @Test
+  fun testRenewProjectClassLoaderKeepsTheRenderThreadPoisonedForTheRestOfTheRequest() {
+    StaticPreviewCallbackRunner.globalRenderThreadTimeoutState.reset()
+    val blockLatch = CountDownLatch(1)
+    val latchKey = "com.android.tools.render.test.renewPoisonLatch"
+    System.getProperties()[latchKey] = blockLatch
+    try {
+      // BlockingTextView.java: a view whose posted callback blocks the render thread until the test releases it.
+      val blockingViewDir =
+        compileCustomView(
+          "com.example",
+          "BlockingTextView",
+          """
+          package com.example;
+          import android.content.Context;
+          import android.util.AttributeSet;
+          import android.widget.TextView;
+          import java.util.concurrent.CountDownLatch;
+          import java.util.concurrent.TimeUnit;
+          public class BlockingTextView extends TextView {
+            public BlockingTextView(Context context, AttributeSet attrs) {
+              super(context, attrs);
+            }
+            @Override
+            protected void onAttachedToWindow() {
+              super.onAttachedToWindow();
+              post(() -> {
+                CountDownLatch latch = (CountDownLatch) System.getProperties().get("$latchKey");
+                long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+                while (latch.getCount() > 0 && System.nanoTime() < deadlineNanos) {
+                  try {
+                    latch.await(50, TimeUnit.MILLISECONDS);
+                  } catch (InterruptedException ignored) {
+                    // Ignore the interruptions of RenderTask to simulate work that cannot be interrupted.
+                  }
+                }
+              });
+            }
+          }
+          """
+            .trimIndent(),
+        )
+      // language=xml
+      val blockingLayout =
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <com.example.BlockingTextView xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+        """
+          .trimIndent()
+      // language=xml
+      val simpleLayout =
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <TextView xmlns:android="http://schemas.android.com/apk/res/android"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="After" />
+        """
+          .trimIndent()
+      val bootstrapper =
+        RenderEnvironmentBootstrapper(
+          fontsPath = null,
+          resourceApkPath = null,
+          namespace = "com.example",
+          classPath = emptyList(),
+          projectClassPath = listOf(blockingViewDir.absolutePath),
+          layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib").absolutePathString(),
+        )
+      val outputDir = tmpFolder.newFolder("output_renew_poisoned")
+      bootstrapper.bootstrap().use { renderer ->
+        try {
+          renderer.callbackRunner.callbacksTimeoutMs = 150L
+          renderer.callbackRunner.renderThreadRecoveryTimeoutMs = 100L
+          fun renderErrors(fqn: String, layout: String): String? =
+            renderer.render(xmlPreviewScreenshot(fqn, layout), outputDir.absolutePath).single().error?.problems?.joinToString("\n") {
+              it.html
+            }
+          assertThat(renderer.renderThreadMayBeBlocked).isFalse()
+
+          assertThat(renderErrors("com.example.PreviewKt.BlockingPreview", blockingLayout)).contains("did not complete within 150ms")
+          assertThat(renderer.renderThreadMayBeBlocked).isTrue()
+          assertThat(renderErrors("com.example.PreviewKt.AfterPreview", simpleLayout)).contains("com.example.PreviewKt.BlockingPreview")
+          // Only the first render of a request that finds the render thread still blocked reports it as unrecovered.
+          assertThat(renderer.renderThreadPoisonedReason).isNull()
+
+          // Renewing the project classloader does not start a new request, unlike refreshClassPath: the next render still fails, without
+          // reporting the render thread as unrecovered from an earlier request.
+          renderer.renewProjectClassLoader()
+          assertThat(renderer.renderThreadMayBeBlocked).isTrue()
+          assertThat(renderErrors("com.example.PreviewKt.AfterRenew", simpleLayout)).contains("com.example.PreviewKt.BlockingPreview")
+          assertThat(renderer.renderThreadPoisonedReason).isNull()
+
+          // A refresh starts a new request, whose first render reports it.
+          renderer.refreshClassPath(emptyList(), listOf(blockingViewDir.absolutePath))
+          assertThat(renderErrors("com.example.PreviewKt.AfterRefresh", simpleLayout)).contains("com.example.PreviewKt.BlockingPreview")
+          assertThat(renderer.renderThreadPoisonedReason).isNotNull()
+        } finally {
+          // Release the render thread before closing the renderer, which waits for the disposal of the blocked render.
+          blockLatch.countDown()
+          runCatching { RenderService.getRenderAsyncActionExecutor().runAsyncAction {}.get(10, TimeUnit.SECONDS) }
+        }
+      }
+    } finally {
+      blockLatch.countDown()
+      System.getProperties().remove(latchKey)
+      runCatching { RenderService.getRenderAsyncActionExecutor().runAsyncAction {}.get(10, TimeUnit.SECONDS) }
+      StaticPreviewCallbackRunner.globalRenderThreadTimeoutState.reset()
+    }
+  }
+
+  @Test
   fun testWarmComposeRendersDoNotLeakClassLoaders() {
     val classesDir =
       compileCustomClasses(

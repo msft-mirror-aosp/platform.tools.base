@@ -17,6 +17,7 @@ package com.android.tools.render
 
 import com.android.tools.render.common.ComposeParameterExtractor
 import com.android.tools.render.common.ComposeSemanticsExtractor
+import com.android.tools.rendering.classloading.ClassesTracker
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.intellij.util.ref.GCUtil
@@ -105,6 +106,131 @@ class StandaloneModuleClassLoaderManagerTest {
       assertThat(loader.isDisposed).isTrue()
     } finally {
       manager.close()
+    }
+  }
+
+  @Test
+  fun testRenewSharedClassLoaderReplacesItForTheSameClassPath() {
+    val libJar = temporaryFolder.newFile("renewed-lib.jar")
+    compileJavaSourcesToJar(
+      libJar,
+      lastModifiedMs = 1_000_000L,
+      mapOf(
+        "com/example/lib/StableLib.java" to
+          """
+          package com.example.lib;
+          public class StableLib {
+            public static String getValue() { return "lib"; }
+          }
+          """
+            .trimIndent()
+      ),
+    )
+    val projectDir = temporaryFolder.newFolder("renewed-project")
+    writeValueClass(projectDir, "com/example/app/Widget", "v1")
+    val classPath = listOf(libJar.absolutePath, projectDir.absolutePath)
+    val projectClassPath = listOf(projectDir.absolutePath)
+
+    val manager = StandaloneModuleClassLoaderManager(classPath, projectClassPath)
+    try {
+      val firstLoader = manager.getShared(null).classLoader as DefaultModuleClassLoader
+      val firstWidget = firstLoader.loadClass("com.example.app.Widget")
+
+      // Bumping the library JAR timestamp mid-batch must not replace the warm parent when renewing the shared classloader.
+      assertThat(libJar.setLastModified(2_000_000L)).isTrue()
+      assertThat(manager.renewSharedClassLoader()).isSameInstanceAs(firstLoader)
+
+      assertThat(firstLoader.isDisposed).isTrue()
+      val secondLoader = manager.getShared(null).classLoader as DefaultModuleClassLoader
+      assertThat(secondLoader).isNotSameInstanceAs(firstLoader)
+      val secondWidget = secondLoader.loadClass("com.example.app.Widget")
+      assertThat(secondWidget).isNotSameInstanceAs(firstWidget)
+      assertThat(secondWidget.getMethod("getValue").invoke(null)).isEqualTo("v1")
+      // Both loaders share the warm loader of the libraries.
+      assertThat(secondLoader.parent).isSameInstanceAs(firstLoader.parent)
+
+      // A full refresh picks up the library timestamp change and replaces the warm parent.
+      manager.refreshClassPath(classPath, projectClassPath)
+      val thirdLoader = manager.getShared(null).classLoader as DefaultModuleClassLoader
+      assertThat(thirdLoader.parent).isNotSameInstanceAs(firstLoader.parent)
+    } finally {
+      manager.close()
+    }
+  }
+
+  @Test
+  fun testRenewSharedClassLoaderWithoutSharedLoaderDoesNotSkipLibraryTimestampCheckForPrivate() {
+    val libJar = temporaryFolder.newFile("private-renew-lib.jar")
+    compileJavaSourcesToJar(
+      libJar,
+      lastModifiedMs = 1_000_000L,
+      mapOf(
+        "com/example/lib/StableLib.java" to
+          """
+          package com.example.lib;
+          public class StableLib {
+            public static String getValue() { return "lib"; }
+          }
+          """
+            .trimIndent()
+      ),
+    )
+    val projectDir = temporaryFolder.newFolder("private-renew-project")
+    writeValueClass(projectDir, "com/example/app/Widget", "v1")
+    val classPath = listOf(libJar.absolutePath, projectDir.absolutePath)
+    val projectClassPath = listOf(projectDir.absolutePath)
+
+    val manager = StandaloneModuleClassLoaderManager(classPath, projectClassPath)
+    try {
+      val firstRef = manager.getPrivate(null)
+      val firstParent = (firstRef.classLoader as DefaultModuleClassLoader).parent
+      firstRef.close()
+
+      // No shared classloader exists yet, so renewSharedClassLoader() is a no-op and must not pin the warm parent.
+      assertThat(manager.renewSharedClassLoader()).isNull()
+      assertThat(libJar.setLastModified(2_000_000L)).isTrue()
+
+      val secondRef = manager.getPrivate(null)
+      try {
+        assertThat((secondRef.classLoader as DefaultModuleClassLoader).parent).isNotSameInstanceAs(firstParent)
+      } finally {
+        secondRef.close()
+      }
+    } finally {
+      manager.close()
+    }
+  }
+
+  @Test
+  fun testEachManagerRecordsExecutedProjectClassesUnderItsOwnKeyAndClearsThemOnClose() {
+    val projectDirA = temporaryFolder.newFolder("tracked-project-a")
+    val projectDirB = temporaryFolder.newFolder("tracked-project-b")
+    writeValueClass(projectDirA, "com/example/a/WidgetA", "a")
+    writeValueClass(projectDirB, "com/example/b/WidgetB", "b")
+
+    val managerA = StandaloneModuleClassLoaderManager(listOf(projectDirA.absolutePath), listOf(projectDirA.absolutePath))
+    val managerB = StandaloneModuleClassLoaderManager(listOf(projectDirB.absolutePath), listOf(projectDirB.absolutePath))
+    try {
+      assertThat(managerA.classesTrackerKey).isNotEqualTo(managerB.classesTrackerKey)
+
+      // Both the shared and the private classloaders of a manager record the classes whose code runs under the key of the manager.
+      val widgetA = managerA.getShared(null).classLoader.loadClass("com.example.a.WidgetA")
+      assertThat(widgetA.getMethod("getValue").invoke(null)).isEqualTo("a")
+      val widgetB = managerB.getPrivate(null).classLoader.loadClass("com.example.b.WidgetB")
+      assertThat(widgetB.getMethod("getValue").invoke(null)).isEqualTo("b")
+
+      assertThat(ClassesTracker.getClasses(managerA.classesTrackerKey)).containsExactly("com/example/a/WidgetA")
+      assertThat(ClassesTracker.getClasses(managerB.classesTrackerKey)).containsExactly("com/example/b/WidgetB")
+
+      // Clearing the classes of one manager, as a render of another preview does, keeps the classes of the other.
+      ClassesTracker.clear(managerA.classesTrackerKey)
+      assertThat(ClassesTracker.getClasses(managerB.classesTrackerKey)).containsExactly("com/example/b/WidgetB")
+
+      managerB.close()
+      assertThat(ClassesTracker.getClasses(managerB.classesTrackerKey)).isEmpty()
+    } finally {
+      managerA.close()
+      managerB.close()
     }
   }
 
@@ -766,14 +892,12 @@ class StandaloneModuleClassLoaderManagerTest {
     // Exercise ClassValue and WeakHashMap reflection caches across ComposeParameterExtractor and
     // ComposeSemanticsExtractor.
     ComposeParameterExtractor.formatTextUnitValue(0x100000000L, childLoader)
-    assertThat(ComposeSemanticsExtractor.formatColorValue(0xFF11223300000000UL.toLong(), childLoader))
-      .isEqualTo("#FF112233")
+    assertThat(ComposeSemanticsExtractor.formatColorValue(0xFF11223300000000UL.toLong(), childLoader)).isEqualTo("#FF112233")
 
     // Populate retained static fields in WarmDepsClassLoader with per-render objects.
     val dummyBridgeContext = Any()
     val windowRecomposerClass = childLoader.loadClass("androidx.compose.ui.platform.WindowRecomposer_androidKt")
-    @Suppress("UNCHECKED_CAST")
-    val animMap = windowRecomposerClass.getField("animationScale").get(null) as MutableMap<Any, Any>
+    @Suppress("UNCHECKED_CAST") val animMap = windowRecomposerClass.getField("animationScale").get(null) as MutableMap<Any, Any>
     animMap[dummyBridgeContext] = "flow"
 
     val acvClass = childLoader.loadClass("androidx.compose.ui.platform.AndroidComposeView")
@@ -806,8 +930,7 @@ class StandaloneModuleClassLoaderManagerTest {
     classPath: List<String>,
     projectClassPath: List<String>,
   ): WeakReference<ClassLoader> {
-    val standaloneLoader =
-      DefaultModuleClassLoader(DefaultModuleClassLoader::class.java.classLoader, classPath, projectClassPath)
+    val standaloneLoader = DefaultModuleClassLoader(DefaultModuleClassLoader::class.java.classLoader, classPath, projectClassPath)
     standaloneLoader.loadClass("com.example.app.UserViewV1")
     ComposeParameterExtractor.formatTextUnitValue(0x100000000L, standaloneLoader)
     ComposeSemanticsExtractor.formatColorValue(0xFF11223300000000UL.toLong(), standaloneLoader)
@@ -819,8 +942,7 @@ class StandaloneModuleClassLoaderManagerTest {
     classPath: List<String>,
     projectClassPath: List<String>,
   ): Pair<WeakReference<ClassLoader>, WeakReference<Any>> {
-    val standaloneLoader =
-      DefaultModuleClassLoader(DefaultModuleClassLoader::class.java.classLoader, classPath, projectClassPath)
+    val standaloneLoader = DefaultModuleClassLoader(DefaultModuleClassLoader::class.java.classLoader, classPath, projectClassPath)
     standaloneLoader.loadClass("com.example.app.UserViewV1")
     ComposeParameterExtractor.formatTextUnitValue(0x100000000L, standaloneLoader)
     val dummyScatterContext = Any()
@@ -1078,19 +1200,17 @@ class StandaloneModuleClassLoaderManagerTest {
 
   private fun compileJavaSourcesToDir(outDir: File, sources: Map<String, String>) {
     val srcDir = temporaryFolder.newFolder()
-    val javaFiles =
-      sources.map { (relPath, javaSource) ->
-        File(srcDir, relPath.replace('/', File.separatorChar))
-          .apply {
-            parentFile.mkdirs()
-            writeText(javaSource)
-          }
-          .absolutePath
-      }
+    val javaFiles = sources.map { (relPath, javaSource) ->
+      File(srcDir, relPath.replace('/', File.separatorChar))
+        .apply {
+          parentFile.mkdirs()
+          writeText(javaSource)
+        }
+        .absolutePath
+    }
     val compiler = ToolProvider.getSystemJavaCompiler()
     assertThat(compiler).isNotNull()
-    val exitCode =
-      compiler.run(null, null, null, "--release", "17", "-d", outDir.absolutePath, *javaFiles.toTypedArray())
+    val exitCode = compiler.run(null, null, null, "--release", "17", "-d", outDir.absolutePath, *javaFiles.toTypedArray())
     assertThat(exitCode).isEqualTo(0)
   }
 
@@ -1114,9 +1234,7 @@ class StandaloneModuleClassLoaderManagerTest {
     jarFile.setLastModified(lastModifiedMs)
   }
 
-  /**
-   * Triggers GC within a 10s deadline until [ref] is cleared.
-   */
+  /** Triggers GC within a 10s deadline until [ref] is cleared. */
   private fun awaitGarbageCollection(description: String, ref: WeakReference<*>) {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
     while (System.nanoTime() < deadline && ref.get() != null) {

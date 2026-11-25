@@ -1018,6 +1018,42 @@ class StaticPreviewCallbackRunnerTest {
   }
 
   @Test
+  fun renderThreadMayBeBlockedFromATimeoutUntilTheRenderThreadRecovers() {
+    val sharedState = RenderThreadTimeoutState()
+    val runner = StaticPreviewCallbackRunner(renderThreadRecoveryTimeoutMs = 20L, timeoutState = sharedState)
+    assertFalse(runner.renderThreadMayBeBlocked)
+
+    // A preview of the current request timed out, so its work may still run, before any probe of the render thread.
+    sharedState.recordTimeout("pkg.PreviewKt.SlowPreview", 500L)
+    assertTrue(runner.renderThreadMayBeBlocked)
+    assertNull(runner.unrecoveredRenderThreadReason)
+
+    // The probe times out: the render thread stays blocked until the probe runs.
+    val probe = CompletableFuture<Void?>()
+    assertFalse(runner.ensureRenderThreadAvailable(runAsyncOnRenderThread = { probe }, reportError = { _, _ -> }))
+    assertTrue(runner.renderThreadMayBeBlocked)
+
+    probe.complete(null)
+    assertFalse(runner.renderThreadMayBeBlocked)
+
+    // A probe that failed or was cancelled does not tell that the render thread recovered.
+    fun assertBlockedAfterProbe(completeBeforeProbe: Boolean, completeProbe: (CompletableFuture<Void?>) -> Unit) {
+      val failedState = RenderThreadTimeoutState()
+      val failedRunner = StaticPreviewCallbackRunner(renderThreadRecoveryTimeoutMs = 20L, timeoutState = failedState)
+      failedState.recordTimeout("pkg.PreviewKt.SlowPreview", 500L)
+      val failedProbe = CompletableFuture<Void?>()
+      if (completeBeforeProbe) completeProbe(failedProbe)
+      assertFalse(failedRunner.ensureRenderThreadAvailable(runAsyncOnRenderThread = { failedProbe }, reportError = { _, _ -> }))
+      if (!completeBeforeProbe) completeProbe(failedProbe)
+      assertTrue(failedRunner.renderThreadMayBeBlocked)
+    }
+    for (completeBeforeProbe in listOf(false, true)) {
+      assertBlockedAfterProbe(completeBeforeProbe) { it.completeExceptionally(IllegalStateException("interrupted")) }
+      assertBlockedAfterProbe(completeBeforeProbe) { it.cancel(false) }
+    }
+  }
+
+  @Test
   fun successfulProbeDoesNotClearTimeoutRecordedWhileProbeWasInFlight() {
     val sharedState = RenderThreadTimeoutState()
     val runnerA = StaticPreviewCallbackRunner(renderThreadRecoveryTimeoutMs = 20L, timeoutState = sharedState)

@@ -18,6 +18,7 @@ package com.android.tools.render
 
 import com.android.tools.rendering.classloading.ClassBinaryCache
 import com.android.tools.rendering.classloading.ClassBinaryCacheManager
+import com.android.tools.rendering.classloading.ClassesTracker
 import com.android.tools.rendering.classloading.CodeExecutionTrackerTransform
 import com.android.tools.rendering.classloading.ExternalLibraryClassLoaderEntry
 import com.android.tools.rendering.classloading.ExternalLibraryClassLoaderPool
@@ -53,7 +54,7 @@ import org.objectweb.asm.ClassWriter
 /**
  * Bytecode transforms applied to external library classes (`classPath - projectClassPath`).
  *
- * Unlike [PROJECT_CLASS_TRANSFORMS], library classes do not need [CodeExecutionTrackerTransform] (which tracks which user classes were
+ * Unlike [projectClassTransforms], library classes do not need [CodeExecutionTrackerTransform] (which tracks which user classes were
  * executed during rendering), allowing their transformed bytecode to be cached across renders via [ClassBinaryCacheManager] and
  * [ClassBinaryCacheLoader].
  */
@@ -66,14 +67,15 @@ internal val DEPS_CLASS_TRANSFORMS =
   )
 
 /**
- * Bytecode transforms applied to user project classes (`projectClassPath`).
+ * Bytecode transforms applied to user project classes (`projectClassPath`), recording the classes whose code runs in [ClassesTracker] under
+ * [classesTrackerKey].
  *
  * These classes are loaded uncached on every render RPC so that incremental `.kt` / `.java` edits compiled to disk are picked up
  * immediately.
  */
-private val PROJECT_CLASS_TRANSFORMS =
+private fun projectClassTransforms(classesTrackerKey: String) =
   toClassTransform(
-    { CodeExecutionTrackerTransform(it, CLASSES_TRACKER_KEY) },
+    { CodeExecutionTrackerTransform(it, classesTrackerKey) },
     ::SdkIntReplacer,
     { StringReplaceTransform(it, STRING_REPLACEMENTS) },
     { RepackageTransform(it, PACKAGES_TO_RENAME, INTERNAL_PACKAGE) },
@@ -197,7 +199,7 @@ object LibraryClassBinaryCache {
    * Wraps a `META-INF/services/` resource [originalUrl] in a synthetic `metainfservices:` [URL] whose stream rewrites `kotlin.*` and
    * `kotlinx.*` service provider implementation class names to start with [INTERNAL_PACKAGE] (`_layoutlib_._internal_.`).
    *
-   * Why this is needed: [DEPS_CLASS_TRANSFORMS] and [PROJECT_CLASS_TRANSFORMS] apply [RepackageTransform] to rename all `kotlin.*` and
+   * Why this is needed: [DEPS_CLASS_TRANSFORMS] and [projectClassTransforms] apply [RepackageTransform] to rename all `kotlin.*` and
    * `kotlinx.*` classes loaded from the module classpath into `_layoutlib_._internal_.kotlin(x).*` so they do not clash with the Kotlin
    * stdlib/coroutines bundled in the host JVM. When repackaged code calls `ServiceLoader.load(...)` (for example, `kotlinx.coroutines`
    * loading `MainDispatcherFactory`), `ServiceLoader` reads the text file under `META-INF/services/` and instantiates the listed
@@ -273,8 +275,11 @@ internal class DefaultLoader : DelegatingClassLoader.Loader, AutoCloseable {
   private val depsClassLoader: ClassLoader?
   private val projectClassLoader: ClassLoader
 
-  /** Fast constructor used by [StandaloneModuleClassLoaderManager] with a retained [WarmDepsClassLoader] parent. */
-  constructor(warmDepsParent: WarmDepsClassLoader, projectClassPath: List<String>) {
+  /**
+   * Fast constructor used by [StandaloneModuleClassLoaderManager] with a retained [WarmDepsClassLoader] parent, recording the project
+   * classes whose code runs under [classesTrackerKey] in [ClassesTracker].
+   */
+  constructor(warmDepsParent: WarmDepsClassLoader, projectClassPath: List<String>, classesTrackerKey: String) {
     this.warmDepsParent = warmDepsParent
     this.depsLoader = warmDepsParent.depsBytecodeLoader
     this.depsClassLoader = null
@@ -287,7 +292,7 @@ internal class DefaultLoader : DelegatingClassLoader.Loader, AutoCloseable {
     val parentLoader = ClassLoaderLoader(warmDepsParent)
     this.projectLoader =
       AsmTransformingLoader(
-        PROJECT_CLASS_TRANSFORMS,
+        projectClassTransforms(classesTrackerKey),
         projectClassLoaderLoader,
         PseudoClassLocatorForLoader(sequenceOf(projectClassLoaderLoader, depsLoader, parentLoader), warmDepsParent),
         asmFlags = ClassWriter.COMPUTE_MAXS,
@@ -307,7 +312,7 @@ internal class DefaultLoader : DelegatingClassLoader.Loader, AutoCloseable {
     val projectClassLoaderLoader = NameRemapperLoader(projectClassLoaderLoaderRaw, ON_DISK_LOOKUP)
     this.projectLoader =
       AsmTransformingLoader(
-        PROJECT_CLASS_TRANSFORMS,
+        projectClassTransforms(CLASSES_TRACKER_KEY),
         projectClassLoaderLoader,
         PseudoClassLocatorForLoader(listOfNotNull(projectClassLoaderLoader, depsLoader, parentLoader).asSequence(), parent),
         asmFlags = ClassWriter.COMPUTE_MAXS,

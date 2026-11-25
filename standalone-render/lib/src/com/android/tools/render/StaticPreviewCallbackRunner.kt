@@ -341,6 +341,13 @@ internal class RenderThreadTimeoutState {
     timedOutPreview = null
   }
 
+  /**
+   * Whether the render thread may still run the work of a preview that timed out: the next preview must probe it first, or it is poisoned
+   * by work that has not finished yet. Does not probe or block.
+   */
+  @Synchronized
+  fun mayBeBlocked(): Boolean = timedOutPreview != null || (poisonedByPreview != null && pendingProbe?.completedNormally() != true)
+
   @VisibleForTesting
   @Synchronized
   fun reset() {
@@ -440,6 +447,13 @@ internal class StaticPreviewCallbackRunner(
   @Volatile
   var unrecoveredRenderThreadReason: String? = null
     private set
+
+  /**
+   * Whether the render thread may still run the work of a preview that timed out, in this request or an earlier one, unlike
+   * [unrecoveredRenderThreadReason], which is only set by the first probe of a request. Does not probe or block.
+   */
+  val renderThreadMayBeBlocked: Boolean
+    get() = timeoutState.mayBeBlocked()
 
   /**
    * Checks whether a previous preview's timed-out work is still blocking the single layoutlib render thread.

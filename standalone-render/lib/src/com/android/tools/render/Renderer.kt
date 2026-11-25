@@ -45,6 +45,7 @@ import com.android.tools.rendering.RenderLogger
 import com.android.tools.rendering.RenderResult
 import com.android.tools.rendering.RenderService
 import com.android.tools.rendering.RenderTask
+import com.android.tools.rendering.classloading.ClassesTracker
 import com.android.tools.rendering.compose.ComposeViewInfo
 import com.android.tools.rendering.compose.parseViewInfo
 import com.android.tools.rendering.compose.supportedComposePreviewDeviceSpecParameters
@@ -274,10 +275,27 @@ internal constructor(
    * freshly while keeping the warm Layoutlib environment and external library classes intact.
    */
   fun refreshClassPath(newClassPath: List<String>, newProjectClassPath: List<String>) {
+    replaceModuleClassLoader(newRequest = true) { moduleClassLoaderManager.refreshClassPath(newClassPath, newProjectClassPath) }
+  }
+
+  /**
+   * Replaces the module classloader with a fresh one for the same classpath, so that the next render does not see the static state left by
+   * the previous ones (such as initialized classes and caches). Unlike [refreshClassPath], it does not scan the project classes again, so
+   * it is meant for renders of the same batch.
+   */
+  fun renewProjectClassLoader() {
+    replaceModuleClassLoader(newRequest = false) { moduleClassLoaderManager.renewSharedClassLoader() }
+  }
+
+  /**
+   * Disposes the finished renders, replaces the module classloader with [retire], which returns the retired one, and cleans up after it.
+   * [newRequest] starts a new request for [callbackRunner], which then probes the render thread again.
+   */
+  private fun replaceModuleClassLoader(newRequest: Boolean, retire: () -> DefaultModuleClassLoader?) {
     awaitFutures(snapshotInFlightDisposals(), DISPOSAL_DRAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS, "in-flight preview disposals")
     disposePendingRenderTasks()
     awaitOutstandingDisposals()
-    val retiredClassLoader = moduleClassLoaderManager.refreshClassPath(newClassPath, newProjectClassPath)
+    val retiredClassLoader = retire()
     val hasNewlyRetired = collectRetiredClassLoaders()
     (retiredClassLoader?.parent as? WarmDepsClassLoader)?.let { warmParent ->
       if (!warmParent.isClosed) {
@@ -291,7 +309,33 @@ internal constructor(
         }
       }
     }
-    callbackRunner.onRefreshClassPath()
+    if (newRequest) callbackRunner.onRefreshClassPath()
+  }
+
+  /**
+   * Forgets the project classes whose code ran so far (see [executedProjectClasses]). Call it before rendering a preview to record the
+   * classes of that preview only.
+   */
+  fun clearExecutedProjectClasses() {
+    ClassesTracker.clear(moduleClassLoaderManager.classesTrackerKey)
+  }
+
+  /**
+   * The internal names of the project classes whose code ran (a method was called or a field was accessed) since the last
+   * [clearExecutedProjectClasses], for example `com/example/HomeScreenKt`, as well as the owners (including library classes) of fields
+   * accessed by project code. Waits for in-flight render disposals when the render thread is not blocked so disposal hooks are included;
+   * code that runs on other threads after a render returns (for example a coroutine on `Dispatchers.Default`) may be recorded later.
+   */
+  fun executedProjectClasses(): Set<String> {
+    if (!renderThreadMayBeBlocked) {
+      awaitFutures(
+        snapshotInFlightDisposals(),
+        END_OF_BATCH_IN_FLIGHT_TIMEOUT_MS,
+        TimeUnit.MILLISECONDS,
+        "in-flight preview disposals",
+      )
+    }
+    return ClassesTracker.getClasses(moduleClassLoaderManager.classesTrackerKey)
   }
 
   /**
@@ -321,6 +365,13 @@ internal constructor(
       extractTimeoutBudgetMs(timeout, TimeUnit.SECONDS.toMillis(RENDER_TIMEOUT_SECONDS)),
     )
   }
+
+  /**
+   * Whether Layoutlib's single render thread may still run the work of a preview that timed out, in this request or an earlier one, so that
+   * replacing the module classloader could wait for the disposal of its render. Does not probe or block.
+   */
+  val renderThreadMayBeBlocked: Boolean
+    get() = callbackRunner.renderThreadMayBeBlocked
 
   /**
    * The `spec:` device string parameter names supported by the project's `androidx.compose.ui:ui-tooling`, see

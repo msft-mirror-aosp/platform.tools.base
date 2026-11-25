@@ -18,6 +18,7 @@ package com.android.tools.render
 
 import com.android.annotations.concurrency.GuardedBy
 import com.android.layoutlib.LayoutlibClassLoader
+import com.android.tools.rendering.classloading.ClassesTracker
 import com.android.tools.rendering.classloading.FilteringClassLoader
 import com.android.tools.rendering.classloading.FirewalledResourcesClassLoader
 import com.android.tools.rendering.classloading.ModuleClassLoader
@@ -25,6 +26,7 @@ import com.android.tools.rendering.classloading.ModuleClassLoaderManager
 import com.intellij.openapi.module.Module
 import com.intellij.util.containers.ContainerUtil
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -54,6 +56,8 @@ class StandaloneModuleClassLoaderManager(
   companion object {
     /** Maximum number of distinct wrapped parent [WarmDepsClassLoader] instances retained per manager. */
     private const val MAX_WARM_DEPS_LOADERS = 4
+
+    private val nextClassesTrackerId = AtomicLong()
     /**
      * Canonical wrapped parent [ClassLoader] for the standard standalone rendering hierarchy: `FirewalledResourcesClassLoader ->
      * FilteringClassLoader -> LayoutlibClassLoader -> host ClassLoader`.
@@ -105,14 +109,21 @@ class StandaloneModuleClassLoaderManager(
     }
   }
 
+  /**
+   * The key under which the project classloaders of this manager record the project classes whose code runs in [ClassesTracker]. It is
+   * unique to this manager, so that renders of other managers running at the same time do not add to or clear the classes of this one.
+   */
+  internal val classesTrackerKey: String = "standalone-render-${nextClassesTrackerId.incrementAndGet()}"
+
   private val sharedClassLoadersLock = ReentrantLock()
   @GuardedBy("sharedClassLoadersLock") private var currentSharedClassLoader: DefaultModuleClassLoader? = null
   @GuardedBy("sharedClassLoadersLock") private var refreshGeneration: Long = 1L
   @GuardedBy("sharedClassLoadersLock") private var cachedProjectScan: ProjectClassPathScan? = null
   @GuardedBy("sharedClassLoadersLock") private var cachedProjectScanGeneration: Long = 0L
-  @GuardedBy("sharedClassLoadersLock")
-  private val warmDepsClassLoaders = LinkedHashMap<ClassLoader, WarmDepsClassLoader>(4, 0.75f, true)
+  @GuardedBy("sharedClassLoadersLock") private val warmDepsClassLoaders = LinkedHashMap<ClassLoader, WarmDepsClassLoader>(4, 0.75f, true)
   @GuardedBy("sharedClassLoadersLock") private val pendingRetiredClassLoaders = ArrayList<WeakReference<ClassLoader>>()
+  /** The [refreshGeneration] of the last [renewSharedClassLoader] call. */
+  @GuardedBy("sharedClassLoadersLock") private var renewedAtGeneration: Long = 0L
 
   @GuardedBy("sharedClassLoadersLock")
   private fun recordRetiredClassLoaderLocked(loader: ClassLoader?) {
@@ -136,7 +147,9 @@ class StandaloneModuleClassLoaderManager(
     }
   }
 
-  /** Disposes the active shared [DefaultModuleClassLoader] and retained [WarmDepsClassLoader]s (if any), and clears wrapped parent caches. */
+  /**
+   * Disposes the active shared [DefaultModuleClassLoader] and retained [WarmDepsClassLoader]s (if any), and clears wrapped parent caches.
+   */
   override fun close() {
     closeAndReturnRetired()
   }
@@ -163,6 +176,7 @@ class StandaloneModuleClassLoaderManager(
     // Clear soft-valued wrapper entries because each value (FirewalledResourcesClassLoader ->
     // FilteringClassLoader -> parent) holds a strong reference back to its key.
     wrappedParents.clear()
+    ClassesTracker.clear(classesTrackerKey)
     return retired
   }
 
@@ -189,6 +203,24 @@ class StandaloneModuleClassLoaderManager(
     }
   }
 
+  /**
+   * Disposes the current per-RPC [DefaultModuleClassLoader] so the next render creates a fresh one for the same [classPath] and
+   * [projectClassPath], like [refreshClassPath] but reusing the scan of the project classes of the last refresh, and returns the retired
+   * [DefaultModuleClassLoader] (if any).
+   */
+  internal fun renewSharedClassLoader(): DefaultModuleClassLoader? {
+    return sharedClassLoadersLock.withLock {
+      val prev = currentSharedClassLoader
+      prev?.dispose()
+      recordRetiredClassLoaderLocked(prev)
+      currentSharedClassLoader = null
+      if (prev != null) {
+        renewedAtGeneration = refreshGeneration
+      }
+      prev
+    }
+  }
+
   @GuardedBy("sharedClassLoadersLock")
   private fun getOrCreateWarmDepsClassLoaderLocked(
     wrappedParent: ClassLoader,
@@ -196,7 +228,12 @@ class StandaloneModuleClassLoaderManager(
     currentProjectClassPath: List<String>,
   ): WarmDepsClassLoader {
     val existing = warmDepsClassLoaders[wrappedParent]
-    if (existing != null && currentSharedClassLoader != null && existing.verifiedAtGeneration == refreshGeneration) {
+    // Verified for the current shared classloader, or for the one renewSharedClassLoader replaced since the last refresh.
+    if (
+      existing != null &&
+        existing.verifiedAtGeneration == refreshGeneration &&
+        (currentSharedClassLoader != null || renewedAtGeneration == refreshGeneration)
+    ) {
       return existing
     }
     val stableDeps = LibraryClassBinaryCache.computeStableDepsClassPath(currentClassPath, currentProjectClassPath)
@@ -217,11 +254,7 @@ class StandaloneModuleClassLoaderManager(
         libraryIdentities = state.libraryIdentities,
         projectRSignature = projectScan.rSignature,
       )
-    if (
-      existing != null &&
-        existing.key == desiredKey &&
-        projectScan.nonRClassNames.none { existing.hasLoadedOnDiskClass(it) }
-    ) {
+    if (existing != null && existing.key == desiredKey && projectScan.nonRClassNames.none { existing.hasLoadedOnDiskClass(it) }) {
       existing.projectNonRClasses = projectScan.nonRClassNames
       existing.verifiedAtGeneration = refreshGeneration
       return existing
@@ -259,7 +292,7 @@ class StandaloneModuleClassLoaderManager(
     val wrapped = wrapParent(parent)
     return sharedClassLoadersLock.withLock {
       val warmDeps = getOrCreateWarmDepsClassLoaderLocked(wrapped, classPath, projectClassPath)
-      DefaultModuleClassLoader(warmDeps, projectClassPath)
+      DefaultModuleClassLoader(warmDeps, projectClassPath, classesTrackerKey)
     }
   }
 
@@ -303,5 +336,6 @@ class StandaloneModuleClassLoaderManager(
       warmDepsClassLoaders.clear()
     }
     wrappedParents.clear()
+    ClassesTracker.clear(classesTrackerKey)
   }
 }
