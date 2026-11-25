@@ -530,6 +530,7 @@ internal constructor(
         showDecorations = showDecorations,
         transparentBackground = previewElement.transparentBackground,
         expandToContent = previewElement.expandToContent,
+        xmlLayoutResolver = previewElement::resolveXmlLayout,
       )
 
     return renderResolvedLayouts(renderRequest, configuration.renderImage, idAllocator.basePreviewName)
@@ -722,10 +723,11 @@ internal constructor(
     return request.xmlLayoutsProvider().map {
       val configuration = baseConfiguration.clone()
       request.configurationModifier(configuration)
+      val xmlLayout = request.xmlLayoutResolver?.invoke(ResolvedScreenshotLayout(it), configuration) ?: it
       configuration to
         render(
           configuration,
-          it,
+          xmlLayout,
           renderImage,
           allowShowDecorations = request.showDecorations,
           transparentBackground = request.transparentBackground,
@@ -782,10 +784,11 @@ internal constructor(
         warningLogged = true
         logger.log(Level.WARNING, "Preview $previewName: $warning")
       }
+      val xmlLayout = request.xmlLayoutResolver?.invoke(it, configuration) ?: it.xmlLayout
       val renderResult =
         render(
           configuration,
-          it.xmlLayout,
+          xmlLayout,
           renderImage,
           executeCallbacks = true,
           previewName = layoutPreviewName,
@@ -795,7 +798,7 @@ internal constructor(
           renderingMode = expandSettings?.axis?.renderingMode,
           warning = warning,
         )
-      Triple(configuration, renderResult, it.copy(expandSettings = expandSettings))
+      Triple(configuration, renderResult, it.copy(xmlLayout = xmlLayout, expandSettings = expandSettings))
     }
   }
 

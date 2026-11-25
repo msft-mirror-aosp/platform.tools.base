@@ -172,4 +172,187 @@ class LayoutScreenshotTest {
     assertInvalid(methodFQN = "R.layout.missing", expectedMessage = "Layout resource '@layout/missing' not found")
     assertInvalid(params = mapOf("showBackground" to "yes"), expectedMessage = "Invalid showBackground 'yes': expected true or false")
   }
+
+  @Test
+  fun toPreviewElement_wrapsMergeLayoutsWithValidParentTag() {
+    val resFolder = tmpFolder.newFolder("res_merge")
+    val badTags =
+      listOf(
+        " ",
+        "merge",
+        "include",
+        "view",
+        "fragment",
+        "requestFocus",
+        "Linear Layout",
+        "foo&gt;&lt;bar",
+        "com.example.Outer\$Inner",
+        ".LinearLayout",
+        "€Layout",
+      )
+    File(resFolder, "layout")
+      .apply { mkdirs() }
+      .apply {
+        resolve("merge_linear.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="android.widget.LinearLayout"
+                android:orientation="vertical"
+                android:padding="8dp">
+              <View android:layout_width="10dp" android:layout_height="10dp" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        resolve("merge_sized.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="LinearLayout"
+                android:layout_width="wrap_content"
+                tools:layout_height="120dp">
+              <View android:layout_width="10dp" android:layout_height="10dp" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        resolve("merge_custom_ns.xml")
+          .writeText(
+            """
+            <merge xmlns:a="http://schemas.android.com/apk/res/android"
+                xmlns:app="http://schemas.android.com/apk/res-auto"
+                xmlns:t="http://schemas.android.com/tools"
+                t:parentTag="androidx.constraintlayout.widget.ConstraintLayout"
+                a:padding="4dp"
+                app:layoutDescription="@xml/scene">
+              <View a:layout_width="10dp" a:layout_height="10dp" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        resolve("merge_plain.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android">
+              <View android:layout_width="10dp" android:layout_height="10dp" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        for ((index, badTag) in badTags.withIndex()) {
+          resolve("merge_bad_$index.xml")
+            .writeText(
+              """
+              <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                  xmlns:tools="http://schemas.android.com/tools"
+                  tools:parentTag="$badTag">
+                <View android:layout_width="10dp" android:layout_height="10dp" />
+              </merge>
+              """
+                .trimIndent()
+            )
+        }
+        resolve("merge_shadowed_android.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://example.com/custom"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="LinearLayout">
+              <View />
+            </merge>
+            """
+              .trimIndent()
+          )
+        resolve("merge_tools_unset.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="LinearLayout"
+                tools:orientation="vertical"
+                android:orientation="horizontal"
+                android:background="#FF0000"
+                tools:background=""
+                tools:layout_width=""
+                android:layout_height="wrap_content"
+                tools:layout_height="">
+              <View android:layout_width="10dp" android:layout_height="10dp" />
+            </merge>
+            """
+              .trimIndent()
+          )
+      }
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        resourceDirs = listOf(resFolder.absolutePath),
+        namespace = "com.example.app",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+      .bootstrap()
+      .use { renderer ->
+        fun xmlOf(name: String): String =
+          LayoutScreenshot(methodFQN = "R.layout.$name", previewId = name).toPreviewElement(renderer.module).xml()
+
+        val linearXml = xmlOf("merge_linear")
+        assertThat(linearXml).contains("<android.widget.LinearLayout")
+        assertThat(linearXml).contains("""android:layout_width="match_parent"""")
+        assertThat(linearXml).contains("""android:layout_height="match_parent"""")
+        assertThat(linearXml).contains("""android:orientation="vertical"""")
+        assertThat(linearXml).contains("""android:padding="8dp"""")
+        assertThat(linearXml).contains("""<include layout="@layout/merge_linear" />""")
+        assertThat(linearXml).contains("</android.widget.LinearLayout>")
+        assertThat(linearXml).doesNotContain("parentTag")
+
+        val sizedXml = xmlOf("merge_sized")
+        assertThat(sizedXml).contains("<LinearLayout")
+        assertThat(sizedXml).contains("""android:layout_width="wrap_content"""")
+        assertThat(sizedXml).contains("""tools:layout_height="120dp"""")
+        // Only the outer FrameLayout has match_parent; LinearLayout keeps its own width/height.
+        assertThat(sizedXml.substringAfter("<LinearLayout")).doesNotContain("match_parent")
+
+        val customNsXml = xmlOf("merge_custom_ns")
+        assertThat(customNsXml.substringBefore("<androidx.constraintlayout.widget.ConstraintLayout"))
+          .contains("""xmlns:a="http://schemas.android.com/apk/res/android"""")
+        assertThat(customNsXml.substringBefore("<androidx.constraintlayout.widget.ConstraintLayout"))
+          .contains("""xmlns:app="http://schemas.android.com/apk/res-auto"""")
+        assertThat(customNsXml.substringBefore("<androidx.constraintlayout.widget.ConstraintLayout"))
+          .contains("""xmlns:t="http://schemas.android.com/tools"""")
+        assertThat(customNsXml).contains("<androidx.constraintlayout.widget.ConstraintLayout")
+        assertThat(customNsXml).contains("""a:padding="4dp"""")
+        assertThat(customNsXml).contains("""app:layoutDescription="@xml/scene"""")
+        assertThat(customNsXml).doesNotContain("parentTag")
+
+        val shadowedXml = xmlOf("merge_shadowed_android")
+        assertThat(shadowedXml.substringBefore("<LinearLayout")).contains("""xmlns:_android="http://schemas.android.com/apk/res/android"""")
+        assertThat(shadowedXml).contains("""_android:layout_width="match_parent"""")
+        assertThat(shadowedXml).contains("""_android:layout_height="match_parent"""")
+
+        val unsetXml = xmlOf("merge_tools_unset")
+        val mergeParentXml = unsetXml.substringAfter("<LinearLayout")
+        assertThat(mergeParentXml).contains("""tools:orientation="vertical"""")
+        assertThat(mergeParentXml).doesNotContain("""android:orientation""")
+        assertThat(mergeParentXml).doesNotContain("background")
+        assertThat(mergeParentXml).contains("""android:layout_width="match_parent"""")
+        assertThat(mergeParentXml).doesNotContain("""tools:layout_width""")
+        assertThat(mergeParentXml).contains("""android:layout_height="match_parent"""")
+        assertThat(mergeParentXml).doesNotContain("wrap_content")
+        assertThat(mergeParentXml).doesNotContain("""tools:layout_height""")
+
+        val plainXml = xmlOf("merge_plain")
+        assertThat(plainXml).contains("  <include layout=\"@layout/merge_plain\" />")
+
+        for (index in badTags.indices) {
+          val badXml = xmlOf("merge_bad_$index")
+          assertThat(badXml).contains("  <include layout=\"@layout/merge_bad_$index\" />")
+          assertThat(badXml).doesNotContain("parentTag")
+        }
+      }
+  }
 }

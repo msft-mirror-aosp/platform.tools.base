@@ -16,6 +16,7 @@
 
 package com.android.tools.render.common
 
+import com.android.tools.configurations.Configuration
 import com.android.tools.preview.ConfigurablePreviewElement
 import com.android.tools.preview.config.ExpandSettings
 import com.android.tools.preview.config.parseExpandSettings
@@ -62,4 +63,12 @@ interface ScreenshotPreviewElement : ConfigurablePreviewElement<Unit> {
    * By default, wraps each XML layout from [resolveXmlLayouts] with a null display name.
    */
   fun resolveLayouts(): Sequence<ResolvedScreenshotLayout> = resolveXmlLayouts().map { ResolvedScreenshotLayout(it) }
+
+  /**
+   * Returns the XML layout to render for [layout] under [configuration].
+   *
+   * By default, returns [ResolvedScreenshotLayout.xmlLayout]. Implementations whose wrapper XML depends on configuration-selected
+   * resources (such as `<merge tools:parentTag>` layouts with qualifier variants) can override this.
+   */
+  fun resolveXmlLayout(layout: ResolvedScreenshotLayout, configuration: Configuration): String = layout.xmlLayout
 }

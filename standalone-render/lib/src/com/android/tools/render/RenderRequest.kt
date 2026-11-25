@@ -30,26 +30,33 @@ import com.android.tools.render.common.ResolvedScreenshotLayout
  * @param showDecorations Whether to render device system decorations (status/navigation bars, device frame).
  * @param transparentBackground Whether to render without the window background.
  * @param expandToContent Whether to expand the rendered canvas to fit the root view's bounds when decorations are disabled.
+ * @param xmlLayoutResolver Optional configuration-aware XML resolver for each [ResolvedScreenshotLayout]. When null,
+ *   [ResolvedScreenshotLayout.xmlLayout] is used directly.
  */
-class RenderRequest(
+class RenderRequest
+@JvmOverloads
+constructor(
   val configurationModifier: Configuration.() -> Unit,
   val xmlLayoutsProvider: () -> Sequence<String>,
   val resolvedLayoutsProvider: (() -> Sequence<ResolvedScreenshotLayout>)? = null,
   val showDecorations: Boolean = false,
   val transparentBackground: Boolean = false,
   val expandToContent: Boolean = false,
+  val xmlLayoutResolver: ((ResolvedScreenshotLayout, Configuration) -> String)? = null,
 ) {
   companion object {
     /**
      * Creates a [RenderRequest] from a [resolvedLayoutsProvider], automatically deriving [xmlLayoutsProvider] by extracting
      * [ResolvedScreenshotLayout.xmlLayout] from each layout.
      */
+    @JvmOverloads
     fun withResolvedLayouts(
       configurationModifier: Configuration.() -> Unit,
       resolvedLayoutsProvider: () -> Sequence<ResolvedScreenshotLayout>,
       showDecorations: Boolean = false,
       transparentBackground: Boolean = false,
       expandToContent: Boolean = false,
+      xmlLayoutResolver: ((ResolvedScreenshotLayout, Configuration) -> String)? = null,
     ): RenderRequest =
       RenderRequest(
         configurationModifier,
@@ -58,6 +65,7 @@ class RenderRequest(
         showDecorations,
         transparentBackground,
         expandToContent,
+        xmlLayoutResolver,
       )
   }
 }

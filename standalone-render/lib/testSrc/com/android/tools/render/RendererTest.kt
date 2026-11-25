@@ -4141,6 +4141,174 @@ class RendererTest {
   }
 
   @Test
+  fun testRenderLayoutScreenshot_honorsMergeParentTag() {
+    val resFolder = tmpFolder.newFolder("res_layout_merge_parent")
+    File(resFolder, "layout")
+      .apply { mkdirs() }
+      .apply {
+        // Uses non-default tools:orientation="vertical" (declared before android:orientation="horizontal") and tools:layout_height
+        // to verify xmlns:tools hoisting and tools: override precedence end-to-end.
+        resolve("merge_linear.xml")
+          .writeText(
+            """
+            <merge xmlns:a="http://schemas.android.com/apk/res/android"
+                xmlns:t="http://schemas.android.com/tools"
+                t:parentTag="android.widget.LinearLayout"
+                t:orientation="vertical"
+                a:orientation="horizontal"
+                a:background="#FF0000FF"
+                a:layout_width="wrap_content"
+                t:layout_height="120dp">
+                <View a:layout_width="20dp" a:layout_height="20dp" a:background="#FFFF0000" />
+                <View a:layout_width="20dp" a:layout_height="20dp" a:background="#FF00FF00" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        resolve("merge_or_frame.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="LinearLayout"
+                tools:orientation="vertical">
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FFFF0000" />
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FF00FF00" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        resolve("merge_unset_attr.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="LinearLayout"
+                android:orientation="vertical"
+                tools:orientation=""
+                android:background="#FF0000FF"
+                tools:background="">
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FFFF0000" />
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FF00FF00" />
+            </merge>
+            """
+              .trimIndent()
+          )
+      }
+    File(resFolder, "layout-land")
+      .apply { mkdirs() }
+      .apply {
+        resolve("merge_linear.xml")
+          .writeText(
+            """
+            <merge xmlns:android="http://schemas.android.com/apk/res/android"
+                xmlns:tools="http://schemas.android.com/tools"
+                tools:parentTag="LinearLayout"
+                android:orientation="horizontal">
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FFFF0000" />
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FF00FF00" />
+            </merge>
+            """
+              .trimIndent()
+          )
+        // Non-merge qualifier variant: children overlap in FrameLayout so green covers red at (20, 20).
+        resolve("merge_or_frame.xml")
+          .writeText(
+            """
+            <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent">
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FFFF0000" />
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FF00FF00" />
+            </FrameLayout>
+            """
+              .trimIndent()
+          )
+      }
+
+    val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+    RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        resourceDirs = listOf(resFolder.absolutePath),
+        namespace = "com.example.app",
+        classPath = emptyList(),
+        projectClassPath = emptyList(),
+        layoutlibPath = layoutlibPath.absolutePathString(),
+      )
+      .bootstrap()
+      .use { renderer ->
+        val outputDir = tmpFolder.newFolder("out_merge_parent")
+        fun renderLayout(name: String, device: String, id: String): BufferedImage {
+          val result =
+            renderer
+              .render(
+                LayoutScreenshot(
+                  methodFQN = "R.layout.$name",
+                  previewParams = mapOf("device" to device, "backgroundColor" to "#FFFFFFFF"),
+                  previewId = id,
+                ),
+                outputDir.absolutePath,
+              )
+              .single()
+          assertThat(result.error).isNull()
+          return ImageIO.read(File(outputDir, result.imagePath))
+        }
+
+        // Portrait (320dpi => 2px/dp): t:orientation="vertical" overrides a:orientation="horizontal", stacking red above green.
+        val portrait = renderLayout("merge_linear", "spec:width=200px,height=300px,dpi=320", "merge_portrait")
+        assertThat(portrait.getRGB(20, 20)).isEqualTo(0xFFFF0000.toInt())
+        assertThat(portrait.getRGB(20, 60)).isEqualTo(0xFF00FF00.toInt())
+        // t:layout_height="120dp" (240px) fills blue below the children and stops before y=260; wrap_content stops before x=60.
+        assertThat(portrait.getRGB(20, 200)).isEqualTo(0xFF0000FF.toInt())
+        assertThat(portrait.getRGB(20, 260)).isEqualTo(0xFFFFFFFF.toInt())
+        assertThat(portrait.getRGB(60, 20)).isEqualTo(0xFFFFFFFF.toInt())
+
+        // Landscape selects layout-land/merge_linear.xml with horizontal LinearLayout: red sits left of green.
+        val landscape = renderLayout("merge_linear", "spec:width=300px,height=200px,dpi=320", "merge_landscape")
+        assertThat(landscape.getRGB(20, 20)).isEqualTo(0xFFFF0000.toInt())
+        assertThat(landscape.getRGB(60, 20)).isEqualTo(0xFF00FF00.toInt())
+        assertThat(landscape.getRGB(20, 60)).isEqualTo(0xFFFFFFFF.toInt())
+
+        // Portrait uses <merge tools:parentTag="LinearLayout" tools:orientation="vertical">; landscape switches to non-merge FrameLayout.
+        val variantPortrait = renderLayout("merge_or_frame", "spec:width=200px,height=300px,dpi=320", "variant_portrait")
+        assertThat(variantPortrait.getRGB(20, 20)).isEqualTo(0xFFFF0000.toInt())
+        assertThat(variantPortrait.getRGB(20, 60)).isEqualTo(0xFF00FF00.toInt())
+        val variantLandscape = renderLayout("merge_or_frame", "spec:width=300px,height=200px,dpi=320", "variant_landscape")
+        assertThat(variantLandscape.getRGB(20, 20)).isEqualTo(0xFF00FF00.toInt())
+        assertThat(variantLandscape.getRGB(20, 60)).isEqualTo(0xFFFFFFFF.toInt())
+
+        // tools:orientation="" unsets android:orientation="vertical" (falling back to horizontal) and tools:background="" unsets blue.
+        val unsetAttr = renderLayout("merge_unset_attr", "spec:width=300px,height=200px,dpi=320", "merge_unset_attr")
+        assertThat(unsetAttr.getRGB(20, 20)).isEqualTo(0xFFFF0000.toInt())
+        assertThat(unsetAttr.getRGB(60, 20)).isEqualTo(0xFF00FF00.toInt())
+        assertThat(unsetAttr.getRGB(20, 60)).isEqualTo(0xFFFFFFFF.toInt())
+
+        val resolvedRequest =
+          RenderRequest(
+            configurationModifier = {},
+            xmlLayoutsProvider = { sequenceOf("<FrameLayout/>") },
+            xmlLayoutResolver = { _, _ ->
+              """
+              <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+                  android:layout_width="match_parent" android:layout_height="match_parent">
+                <View android:layout_width="20dp" android:layout_height="20dp" android:background="#FF123456" />
+              </FrameLayout>
+              """
+                .trimIndent()
+            },
+          )
+        val (_, resolvedResult) = renderer.render(resolvedRequest, renderImage = true).single()
+        try {
+          assertThat(resolvedResult.renderResult.status).isEqualTo(Result.Status.SUCCESS)
+          assertThat(resolvedResult.renderedImage.copy?.getRGB(10, 10)).isEqualTo(0xFF123456.toInt())
+        } finally {
+          Disposer.dispose(resolvedResult)
+        }
+      }
+  }
+
+  @Test
   fun testRenderLayoutScreenshot_invalidParametersReturnErrors() {
     val resFolder = tmpFolder.newFolder("res_layout_invalid")
     File(resFolder, "layout")
