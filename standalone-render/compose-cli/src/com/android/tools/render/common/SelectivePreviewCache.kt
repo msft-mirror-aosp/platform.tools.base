@@ -61,8 +61,15 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
     val files: Map<String, ByteArray>,
     /** The SHA-256 digests of the `.class` files of the project classes the render depended on, by internal class name. */
     val classDigests: Map<String, String>,
+    /**
+     * The classes of [classDigests] the render depended on through its own code, unlike the ones it depended on only because their code ran
+     * before it in the same project classloader.
+     */
+    val ownClasses: Set<String>,
     /** Internal names of referenced classes that were absent from the project classpath when the render was cached. */
     val missingClasses: Set<String>,
+    /** The classes of [missingClasses] referenced through the render's own code rather than only through earlier renders. */
+    val ownMissingClasses: Set<String>,
   ) {
     val sizeBytes: Long = files.values.sumOf { it.size.toLong() }
   }
@@ -89,6 +96,18 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
       discoverPreviews = screenshot.discoverPreviews,
       configuration = configuration,
     )
+  }
+
+  /** What [Batch.reuse] found for a screenshot. */
+  sealed class Reuse {
+    /** The cached render was reused, with these [results]. */
+    class Hit(val results: List<PreviewScreenshotResult>) : Reuse()
+
+    /**
+     * There is no reusable render. [isolate] when the cached render only depended on changed classes because their code ran before it in
+     * the same project classloader: rendered in a fresh one, its next render does not depend on them anymore.
+     */
+    data class Miss(val isolate: Boolean) : Reuse()
   }
 
   /** Starts a batch rendered with [projectClassPath], before rendering any of its previews. Must be closed. */
@@ -119,30 +138,44 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
     private val initialExistingEntries = BooleanArray(projectClassPath.size) { File(projectClassPath[it]).exists() }
 
     /**
-     * Writes the files of the cached render of [key] into [outputFolder] and returns its results, or returns `null` if there is no cached
-     * render of [key], if one of the classes it depended on changed, or if a previously missing referenced class appeared on the project
-     * classpath.
+     * Writes the files of the cached render of [key] into [outputFolder] and returns its results in a [Reuse.Hit], or returns a
+     * [Reuse.Miss] if there is no cached render of [key], if one of the classes it depended on changed, or if a previously missing
+     * referenced class appeared on the project classpath.
      */
-    fun reuse(key: Key, outputFolder: String): List<PreviewScreenshotResult>? {
-      val entry = synchronized(lock) { entries[key] } ?: return null
-      if (
-        !entry.classDigests.all { (className, digest) -> classFiles.resolve(className)?.digest == digest } ||
-          entry.missingClasses.any { classFiles.contains(it) }
-      ) {
+    fun reuse(key: Key, outputFolder: String): Reuse {
+      val entry = synchronized(lock) { entries[key] } ?: return MISS
+      var changedEarlierClass = false
+      for ((className, digest) in entry.classDigests) {
+        if (classFiles.resolve(className)?.digest == digest) continue
+        if (className in entry.ownClasses) {
+          removeIfCurrent(key, entry)
+          return MISS
+        }
+        changedEarlierClass = true
+      }
+      for (className in entry.missingClasses) {
+        if (!classFiles.contains(className)) continue
+        if (className in entry.ownMissingClasses) {
+          removeIfCurrent(key, entry)
+          return MISS
+        }
+        changedEarlierClass = true
+      }
+      if (changedEarlierClass) {
         removeIfCurrent(key, entry)
-        return null
+        return Reuse.Miss(isolate = true)
       }
       val root = Paths.get(outputFolder).toAbsolutePath().normalize()
       try {
         for ((relativePath, bytes) in entry.files) {
-          val path = resolveInside(root, relativePath) ?: return null
+          val path = resolveInside(root, relativePath) ?: return MISS
           path.parent?.let { Files.createDirectories(it) }
           Files.write(path, bytes)
         }
       } catch (_: IOException) {
-        return null
+        return MISS
       }
-      return entry.results
+      return Reuse.Hit(entry.results)
     }
 
     /**
@@ -150,7 +183,8 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
      * classes whose code ran while rendering it, include the class of the preview method. Otherwise forgets any earlier render of [key].
      *
      * [earlierClasses] are the project classes whose code ran in the same project classloader before: the render may depend on the state
-     * they left, like the caches they filled.
+     * they left, like the caches they filled. When only classes it depends on through them change, a later batch renders it again alone in
+     * a fresh project classloader (see [Reuse.Miss.isolate]).
      */
     fun store(
       key: Key,
@@ -232,15 +266,18 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
       // The preview method runs in its class: if that class was not recorded, the recorded classes are incomplete.
       if (previewClass !in executed) return null
       val earlier = earlierClasses.mapTo(HashSet()) { ProjectClassClosure.normalizeClassName(it) }
-      val roots =
-        executed + earlier + listOfNotNull(previewClass, key.previewWrapperFqn?.let { ProjectClassClosure.normalizeClassName(it) })
+      val ownRoots = executed + listOfNotNull(previewClass, key.previewWrapperFqn?.let { ProjectClassClosure.normalizeClassName(it) })
       val closureFinder = ProjectClassClosure(classFiles, classSummaries)
-      val closure = closureFinder.compute(roots, previewClass, previewMethod) ?: return null
+      val ownClosure = closureFinder.compute(ownRoots, previewClass, previewMethod) ?: return null
+      val ownMissingClasses = closureFinder.missingClasses.toSet()
+      val earlierRoots = earlier.filter { it !in ownClosure }
+      val closure = if (earlierRoots.isEmpty()) ownClosure else closureFinder.expand(earlierRoots) ?: return null
+      val missingClasses = if (earlierRoots.isEmpty()) ownMissingClasses else closureFinder.missingClasses.toSet()
       // External classes (like `java/lang/Object` or `kotlin/Unit` in roots, annotations, or bytecode) are skipped by
       // ProjectClassClosure. A missing referenced class is only unsafe if a project classpath entry that could have held it changed or
       // disappeared mid-batch.
       val checkedMissingPackages = HashSet<String>()
-      for (className in closureFinder.missingClasses) {
+      for (className in missingClasses) {
         if (
           checkedMissingPackages.add(className.substringBeforeLast('/', "")) &&
             classFiles.wasShadowingEntryModifiedSince(className, startTime, initialExistingEntries)
@@ -258,7 +295,7 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
         }
         classDigests[className] = classFile.digest ?: return null
       }
-      return Entry(results, files, classDigests, closureFinder.missingClasses.toSet())
+      return Entry(results, files, classDigests, ownClosure, missingClasses, ownMissingClasses)
     }
 
     /**
@@ -299,6 +336,8 @@ internal class SelectivePreviewCache(private val maxEntries: Int = DEFAULT_MAX_E
   }
 
   companion object {
+    private val MISS = Reuse.Miss(isolate = false)
+
     const val DEFAULT_MAX_ENTRIES = 512
     const val DEFAULT_MAX_BYTES = 64L * 1024 * 1024
   }

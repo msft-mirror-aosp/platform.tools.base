@@ -225,13 +225,16 @@ private val RESULT_COMPARATOR: Comparator<PreviewScreenshotResult> =
     { it.displayName.orEmpty() },
   )
 
-/** The largest number of previews a batch renders for which each one gets a fresh project classloader (see [SelectivePreviewCache]). */
+/**
+ * The largest number of previews whose own project classes changed that a batch renders with a fresh project classloader each (see
+ * [SelectivePreviewCache]).
+ */
 private const val MAX_ISOLATED_RENDERS = 4
 
 /**
- * The number of previews that share a project classloader when a batch renders more than [MAX_ISOLATED_RENDERS] previews. Not more than
- * [MAX_ISOLATED_RENDERS], so that an edit that invalidates the previews of a single group, which depend on each other's classes, renders
- * them again in fresh classloaders.
+ * The number of previews that share a project classloader when a batch renders more than [MAX_ISOLATED_RENDERS] previews whose own project
+ * classes changed. Not more than [MAX_ISOLATED_RENDERS], so that an edit that invalidates the previews of a single group renders them again
+ * in fresh classloaders.
  */
 private const val RENDERS_PER_SHARED_CLASSLOADER = 4
 
@@ -517,7 +520,9 @@ internal constructor(
    * A render may depend on the state left in the project classloader by the earlier renders of the batch, like the caches they filled, so
    * each render is cached with the classes that ran before it in the same classloader. When the batch renders a few previews, the usual
    * case after an edit, each one gets a fresh project classloader, so that it depends on its own classes only. Otherwise, a fresh
-   * classloader for every preview would cost more than it saves, so groups of [RENDERS_PER_SHARED_CLASSLOADER] previews share one.
+   * classloader for every preview would cost more than it saves, so groups of [RENDERS_PER_SHARED_CLASSLOADER] previews share one, except
+   * the previews whose own classes did not change: they render again only because of the classes of the previews they followed, so each one
+   * gets a fresh classloader, and they do not depend on those classes anymore.
    */
   private fun renderAllSelectively(
     renderer: ManagedRenderer,
@@ -527,61 +532,68 @@ internal constructor(
     configuration: RenderConfiguration,
     refresher: ProjectClassLoaderRefresher,
   ): SelectiveRenderResults {
+    val rendered = HashMap<Int, List<PreviewScreenshotResult>>()
     var cacheHits = 0
     var renderedAny = false
-    val results =
-      cache.startBatch(projectClassPath).use { batch ->
-        val keys = screenshots.map { if (renderer.recordsExecutedProjectClasses) cache.keyOf(it, configuration) else null }
-        // Copy all the reusable results before rendering the others, whose new entries could evict them.
-        val reused = keys.map { key -> key?.let { batch.reuse(it, outputFolder) } }
-        cacheHits = reused.sumOf { it?.size ?: 0 }
-        val renders = reused.count { it == null }
-        renderedAny = renders > 0
-        val rendersPerClassLoader =
-          when {
-            !renderer.recordsExecutedProjectClasses -> Int.MAX_VALUE
-            renders <= MAX_ISOLATED_RENDERS -> 1
-            else -> RENDERS_PER_SHARED_CLASSLOADER
-          }
-        var rendersInClassLoader = 0
-        // The project classes whose code ran in the current project classloader, or null if they are unknown.
-        var classLoaderClasses: MutableSet<String>? = HashSet()
-        screenshots.indices.flatMap { index ->
-          reused[index]?.let {
-            return@flatMap it
-          }
-          val screenshot = screenshots[index]
-          val key = keys[index]
-          // Renewing waits for the disposal of the earlier renders on the render thread, which a render that timed out may still block.
-          if (rendersInClassLoader >= rendersPerClassLoader && !renderer.renderThreadMayBeBlocked) {
-            refresher.renew()
-            rendersInClassLoader = 0
-            classLoaderClasses = HashSet()
-          } else {
-            refresher.ensureFresh()
-            if (rendersInClassLoader > 0) {
-              // The code of the earlier renders may have kept running on other threads, like coroutines, and left more state.
-              val lateClasses = renderer.executedProjectClasses()
-              classLoaderClasses = if (lateClasses != null) classLoaderClasses?.apply { addAll(lateClasses) } else null
-            }
-          }
-          rendersInClassLoader++
-          renderer.clearExecutedProjectClasses()
-          val rendered = renderScreenshot(renderer, screenshot, outputFolder, configuration)
-          val executedClasses = renderer.executedProjectClasses()
-          val earlierClasses = classLoaderClasses
-          if (key != null) {
-            if (executedClasses != null && earlierClasses != null) {
-              batch.store(key, rendered, outputFolder, executedClasses, earlierClasses)
-            } else {
-              batch.remove(key)
-            }
-          }
-          classLoaderClasses = if (executedClasses != null) earlierClasses?.apply { addAll(executedClasses) } else null
-          rendered
+    cache.startBatch(projectClassPath).use { batch ->
+      val keys = screenshots.map { if (renderer.recordsExecutedProjectClasses) cache.keyOf(it, configuration) else null }
+      // Copy all the reusable results before rendering the others, whose new entries could evict them.
+      val reuses = keys.map { key -> key?.let { batch.reuse(it, outputFolder) } }
+      reuses.forEachIndexed { index, reuse ->
+        if (reuse is SelectivePreviewCache.Reuse.Hit) {
+          rendered[index] = reuse.results
+          cacheHits += reuse.results.size
         }
       }
-    return SelectiveRenderResults(results.sortedWith(RESULT_COMPARATOR), cacheHits, renderedAny)
+      val (isolatedRenders, groupedRenders) =
+        screenshots.indices.filter { it !in rendered }.partition { (reuses[it] as? SelectivePreviewCache.Reuse.Miss)?.isolate == true }
+      val isolated = isolatedRenders.toSet()
+      renderedAny = isolatedRenders.isNotEmpty() || groupedRenders.isNotEmpty()
+      val rendersPerClassLoader =
+        when {
+          !renderer.recordsExecutedProjectClasses -> Int.MAX_VALUE
+          groupedRenders.size <= MAX_ISOLATED_RENDERS -> 1
+          else -> RENDERS_PER_SHARED_CLASSLOADER
+        }
+      var rendersInClassLoader = 0
+      // The project classes whose code ran in the current project classloader, or null if they are unknown.
+      var classLoaderClasses: MutableSet<String>? = HashSet()
+      for (index in groupedRenders + isolatedRenders) {
+        val maxRenders = if (index in isolated) 1 else rendersPerClassLoader
+        // Renewing waits for the disposal of the earlier renders on the render thread, which a render that timed out may still block.
+        if (rendersInClassLoader >= maxRenders && !renderer.renderThreadMayBeBlocked) {
+          refresher.renew()
+          rendersInClassLoader = 0
+          classLoaderClasses = HashSet()
+        } else {
+          refresher.ensureFresh()
+          if (rendersInClassLoader > 0) {
+            // The code of the earlier renders may have kept running on other threads, like coroutines, and left more state.
+            val lateClasses = renderer.executedProjectClasses()
+            classLoaderClasses = if (lateClasses != null) classLoaderClasses?.apply { addAll(lateClasses) } else null
+          }
+        }
+        rendersInClassLoader++
+        renderer.clearExecutedProjectClasses()
+        val results = renderScreenshot(renderer, screenshots[index], outputFolder, configuration)
+        val executedClasses = renderer.executedProjectClasses()
+        val earlierClasses = classLoaderClasses
+        keys[index]?.let { key ->
+          if (executedClasses != null && earlierClasses != null) {
+            batch.store(key, results, outputFolder, executedClasses, earlierClasses)
+          } else {
+            batch.remove(key)
+          }
+        }
+        classLoaderClasses = if (executedClasses != null) earlierClasses?.apply { addAll(executedClasses) } else null
+        rendered[index] = results
+      }
+    }
+    return SelectiveRenderResults(
+      screenshots.indices.flatMap { rendered.getValue(it) }.sortedWith(RESULT_COMPARATOR),
+      cacheHits,
+      renderedAny,
+    )
   }
 
   /**

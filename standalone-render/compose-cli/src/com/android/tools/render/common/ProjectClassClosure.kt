@@ -36,7 +36,7 @@ import org.objectweb.asm.Opcodes
  * It does not follow the other methods of the classes, so that the previews of one file do not depend on each other's code. Code that runs
  * on other threads after the render (for example a coroutine on `Dispatchers.Default`) is not recorded, and does not change the image.
  *
- * Single use: [compute] may be called once per instance.
+ * Single use: [compute] may be called once per instance, followed by [expand] calls to include additional roots.
  */
 internal class ProjectClassClosure(
   private val classFiles: ProjectClassFiles,
@@ -55,6 +55,7 @@ internal class ProjectClassClosure(
   )
 
   private var computed = false
+  private var failed = false
 
   private val classes = LinkedHashSet<String>()
   private val _missingClasses = LinkedHashSet<String>()
@@ -84,24 +85,50 @@ internal class ProjectClassClosure(
     computed = true
     roots.forEach(::addClass)
     if (previewClass != null && previewMethodName != null) {
-      val summary = summaryOf(normalizeClassName(previewClass)) ?: return null
+      val summary = summaryOf(normalizeClassName(previewClass))
+      if (summary == null) {
+        failed = true
+        return null
+      }
       summary.methods.values.filter { it.name == previewMethodName }.forEach { method -> method.annotationTypes.forEach(::addClass) }
     }
+    return drain()
+  }
+
+  /**
+   * Expands the previously computed closure with [extraRoots] without re-walking classes already reached by [compute], or `null` if the
+   * expanded closure exceeds [maxClasses] classes or a class cannot be read.
+   */
+  fun expand(extraRoots: Collection<String>): Set<String>? {
+    check(computed && !failed) { "expand requires a successful compute call" }
+    extraRoots.forEach(::addClass)
+    return drain()
+  }
+
+  private fun drain(): Set<String>? {
     while (pendingClasses.isNotEmpty() || pendingMethods.isNotEmpty()) {
-      if (classes.size > maxClasses) return null
+      if (classes.size > maxClasses) {
+        failed = true
+        return null
+      }
       val className = pendingClasses.removeFirstOrNull()
       if (className != null) {
-        val summary = summaryOf(className) ?: return null
+        val summary = summaryOf(className)
+        if (summary == null) {
+          failed = true
+          return null
+        }
         summary.superTypes.forEach(::addClass)
         summary.outerClass?.let(::addClass)
         summary.annotationTypes.forEach(::addClass)
         summary.inlinedClasses.forEach(::addClass)
         enqueue(ClassSummary.MethodRef(Opcodes.INVOKESTATIC, className, "<clinit>", "()V"), isComposableSingletons(className))
       } else if (!walk(pendingMethods.removeFirst())) {
+        failed = true
         return null
       }
     }
-    return classes
+    return classes.toSet()
   }
 
   private fun addClass(internalName: String) {

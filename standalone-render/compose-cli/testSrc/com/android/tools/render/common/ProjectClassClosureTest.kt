@@ -840,6 +840,35 @@ class ProjectClassClosureTest {
       .containsExactly("com/example/Card\$Header", "com/example/Card", "com/example/CardInitKt")
   }
 
+  @Test
+  fun expandsAComputedClosureWithAdditionalRootsAndVirtualDispatch() {
+    // Base.run() is virtually called in BaseKt's <clinit>; Impl is only added later via expand(),
+    // so expanding must still dispatch Base.run() to Impl and keep the initial closure snapshot unchanged.
+    writeClasses(
+      classesDir,
+      TestClass("com/example/Base").method("run", "()V", static = false),
+      TestClass("com/example/BaseKt").clinit { callVirtual("com/example/Base", "run", "()V") },
+      TestClass("com/example/Impl")
+        .apply { superName = "com/example/Base" }
+        .method("run", "()V", static = false) {
+          callStatic("com/example/ImplDepKt", "init")
+        },
+      TestClass("com/example/ImplDepKt").method("init"),
+      TestClass("com/example/ExtraKt").clinit { newInstance("com/example/Impl") },
+    )
+
+    ProjectClassFiles(listOf(classesDir.absolutePath), FileDigestCache()).use { files ->
+      val finder = ProjectClassClosure(files, ClassSummaryCache())
+      val initial = finder.compute(listOf("com/example/BaseKt"), null, null)!!
+      assertThat(initial).containsExactly("com/example/BaseKt", "com/example/Base")
+
+      val expanded = finder.expand(listOf("com/example/ExtraKt"))!!
+      assertThat(initial).containsExactly("com/example/BaseKt", "com/example/Base")
+      assertThat(expanded)
+        .containsExactly("com/example/BaseKt", "com/example/Base", "com/example/ExtraKt", "com/example/Impl", "com/example/ImplDepKt")
+    }
+  }
+
   /**
    * Generates bytecode equivalent to `fun content() = { }` in `Home.kt` (`EnclosingMethod` / `visitOuterClass` pointing to `HomeKt`):
    * ```kotlin

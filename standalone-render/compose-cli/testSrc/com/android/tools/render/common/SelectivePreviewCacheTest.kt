@@ -62,7 +62,7 @@ class SelectivePreviewCacheTest {
   private fun SelectivePreviewCache.Batch.reusedResults(
     key: SelectivePreviewCache.Key,
     outputFolder: String,
-  ): List<PreviewScreenshotResult>? = reuse(key, outputFolder)
+  ): List<PreviewScreenshotResult>? = (reuse(key, outputFolder) as? SelectivePreviewCache.Reuse.Hit)?.results
 
   @Test
   fun reusesARenderUntilAClassItDependsOnChanges() {
@@ -230,7 +230,7 @@ class SelectivePreviewCacheTest {
     // Compiling the missing preview wrapper onto the classpath invalidates the cached render even if HomeKt did not change.
     TestClass("com/example/ThemeWrapper").writeTo(classesDir)
     cache.startBatch(projectClassPath).use { batch ->
-      assertThat(batch.reusedResults(wrapperKey, output.path)).isNull()
+      assertThat(batch.reuse(wrapperKey, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
       // Unrelated missing annotation entry remains valid until DevicePreview itself appears.
       assertThat(batch.reusedResults(annotationKey, output.path)).isEqualTo(results)
     }
@@ -238,7 +238,9 @@ class SelectivePreviewCacheTest {
 
     // Compiling the missing MultiPreview annotation class onto the classpath invalidates the cached render too.
     TestClass("com/annotations/DevicePreview").writeTo(classesDir)
-    cache.startBatch(projectClassPath).use { batch -> assertThat(batch.reusedResults(annotationKey, output.path)).isNull() }
+    cache.startBatch(projectClassPath).use { batch ->
+      assertThat(batch.reuse(annotationKey, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
+    }
     assertThat(cache.size).isEqualTo(0)
 
     // With a non-empty missingClasses set (e.g. external library classes), an unreadable JAR on the classpath fails closed.
@@ -431,9 +433,57 @@ class SelectivePreviewCacheTest {
       batch.store(key, results, output.path, homeClasses, earlierClasses = setOf("com/example/CacheKt"))
     }
 
+    // Only a class that ran earlier changed: rendered alone in a fresh project classloader, the preview no longer depends on it.
     TestClass("com/example/CacheKt").apply { revision = "2" }.writeTo(classesDir)
+    cache.startBatch(projectClassPath).use { batch ->
+      assertThat(batch.reuse(key, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = true))
+      // The render was dropped.
+      assertThat(batch.reuse(key, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
+    }
 
-    cache.startBatch(projectClassPath).use { batch -> assertThat(batch.reusedResults(key, output.path)).isNull() }
+    // A class the preview depends on through its own code changed: it shares a project classloader again.
+    cache.startBatch(projectClassPath).use { batch ->
+      batch.store(key, results, output.path, homeClasses, earlierClasses = setOf("com/example/CacheKt"))
+    }
+    writeHomeClasses(colorsRevision = "2")
+    cache.startBatch(projectClassPath).use { batch ->
+      assertThat(batch.reuse(key, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
+    }
+
+    // Both kinds of classes changed: it shares a project classloader again.
+    cache.startBatch(projectClassPath).use { batch ->
+      batch.store(key, results, output.path, homeClasses, earlierClasses = setOf("com/example/CacheKt"))
+    }
+    TestClass("com/example/CacheKt").apply { revision = "3" }.writeTo(classesDir)
+    writeHomeClasses(colorsRevision = "3")
+    cache.startBatch(projectClassPath).use { batch ->
+      assertThat(batch.reuse(key, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
+    }
+
+    // A previously missing class referenced only by an earlier render appearing on the classpath isolates this preview.
+    TestClass("com/example/CacheKt").clinit { callStatic("com/example/EarlierMissingKt", "helper") }.writeTo(classesDir)
+    cache.startBatch(projectClassPath).use { batch ->
+      batch.store(key, results, output.path, homeClasses, earlierClasses = setOf("com/example/CacheKt"))
+    }
+    TestClass("com/example/EarlierMissingKt").method("helper").writeTo(classesDir)
+    cache.startBatch(projectClassPath).use { batch ->
+      assertThat(batch.reuse(key, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = true))
+      assertThat(batch.reuse(key, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
+    }
+
+    // If an own missing class appears at the same time as an earlier missing class, it does not isolate.
+    val wrapperScreenshot =
+      ComposeScreenshot("com.example.HomeKt.HomePreview", emptyList(), emptyMap(), "home", "com.example.OwnMissingWrapper")
+    val wrapperKey = cache.keyOf(wrapperScreenshot, configuration)!!
+    TestClass("com/example/CacheKt").clinit { callStatic("com/example/SecondEarlierMissingKt", "helper") }.writeTo(classesDir)
+    cache.startBatch(projectClassPath).use { batch ->
+      batch.store(wrapperKey, results, output.path, homeClasses, earlierClasses = setOf("com/example/CacheKt"))
+    }
+    TestClass("com/example/SecondEarlierMissingKt").method("helper").writeTo(classesDir)
+    TestClass("com/example/OwnMissingWrapper").writeTo(classesDir)
+    cache.startBatch(projectClassPath).use { batch ->
+      assertThat(batch.reuse(wrapperKey, output.path)).isEqualTo(SelectivePreviewCache.Reuse.Miss(isolate = false))
+    }
   }
 
   @Test

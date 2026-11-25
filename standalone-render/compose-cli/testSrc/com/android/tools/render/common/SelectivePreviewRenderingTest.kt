@@ -653,4 +653,45 @@ class SelectivePreviewRenderingTest {
     assertThat(result.selectiveCacheHits).isEqualTo(0)
     assertThat(StandalonePreviewRenderer.warmSelectiveCacheForTest).isNull()
   }
+
+  @Test
+  fun previewsThatOnlyDependedOnChangedClassesOfEarlierPreviewsRenderAloneAndNoLongerDependOnThem() {
+    // Gallery.kt: @Preview fun Preview1() = Screen1() ... @Preview fun Preview10() = Screen10()
+    val revisions = (1..10).associateWith { "1" }.toMutableMap()
+    fun writeGallery() {
+      writeClasses(
+        classesDir,
+        TestClass("com/example/GalleryKt").apply {
+          (1..10).forEach { method("Preview$it") { callStatic("com/example/Screen${it}Kt", "Screen") } }
+        },
+        *(1..10).map { TestClass("com/example/Screen${it}Kt").apply { revision = revisions.getValue(it) }.method("Screen") }.toTypedArray(),
+      )
+    }
+    fun edit(vararg screens: Int) {
+      screens.forEach { revisions[it] = revisions.getValue(it) + "'" }
+      writeGallery()
+    }
+    writeGallery()
+    val previews = (1..10).map { preview("Preview$it", file = "GalleryKt") }
+    (1..10).forEach { executedClasses["Preview$it"] = setOf("com/example/GalleryKt", "com/example/Screen${it}Kt") }
+    // Preview1 to Preview4 share a classloader, Preview5 to Preview8 another one, and Preview9 and Preview10 a third one.
+    render(previews)
+
+    // The previews whose own classes changed share classloaders by groups of 4: Preview1, Preview3, Preview5 and Preview9, then Preview10.
+    // The others only depended on Screen1, Screen3 or Screen5 through the previews they followed, so each one renders alone.
+    edit(1, 3, 5, 9, 10)
+    val renewsBefore = renderer().renewCalls.get()
+    assertThat(render(previews).selectiveCacheHits).isEqualTo(0)
+    assertThat(renderer().renewCalls.get() - renewsBefore).isEqualTo(6)
+
+    // Since then, they only depend on their own classes; isolated renders do not force <= 4 changed previews to share a classloader.
+    edit(1, 10)
+    assertThat(render(previews).selectiveCacheHits).isEqualTo(5)
+    assertThat(renderer().rendered).containsExactly("Preview1", "Preview10", "Preview3", "Preview5", "Preview9")
+
+    // Preview10, Preview3, Preview5 and Preview9 rendered alone too.
+    edit(1)
+    assertThat(render(previews).selectiveCacheHits).isEqualTo(9)
+    assertThat(renderer().rendered).containsExactly("Preview1")
+  }
 }
