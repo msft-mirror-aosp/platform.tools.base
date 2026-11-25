@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     android:versionCode="1"
     android:versionName="1.0" >
 
     <application
         android:icon="@drawable/lib1_ic_launcher"
-        android:label="@string/lib1_name" tools:replace="label, icon" >
+        android:label="@string/lib1_name" >
         <activity
             android:name="MainActivity"
             android:label="@string/lib1_name"

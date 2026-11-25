@@ -132,6 +132,37 @@ public class ActionRecorder {
     }
 
     /**
+     * Records an {@link Actions.ActionType#ADDED} node action if no records exist yet for {@code
+     * xmlElement}.
+     *
+     * @param forceMergeOperationType when true, records {@link NodeOperationType#MERGE} instead of
+     *     {@code xmlElement.getOperationType()} (used when disallowed library {@code tools:node}
+     *     directives are stripped on import).
+     * @return true if the node was not previously recorded and has now been recorded as ADDED.
+     */
+    synchronized boolean recordSingleNodeAddedIfAbsent(
+            @NotNull XmlElement xmlElement, boolean forceMergeOperationType) {
+        if (!getDecisionTreeRecord(xmlElement).getNodeRecords().isEmpty()) {
+            return false;
+        }
+        if (forceMergeOperationType) {
+            Actions.NodeRecord record =
+                    new Actions.NodeRecord(
+                            Actions.ActionType.ADDED,
+                            new SourceFilePosition(
+                                    xmlElement.getDocument().getSourceFile(),
+                                    xmlElement.getPosition()),
+                            xmlElement.getOriginalId(),
+                            null, /* reason */
+                            NodeOperationType.MERGE);
+            recordNodeAction(xmlElement, record);
+        } else {
+            recordNodeAction(xmlElement, Actions.ActionType.ADDED);
+        }
+        return true;
+    }
+
+    /**
      * Record a node that was added due to an implicit presence in earlier SDK release but requires
      * an explicit declaration in the application targeted SDK.
      *

@@ -32,6 +32,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
 
 import org.jetbrains.annotations.NotNull;
@@ -44,6 +45,7 @@ import org.w3c.dom.NodeList;
 import org.w3c.dom.Text;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,8 +72,12 @@ import java.util.stream.Collectors;
  */
 public class XmlElement extends OrphanXmlElement {
 
-    @NotNull
-    private final XmlDocument mDocument;
+    private static final ImmutableSet<String> ATTRIBUTE_OPERATION_CONSTANT_NAMES =
+            Arrays.stream(AttributeOperationType.values())
+                    .map(Enum::name)
+                    .collect(ImmutableSet.toImmutableSet());
+
+    @NotNull private final XmlDocument mDocument;
 
     @NotNull private ElementOperationsAndMergeRuleMarkers mSelectorsAndMergeRuleMarkers;
 
@@ -599,11 +605,27 @@ public class XmlElement extends OrphanXmlElement {
             // merge explicit attributes from lower priority node.
             for (XmlAttribute lowerPriorityAttribute : lowerPriorityNode.getAttributes()) {
                 processCancellationChecker.check();
+                // Attribute merge directives (tools:replace, tools:remove, tools:strict,
+                // tools:ignore_warning) and node merge directives (tools:node, tools:selector)
+                // are a first-party conflict-resolution DSL; a LIBRARY must not propagate them
+                // onto a higher-priority element's operation map.
+                if (lowerPriorityNode.getDocument().getFileType() == XmlDocument.Type.LIBRARY
+                        && isLibraryDisallowedToolsAttribute(
+                                lowerPriorityNode.getType(), lowerPriorityAttribute.getXml())) {
+                    warnIgnoredLibraryToolsAttribute(
+                            lowerPriorityNode, lowerPriorityAttribute, mergingReport);
+                    continue;
+                }
                 boolean skipIfNotPresentOnBothManifests = false;
                 if (lowerPriorityAttribute.getModel() != null) {
-                    skipIfNotPresentOnBothManifests = lowerPriorityAttribute.getModel().getMergingPolicy().removeIfNotPresentOnBothManifests();
+                    skipIfNotPresentOnBothManifests =
+                            lowerPriorityAttribute
+                                    .getModel()
+                                    .getMergingPolicy()
+                                    .removeIfNotPresentOnBothManifests();
                 }
-                lowerPriorityAttribute.mergeInHigherPriorityElement(this, mergingReport, skipIfNotPresentOnBothManifests);
+                lowerPriorityAttribute.mergeInHigherPriorityElement(
+                        this, mergingReport, skipIfNotPresentOnBothManifests);
                 if (lowerPriorityAttribute.getModel() != null) {
                     attributeModels.remove(lowerPriorityAttribute.getModel());
                 }
@@ -622,22 +644,28 @@ public class XmlElement extends OrphanXmlElement {
                 }
             }
 
-            // Remove attributes that are only in higher priority manifest if removeIfNotPresentOnBothManifests is true
+            // Remove attributes that are only in higher priority manifest if
+            // removeIfNotPresentOnBothManifests is true
             List<XmlAttribute> higherPriorityAttributes = getAttributes();
             for (XmlAttribute attribute : higherPriorityAttributes) {
-                if (attribute.getModel() != null && attribute.getModel().getMergingPolicy().removeIfNotPresentOnBothManifests()) {
+                if (attribute.getModel() != null
+                        && attribute
+                                .getModel()
+                                .getMergingPolicy()
+                                .removeIfNotPresentOnBothManifests()) {
                     if (lowerPriorityNode.getAttribute(attribute.getName()).isEmpty()) {
                         // record the fact the attribute was actively removed in the merge.
-                        mergingReport.getActionRecorder().recordAttributeAction(
-                                attribute,
-                                Actions.ActionType.MERGED,
-                                AttributeOperationType.REMOVE);
+                        mergingReport
+                                .getActionRecorder()
+                                .recordAttributeAction(
+                                        attribute,
+                                        Actions.ActionType.MERGED,
+                                        AttributeOperationType.REMOVE);
                         removeAttribute(attribute.getName().toString());
                     }
                 }
             }
         }
-
 
         // are we supposed to merge children ?
         if (mSelectorsAndMergeRuleMarkers.getNodeOperationType()
@@ -646,11 +674,97 @@ public class XmlElement extends OrphanXmlElement {
         } else {
             // record rejection of the lower priority node's children .
             for (XmlElement lowerPriorityChild : lowerPriorityNode.getMergeableElements()) {
-                mergingReport.getActionRecorder().recordNodeAction(this,
-                        Actions.ActionType.REJECTED,
-                        lowerPriorityChild);
+                mergingReport
+                        .getActionRecorder()
+                        .recordNodeAction(this, Actions.ActionType.REJECTED, lowerPriorityChild);
             }
         }
+    }
+
+    private static boolean isLibraryDisallowedToolsAttribute(
+            @NotNull ManifestModel.NodeTypes nodeType, @NotNull Attr attribute) {
+        if (isAttributeOperationToolsAttribute(attribute)) {
+            return true;
+        }
+        if (isNodeOperationOrSelectorToolsAttribute(attribute)) {
+            return !isLibraryNodeOperationAllowed(nodeType);
+        }
+        return false;
+    }
+
+    private static boolean isLibraryNodeOperationAllowed(
+            @NotNull ManifestModel.NodeTypes nodeType) {
+        // Legacy compatibility for library <uses-permission tools:node="..."/>
+        // (see 102_tools_node_operation_ordering.xml and 78d_removeAll_permissions.xml).
+        return nodeType == ManifestModel.NodeTypes.USES_PERMISSION;
+    }
+
+    private static boolean isLibraryDisallowedNodeRemovalElement(@NotNull XmlElement element) {
+        if (element.getDocument().getFileType() != XmlDocument.Type.LIBRARY
+                || isLibraryNodeOperationAllowed(element.getType())) {
+            return false;
+        }
+        NodeOperationType operationType =
+                element.mSelectorsAndMergeRuleMarkers.getNodeOperationType();
+        return operationType == NodeOperationType.REMOVE
+                || operationType == NodeOperationType.REMOVE_ALL;
+    }
+
+    private static boolean isAttributeOperationToolsAttribute(@NotNull Attr attribute) {
+        if (!SdkConstants.TOOLS_URI.equals(attribute.getNamespaceURI())) {
+            return false;
+        }
+        String localName = attribute.getLocalName();
+        return localName != null
+                && ATTRIBUTE_OPERATION_CONSTANT_NAMES.contains(
+                        SdkUtils.xmlNameToConstantName(localName));
+    }
+
+    private static boolean isNodeOperationOrSelectorToolsAttribute(@NotNull Attr attribute) {
+        if (!SdkConstants.TOOLS_URI.equals(attribute.getNamespaceURI())) {
+            return false;
+        }
+        String localName = attribute.getLocalName();
+        return NodeOperationType.NODE_LOCAL_NAME.equals(localName)
+                || Selector.SELECTOR_LOCAL_NAME.equals(localName);
+    }
+
+    private static void removeAttributeFromImportedElement(
+            @NotNull Element importedElement, @NotNull Attr sourceAttr) {
+        if (sourceAttr.getNamespaceURI() != null) {
+            importedElement.removeAttributeNS(
+                    sourceAttr.getNamespaceURI(), sourceAttr.getLocalName());
+        } else {
+            importedElement.removeAttribute(sourceAttr.getName());
+        }
+    }
+
+    private static void warnIgnoredLibraryToolsAttribute(
+            @NotNull XmlElement owner,
+            @NotNull XmlAttribute attribute,
+            @NotNull MergingReport.Builder mergingReport) {
+        mergingReport.addMessage(
+                attribute,
+                MergingReport.Record.Severity.WARNING,
+                String.format(
+                        "%1$s in library manifest %2$s is ignored; library manifests cannot"
+                                + " use tools: merge directives. Move it to the application's"
+                                + " manifest if needed.",
+                        attribute.getName(), owner.printPosition()));
+    }
+
+    private static void warnIgnoredLibraryRemovalElement(
+            @NotNull XmlElement element, @NotNull MergingReport.Builder mergingReport) {
+        mergingReport.addMessage(
+                element,
+                MergingReport.Record.Severity.WARNING,
+                String.format(
+                        "%1$s with tools:node=\"%2$s\" in library manifest %3$s is ignored;"
+                                + " library manifests cannot use tools: merge directives."
+                                + " Move it to the application's manifest if needed.",
+                        element.getId(),
+                        element.getOperationType().toCamelCaseName(),
+                        element.printPosition()));
     }
 
     @NotNull
@@ -918,6 +1032,13 @@ public class XmlElement extends OrphanXmlElement {
             return true;
         }
 
+        // Ignore disallowed library tools:node="remove"/"removeAll" deletion markers so a library
+        // cannot delete higher-priority or subsequent libraries' elements or inject empty stubs.
+        if (isLibraryDisallowedNodeRemovalElement(lowerPriorityChild)) {
+            warnIgnoredLibraryRemovalElement(lowerPriorityChild, mergingReport);
+            return true;
+        }
+
         // do we have an element of the same type of that child with no key ?
         Optional<XmlElement> thisChildElementOptional =
                 getNodeByTypeAndKey(lowerPriorityChild.getType(), null /* keyValue */);
@@ -1043,7 +1164,11 @@ public class XmlElement extends OrphanXmlElement {
             @NotNull XmlElement higherPriority, @NotNull XmlElement lowerPriority) {
 
         @NotNull NodeOperationType operationType = higherPriority.getOperationType();
-        if (lowerPriority.mSelectorsAndMergeRuleMarkers.getNodeOperationType() != null) {
+        boolean allowLowerPriorityNodeOperation =
+                lowerPriority.getDocument().getFileType() != XmlDocument.Type.LIBRARY
+                        || isLibraryNodeOperationAllowed(lowerPriority.getType());
+        if (allowLowerPriorityNodeOperation
+                && lowerPriority.mSelectorsAndMergeRuleMarkers.getNodeOperationType() != null) {
             // two special cases where operationType can't equal to
             // higherPriority.getOperationType()
             if (higherPriority.getOperationType() == NodeOperationType.MERGE
@@ -1086,6 +1211,7 @@ public class XmlElement extends OrphanXmlElement {
 
     /**
      * Add an element and its leading comments as the last sub-element of the current element.
+     *
      * @param elementToBeAdded xml element to be added to the current element.
      * @param mergingReport the merging report to log errors and actions.
      */
@@ -1093,21 +1219,98 @@ public class XmlElement extends OrphanXmlElement {
             @NotNull XmlElement elementToBeAdded, @NotNull MergingReport.Builder mergingReport) {
 
         List<Node> comments = getLeadingComments(elementToBeAdded.getXml());
-        // record all the actions before the node is moved from the library document to the main
-        // merged document.
-        mergingReport.getActionRecorder().recordAddedNodeAction(elementToBeAdded, false);
 
         // only in the new file, just import it.
-        Node node = getXml().getOwnerDocument().importNode(elementToBeAdded.getXml(), true);
-        appendChild(node);
+        Element importedElement =
+                (Element) getXml().getOwnerDocument().importNode(elementToBeAdded.getXml(), true);
+        // Filter attributes and descendant elements that cannot be merged from lower-priority
+        // documents (including disallowed library tools:* merge directives and removal markers)
+        // and record matching actions before attaching the imported node.
+        recordAndFilterAddedSubtree(elementToBeAdded, importedElement, mergingReport, true);
+        appendChild(importedElement);
 
         // also adopt the child's comments if any.
         for (Node comment : comments) {
             Node newComment = getXml().getOwnerDocument().adoptNode(comment);
-            insertBefore(newComment, node);
+            insertBefore(newComment, importedElement);
         }
 
-        mergingReport.getLogger().verbose("Adopted " + node);
+        mergingReport.getLogger().verbose("Adopted " + importedElement);
+    }
+
+    private void recordAndFilterAddedSubtree(
+            @NotNull XmlElement sourceElement,
+            @NotNull Element importedElement,
+            @NotNull MergingReport.Builder mergingReport,
+            boolean recordActions) {
+        boolean isLibrary = sourceElement.getDocument().getFileType() == XmlDocument.Type.LIBRARY;
+        boolean forceMergeNodeOp =
+                isLibrary && !isLibraryNodeOperationAllowed(sourceElement.getType());
+        ActionRecorder actionRecorder = mergingReport.getActionRecorder();
+        boolean recordCurrentAndChildren =
+                recordActions
+                        && actionRecorder.recordSingleNodeAddedIfAbsent(
+                                sourceElement, forceMergeNodeOp);
+
+        for (XmlAttribute attribute : sourceElement.getAttributes()) {
+            boolean stripDisallowedLibraryTools =
+                    isLibrary
+                            && isLibraryDisallowedToolsAttribute(
+                                    sourceElement.getType(), attribute.getXml());
+            boolean nonMergeable = attribute.isNonMergeableFromLowerPriorityNode();
+            if (stripDisallowedLibraryTools || nonMergeable) {
+                if (stripDisallowedLibraryTools) {
+                    warnIgnoredLibraryToolsAttribute(sourceElement, attribute, mergingReport);
+                }
+                removeAttributeFromImportedElement(importedElement, attribute.getXml());
+                if (nonMergeable && !stripDisallowedLibraryTools && recordActions) {
+                    actionRecorder.recordAttributeAction(
+                            attribute, Actions.ActionType.REJECTED, null);
+                }
+            } else if (recordCurrentAndChildren) {
+                AttributeOperationType operationType =
+                        isLibrary
+                                ? AttributeOperationType.STRICT
+                                : sourceElement.getAttributeOperationType(attribute.getName());
+                actionRecorder.recordAttributeAction(
+                        attribute, Actions.ActionType.ADDED, operationType);
+            }
+        }
+
+        List<XmlElement> sourceChildren = sourceElement.getMergeableElements();
+        List<Element> importedChildren = new ArrayList<>(sourceChildren.size());
+        NodeList childNodes = importedElement.getChildNodes();
+        for (int i = 0; i < childNodes.getLength(); i++) {
+            Node child = childNodes.item(i);
+            if (child instanceof Element) {
+                importedChildren.add((Element) child);
+            }
+        }
+        Preconditions.checkState(
+                sourceChildren.size() == importedChildren.size(),
+                "Imported element child count (%s) does not match source (%s)",
+                importedChildren.size(),
+                sourceChildren.size());
+
+        for (int i = 0; i < sourceChildren.size(); i++) {
+            XmlElement sourceChild = sourceChildren.get(i);
+            Element importedChild = importedChildren.get(i);
+            boolean isDisallowedLibraryRemoval = isLibraryDisallowedNodeRemovalElement(sourceChild);
+            if (isDisallowedLibraryRemoval
+                    || sourceChild.getType().getMergeType() == MergeType.IGNORE
+                    || !sourceChild.getType().canMergeWithLowerPriority(sourceChild)) {
+                if (isDisallowedLibraryRemoval) {
+                    warnIgnoredLibraryRemovalElement(sourceChild, mergingReport);
+                }
+                for (Node leadingComment : getLeadingComments(importedChild)) {
+                    importedElement.removeChild(leadingComment);
+                }
+                importedElement.removeChild(importedChild);
+            } else {
+                recordAndFilterAddedSubtree(
+                        sourceChild, importedChild, mergingReport, recordCurrentAndChildren);
+            }
+        }
     }
 
     public boolean isEquals(XmlElement otherNode) {

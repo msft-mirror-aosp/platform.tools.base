@@ -746,9 +746,22 @@ public final class XmlAttributeTest {
                         .filter(r -> r.getSeverity() == Severity.WARNING)
                         .collect(Collectors.toList());
 
-        assertEquals("Expected exactly one conflict WARNING.", 1, warningRecords.size());
+        assertEquals(
+                "Expected ignored library tools:replace WARNING and one conflict WARNING.",
+                2,
+                warningRecords.size());
+        assertTrue(
+                "Expected ignored library tools:replace warning.",
+                warningRecords.stream()
+                        .anyMatch(r -> r.getMessage().contains("tools: merge directives")));
 
-        String warningMessage = warningRecords.get(0).getMessage();
+        List<Record> conflictWarnings =
+                warningRecords.stream()
+                        .filter(r -> !r.getMessage().contains("tools: merge directives"))
+                        .collect(Collectors.toList());
+        assertEquals("Expected exactly one conflict WARNING.", 1, conflictWarnings.size());
+
+        String warningMessage = conflictWarnings.get(0).getMessage();
 
         assertTrue(
                 "Warning message should blame the intermediate override (LibB). Actual: "

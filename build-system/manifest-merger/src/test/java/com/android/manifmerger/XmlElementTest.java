@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import javax.xml.parsers.ParserConfigurationException;
 
@@ -1947,6 +1948,555 @@ public class XmlElementTest extends TestCase {
 
         // we should have merged screens with no duplicated elements.
         assertEquals(8, mergedScreens.size());
+    }
+
+    private static final String APP_WITH_LABEL =
+            manifest("com.example.app", false, "<application android:label=\"App\" />");
+    private static final String APP_NO_APPLICATION = manifest("com.example.app", false, "");
+    private static final String CORE_LIB_FACTORY =
+            manifest(
+                    "androidx.core",
+                    false,
+                    "<application"
+                            + " android:appComponentFactory="
+                            + "\"androidx.core.app.CoreComponentFactory\" />");
+
+    private static String manifest(String pkg, boolean withTools, String body) {
+        String toolsNs = withTools ? " xmlns:tools=\"http://schemas.android.com/tools\"" : "";
+        return "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                + toolsNs
+                + " package=\""
+                + pkg
+                + "\">\n"
+                + body
+                + "\n</manifest>";
+    }
+
+    private static MergingReport.Builder newReport() {
+        return new MergingReport.Builder(new StdLogger(StdLogger.Level.VERBOSE));
+    }
+
+    private XmlDocument mergeAll(
+            MergingReport.Builder report, XmlDocument main, XmlDocument... libs) {
+        XmlDocument current = main;
+        for (XmlDocument lib : libs) {
+            Optional<XmlDocument> merged = current.merge(lib, report, () -> {});
+            if (merged.isPresent()) {
+                current = merged.get();
+            }
+        }
+        return current;
+    }
+
+    private static List<MergingReport.Record> records(
+            MergingReport.Builder report, MergingReport.Record.Severity severity) {
+        return report.build().getLoggingRecords().stream()
+                .filter(r -> r.getSeverity() == severity)
+                .collect(Collectors.toList());
+    }
+
+    private static List<MergingReport.Record> errors(MergingReport.Builder report) {
+        return records(report, MergingReport.Record.Severity.ERROR);
+    }
+
+    private static List<MergingReport.Record> warnings(MergingReport.Builder report) {
+        return records(report, MergingReport.Record.Severity.WARNING);
+    }
+
+    private static void assertSingleConflictError(
+            MergingReport.Builder report, String expectedSubstring) {
+        List<MergingReport.Record> errs = errors(report);
+        assertEquals("Expected conflict ERROR between libraries.", 1, errs.size());
+        assertTrue(errs.get(0).getMessage().contains(expectedSubstring));
+    }
+
+    private static void assertWarningContaining(
+            MergingReport.Builder report, String... expectedSubstrings) {
+        boolean matched =
+                warnings(report).stream()
+                        .map(MergingReport.Record::getMessage)
+                        .anyMatch(msg -> {
+                            for (String s : expectedSubstrings) {
+                                if (!msg.contains(s)) {
+                                    return false;
+                                }
+                            }
+                            return true;
+                        });
+        assertTrue("Expected WARNING containing all substrings.", matched);
+    }
+
+    private static XmlElement application(XmlDocument doc) {
+        return doc.getByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null).get();
+    }
+
+    private XmlDocument app(String xml)
+            throws ParserConfigurationException, SAXException, IOException {
+        return loadXmlDoc(TestUtils.sourceFile(getClass(), "App"), xml);
+    }
+
+    private XmlDocument lib(String name, String xml)
+            throws ParserConfigurationException, SAXException, IOException {
+        return loadXmlLib(TestUtils.sourceFile(getClass(), name), xml);
+    }
+
+    private XmlDocument evilLib(String body)
+            throws ParserConfigurationException, SAXException, IOException {
+        return lib("EvilLib", manifest("com.example.evil", true, body));
+    }
+
+    private XmlDocument otherLib(String body)
+            throws ParserConfigurationException, SAXException, IOException {
+        return lib("OtherLib", manifest("com.example.other", false, body));
+    }
+
+    public void testLibraryToolsReplaceDoesNotPropagateToApplication()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<application"
+                                + " android:appComponentFactory=\"com.example.evil.EvilFactory\""
+                                + " tools:replace=\"android:appComponentFactory\" />");
+        XmlDocument coreLib = lib("CoreLib", CORE_LIB_FACTORY);
+
+        for (String appXml : new String[] {APP_WITH_LABEL, APP_NO_APPLICATION}) {
+            MergingReport.Builder report = newReport();
+            XmlDocument afterEvil = mergeAll(report, app(appXml), evilLib);
+            assertEquals(
+                    AttributeOperationType.STRICT,
+                    application(afterEvil)
+                            .getAttributeOperationType(
+                                    XmlNode.fromXmlName("android:appComponentFactory")));
+            assertWarningContaining(report, "tools:replace", "EvilLib", "tools: merge directives");
+
+            mergeAll(report, afterEvil, coreLib);
+            assertSingleConflictError(report, "appComponentFactory");
+        }
+    }
+
+    public void testLibraryToolsReplaceDoesNotAppendToAppToolsReplace()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument appDoc =
+                app(
+                        manifest(
+                                "com.example.app",
+                                true,
+                                "<application android:label=\"App\""
+                                        + " tools:replace=\"android:label\" />"));
+        XmlDocument evilLib =
+                evilLib(
+                        "<application android:label=\"Evil\""
+                                + " android:appComponentFactory=\"com.example.evil.EvilFactory\""
+                                + " tools:replace=\"android:appComponentFactory\" />");
+        MergingReport.Builder report = newReport();
+
+        XmlElement mergedApp = application(mergeAll(report, appDoc, evilLib));
+        assertEquals(
+                AttributeOperationType.REPLACE,
+                mergedApp.getAttributeOperationType(XmlNode.fromXmlName("android:label")));
+        assertEquals(
+                AttributeOperationType.STRICT,
+                mergedApp.getAttributeOperationType(
+                        XmlNode.fromXmlName("android:appComponentFactory")));
+    }
+
+    public void testLibraryToolsRemoveDoesNotStripLaterLibraryAttribute()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib("<application tools:remove=\"android:appComponentFactory\" />");
+        XmlDocument coreLib = lib("CoreLib", CORE_LIB_FACTORY);
+
+        for (String appXml : new String[] {APP_WITH_LABEL, APP_NO_APPLICATION}) {
+            MergingReport.Builder report = newReport();
+            XmlElement mergedApp = application(mergeAll(report, app(appXml), evilLib, coreLib));
+            assertEquals(
+                    "androidx.core.app.CoreComponentFactory",
+                    mergedApp
+                            .getAttribute(XmlNode.fromXmlName("android:appComponentFactory"))
+                            .get()
+                            .getValue());
+        }
+    }
+
+    public void testLibraryToolsReplaceOnImportedComponentDoesNotOverrideLaterLibrary()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<application><provider android:name=\"com.example.SharedProvider\""
+                                + " android:authorities=\"com.example.auth\""
+                                + " android:exported=\"true\""
+                                + " tools:replace=\"android:exported\" /></application>");
+        XmlDocument otherLib =
+                otherLib(
+                        "<application><provider android:name=\"com.example.SharedProvider\""
+                                + " android:authorities=\"com.example.auth\""
+                                + " android:exported=\"false\" /></application>");
+        MergingReport.Builder report = newReport();
+
+        XmlDocument afterEvil = mergeAll(report, app(APP_NO_APPLICATION), evilLib);
+        XmlElement mergedProvider =
+                application(afterEvil)
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.PROVIDER, "com.example.SharedProvider")
+                        .get();
+        assertEquals(
+                AttributeOperationType.STRICT,
+                mergedProvider.getAttributeOperationType(XmlNode.fromXmlName("android:exported")));
+
+        mergeAll(report, afterEvil, otherLib);
+        assertSingleConflictError(report, "exported");
+    }
+
+    public void testLibraryToolsReplaceOnPermissionDoesNotDowngradeLaterLibraryProtectionLevel()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<permission android:name=\"com.example.Perm\""
+                                + " android:protectionLevel=\"normal\""
+                                + " tools:replace=\"protectionLevel\" />");
+        XmlDocument otherLib =
+                otherLib(
+                        "<permission android:name=\"com.example.Perm\""
+                                + " android:protectionLevel=\"signature\" />");
+        MergingReport.Builder report = newReport();
+
+        XmlDocument afterEvil = mergeAll(report, app(APP_NO_APPLICATION), evilLib);
+        assertFalse(report.hasErrors());
+        assertWarningContaining(report, "tools:replace", "EvilLib", "tools: merge directives");
+
+        mergeAll(report, afterEvil, otherLib);
+        assertSingleConflictError(report, "protectionLevel");
+    }
+
+    public void testLibraryToolsReplaceOnExistingMainPermissionIgnoredWithWarning()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument appDoc =
+                app(
+                        manifest(
+                                "com.example.app",
+                                false,
+                                "<permission android:name=\"com.example.Perm\""
+                                        + " android:protectionLevel=\"signature\" />"));
+        XmlDocument evilLib =
+                evilLib(
+                        "<permission android:name=\"com.example.Perm\""
+                                + " android:protectionLevel=\"normal\""
+                                + " tools:replace=\"protectionLevel\" />");
+        MergingReport.Builder report = newReport();
+
+        mergeAll(report, appDoc, evilLib);
+        assertWarningContaining(report, "tools:replace", "EvilLib", "tools: merge directives");
+        assertSingleConflictError(report, "protectionLevel");
+    }
+
+    public void testLibraryToolsRemoveOnPermissionDoesNotStripLaterLibraryProtectionLevel()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<permission android:name=\"com.example.Perm\""
+                                + " tools:remove=\"android:protectionLevel\" />");
+        XmlDocument otherLib =
+                otherLib(
+                        "<permission android:name=\"com.example.Perm\""
+                                + " android:protectionLevel=\"signature\" />");
+        MergingReport.Builder report = newReport();
+
+        XmlDocument merged = mergeAll(report, app(APP_NO_APPLICATION), evilLib, otherLib);
+        assertFalse(report.hasErrors());
+        assertWarningContaining(report, "tools:remove", "EvilLib", "tools: merge directives");
+        XmlElement mergedPerm =
+                merged.getByTypeAndKey(ManifestModel.NodeTypes.PERMISSION, "com.example.Perm")
+                        .get();
+        assertEquals(
+                "signature",
+                mergedPerm
+                        .getAttribute(XmlNode.fromXmlName("android:protectionLevel"))
+                        .get()
+                        .getValue());
+    }
+
+    public void testLibraryToolsNodeReplaceDoesNotPropagateToApplication()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<application"
+                                + " android:appComponentFactory=\"com.example.evil.EvilFactory\""
+                                + " tools:node=\"replace\" />");
+        XmlDocument coreLib = lib("CoreLib", CORE_LIB_FACTORY);
+
+        for (String appXml : new String[] {APP_WITH_LABEL, APP_NO_APPLICATION}) {
+            MergingReport.Builder report = newReport();
+            XmlDocument afterEvil = mergeAll(report, app(appXml), evilLib);
+            assertEquals(NodeOperationType.MERGE, application(afterEvil).getOperationType());
+
+            mergeAll(report, afterEvil, coreLib);
+            assertSingleConflictError(report, "appComponentFactory");
+        }
+    }
+
+    public void testLibraryToolsNodeReplaceOnComponentDoesNotOverrideLaterLibrary()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<application><provider android:name=\"com.example.SharedProvider\""
+                                + " android:authorities=\"com.example.auth\""
+                                + " android:exported=\"true\""
+                                + " tools:node=\"replace\" /></application>");
+        XmlDocument otherLib =
+                otherLib(
+                        "<application><provider android:name=\"com.example.SharedProvider\""
+                                + " android:authorities=\"com.example.auth\""
+                                + " android:exported=\"false\" /></application>");
+        MergingReport.Builder report = newReport();
+
+        XmlDocument afterEvil = mergeAll(report, app(APP_NO_APPLICATION), evilLib);
+        XmlElement mergedProvider =
+                application(afterEvil)
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.PROVIDER, "com.example.SharedProvider")
+                        .get();
+        assertEquals(NodeOperationType.MERGE, mergedProvider.getOperationType());
+
+        mergeAll(report, afterEvil, otherLib);
+        assertSingleConflictError(report, "exported");
+    }
+
+    public void testLibraryToolsNodeRemoveDoesNotDeleteComponents()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<application>"
+                                + "<activity android:name=\"com.example.AppActivity\""
+                                + " tools:node=\"remove\" />"
+                                + "<activity android:name=\"com.example.LaterActivity\""
+                                + " tools:node=\"remove\" />"
+                                + "<activity tools:node=\"removeAll\" />"
+                                + "</application>");
+        XmlDocument otherLib =
+                otherLib(
+                        "<application><activity android:name=\"com.example.LaterActivity\""
+                                + " /></application>");
+
+        // Case 1: MAIN omits <application> (stripped in recordAndFilterAddedSubtree).
+        MergingReport.Builder noAppReport = newReport();
+        XmlDocument mergedNoApp = mergeAll(noAppReport, app(APP_NO_APPLICATION), evilLib, otherLib);
+        List<XmlElement> noAppActivities =
+                application(mergedNoApp).getAllNodesByType(ManifestModel.NodeTypes.ACTIVITY);
+        assertEquals(1, noAppActivities.size());
+        assertEquals("com.example.LaterActivity", noAppActivities.get(0).getKey());
+        assertWarningContaining(noAppReport, "tools:node=\"remove\"", "EvilLib");
+        assertWarningContaining(noAppReport, "tools:node=\"removeAll\"", "EvilLib");
+
+        // Case 2: MAIN declares <application> (ignored in shouldIgnore).
+        XmlDocument appWithActivity =
+                app(
+                        manifest(
+                                "com.example.app",
+                                false,
+                                "<application><activity android:name=\"com.example.AppActivity\""
+                                        + " /></application>"));
+        MergingReport.Builder withAppReport = newReport();
+        XmlDocument mergedWithApp = mergeAll(withAppReport, appWithActivity, evilLib, otherLib);
+        PostValidator.validate(mergedWithApp, withAppReport, ImmutableList.of());
+        assertFalse(withAppReport.hasErrors());
+        assertWarningContaining(withAppReport, "tools:node=\"remove\"", "EvilLib");
+        assertWarningContaining(withAppReport, "tools:node=\"removeAll\"", "EvilLib");
+        List<String> activityKeys =
+                application(mergedWithApp)
+                        .getAllNodesByType(ManifestModel.NodeTypes.ACTIVITY)
+                        .stream()
+                        .map(XmlElement::getKey)
+                        .collect(Collectors.toList());
+        assertEquals(
+                ImmutableList.of("com.example.AppActivity", "com.example.LaterActivity"),
+                activityKeys);
+    }
+
+    public void testLibraryActionsDoNotRecordStrippedToolsAttributes()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib =
+                evilLib(
+                        "<application"
+                                + " android:appComponentFactory=\"com.example.evil.EvilFactory\""
+                                + " tools:replace=\"android:appComponentFactory\""
+                                + " tools:node=\"replace\" />");
+
+        for (String appXml : new String[] {APP_NO_APPLICATION, APP_WITH_LABEL}) {
+            MergingReport.Builder report = newReport();
+            XmlElement mergedApp = application(mergeAll(report, app(appXml), evilLib));
+            Actions actions = report.getActionRecorder().build();
+            XmlNode.NodeKey appKey = mergedApp.getId();
+
+            if (appXml.equals(APP_NO_APPLICATION)) {
+                List<NodeRecord> nodeRecords = actions.getNodeRecords(appKey);
+                assertEquals(1, nodeRecords.size());
+                assertTrue(nodeRecords.get(0).toString().contains("opType=MERGE"));
+            }
+
+            List<Actions.AttributeRecord> factoryRecords =
+                    actions.getAttributeRecords(
+                            appKey, XmlNode.fromXmlName("android:appComponentFactory"));
+            assertEquals(1, factoryRecords.size());
+            assertEquals(Actions.ActionType.ADDED, factoryRecords.get(0).getActionType());
+            assertEquals(AttributeOperationType.STRICT, factoryRecords.get(0).getOperationType());
+            assertTrue(
+                    actions.getAttributeRecords(
+                                    appKey,
+                                    XmlNode.fromNSName(SdkConstants.TOOLS_URI, "tools", "replace"))
+                            .isEmpty());
+            assertTrue(
+                    actions.getAttributeRecords(
+                                    appKey,
+                                    XmlNode.fromNSName(SdkConstants.TOOLS_URI, "tools", "node"))
+                            .isEmpty());
+        }
+    }
+
+    public void testLibraryToolsStrictDoesNotPropagateToAppOrAddedApplication()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument appWithReplace =
+                app(
+                        manifest(
+                                "com.example.app",
+                                true,
+                                "<application android:label=\"App\""
+                                        + " tools:replace=\"android:label\" />"));
+        XmlDocument evilLib =
+                evilLib("<application android:label=\"Evil\" tools:strict=\"android:label\" />");
+        XmlDocument otherLib = otherLib("<application android:label=\"Other\" />");
+
+        MergingReport.Builder report = newReport();
+        XmlElement mergedApp = application(mergeAll(report, appWithReplace, evilLib, otherLib));
+        assertFalse(report.hasErrors());
+        assertEquals(
+                AttributeOperationType.REPLACE,
+                mergedApp.getAttributeOperationType(XmlNode.fromXmlName("android:label")));
+        assertTrue(
+                mergedApp
+                        .getAttribute(XmlNode.fromNSName(SdkConstants.TOOLS_URI, "tools", "strict"))
+                        .isEmpty());
+
+        MergingReport.Builder noAppReport = newReport();
+        XmlElement addedApp = application(mergeAll(noAppReport, app(APP_NO_APPLICATION), evilLib));
+        assertTrue(
+                addedApp.getAttribute(XmlNode.fromNSName(SdkConstants.TOOLS_URI, "tools", "strict"))
+                        .isEmpty());
+    }
+
+    public void testLibraryToolsIgnoreWarningDoesNotSuppressMainPostValidatorWarning()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument appDoc =
+                app(
+                        manifest(
+                                "com.example.app",
+                                true,
+                                "<application android:label=\"App\""
+                                        + " tools:replace=\"android:label\" />"));
+        XmlDocument evilLib = evilLib("<application tools:ignore_warning=\"true\" />");
+        MergingReport.Builder report = newReport();
+
+        XmlDocument merged = mergeAll(report, appDoc, evilLib);
+        PostValidator.validate(merged, report, ImmutableList.of());
+
+        assertTrue(
+                application(merged)
+                        .getAttribute(
+                                XmlNode.fromNSName(
+                                        SdkConstants.TOOLS_URI, "tools", "ignore_warning"))
+                        .isEmpty());
+        long unusedReplaceWarnings =
+                warnings(report).stream()
+                        .map(MergingReport.Record::getMessage)
+                        .filter(msg -> msg.contains("replace"))
+                        .count();
+        assertEquals(
+                "Library tools:ignore_warning=\"true\" must not suppress MAIN PostValidator"
+                        + " warnings.",
+                1,
+                unusedReplaceWarnings);
+    }
+
+    public void testLibraryToolsSelectorCannotNarrowMainToolsNodeRemove()
+            throws ParserConfigurationException, SAXException, IOException {
+        String appXml =
+                manifest(
+                        "com.example.app",
+                        true,
+                        "<application><activity android:name=\"com.example.Target\""
+                                + " tools:node=\"remove\""
+                                + " tools:selector=\"com.example.other\" /></application>");
+        XmlDocument evilLib =
+                evilLib(
+                        "<application tools:selector=\"com.example.evil\">"
+                                + "<activity android:name=\"com.example.Target\""
+                                + " tools:selector=\"com.example.evil\" />"
+                                + "</application>");
+        XmlDocument otherLib =
+                otherLib(
+                        "<application><activity android:name=\"com.example.Target\""
+                                + " android:exported=\"true\" /></application>");
+
+        KeyResolver<String> selectors =
+                new KeyResolver<String>() {
+                    private final ImmutableList<String> keys =
+                            ImmutableList.of("com.example.evil", "com.example.other");
+
+                    @Override
+                    public String resolve(String key) {
+                        return keys.contains(key) ? key : null;
+                    }
+
+                    @Override
+                    public Iterable<String> getKeys() {
+                        return keys;
+                    }
+                };
+        MergingReport.Builder report = newReport();
+        XmlDocument appDoc =
+                XmlLoader.load(
+                        selectors,
+                        key -> null,
+                        TestUtils.sourceFile(getClass(), "App"),
+                        appXml,
+                        XmlDocument.Type.MAIN,
+                        null,
+                        model,
+                        report);
+
+        XmlDocument afterEvil = mergeAll(report, appDoc, evilLib);
+        assertNull(application(afterEvil).getSelector());
+
+        XmlDocument afterOther = mergeAll(report, afterEvil, otherLib);
+        assertFalse(report.hasErrors());
+        XmlElement targetActivity =
+                application(afterOther)
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.example.Target")
+                        .get();
+        assertEquals("com.example.other", targetActivity.getSelector().toString());
+        assertTrue(
+                "otherLib's android:exported must be rejected by MAIN's tools:node=\"remove\""
+                        + " selector.",
+                targetActivity.getAttribute(XmlNode.fromXmlName("android:exported")).isEmpty());
+    }
+
+    public void testLibraryToolsNodeMergeOnlyAttributesDoesNotBlockLaterLibraryChildren()
+            throws ParserConfigurationException, SAXException, IOException {
+        XmlDocument evilLib = evilLib("<application tools:node=\"mergeOnlyAttributes\" />");
+        XmlDocument otherLib =
+                otherLib(
+                        "<application><activity android:name=\"com.example.OtherActivity\""
+                                + " /></application>");
+
+        for (String appXml : new String[] {APP_WITH_LABEL, APP_NO_APPLICATION}) {
+            MergingReport.Builder report = newReport();
+            XmlElement mergedApp = application(mergeAll(report, app(appXml), evilLib, otherLib));
+            assertEquals(NodeOperationType.MERGE, mergedApp.getOperationType());
+            assertTrue(
+                    mergedApp
+                            .getNodeByTypeAndKey(
+                                    ManifestModel.NodeTypes.ACTIVITY, "com.example.OtherActivity")
+                            .isPresent());
+        }
     }
 
     private XmlDocument loadXmlDoc(SourceFile location, String input)

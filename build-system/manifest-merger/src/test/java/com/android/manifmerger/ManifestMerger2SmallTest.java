@@ -411,8 +411,10 @@ public class ManifestMerger2SmallTest {
                         .filter(r -> r.getSeverity() == MergingReport.Record.Severity.WARNING)
                         .collect(java.util.stream.Collectors.toList());
 
-        assertThat(warnings).hasSize(1);
-        assertThat(warnings.get(0).getMessage())
+        assertThat(warnings).hasSize(2);
+        assertThat(warnings.get(0).getMessage()).contains("tools:replace in library manifest");
+        assertThat(warnings.get(0).getMessage()).contains("tools: merge directives");
+        assertThat(warnings.get(1).getMessage())
                 .contains("application@android:allowBackup was tagged");
 
         Document xmlDocument = parse(mergingReport.getMergedDocument(MergedManifestKind.MERGED));
@@ -4499,6 +4501,78 @@ public class ManifestMerger2SmallTest {
         assertThat(mergedManifest).contains("\n");
         // Ensures OS specific new line separator is not used.
         assertThat(mergedManifest).doesNotContain("\r\n");
+    }
+
+    @Test
+    public void testNonMergeableLibraryApplicationAttrsStrippedWhenMainOmitsApplication()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\" />";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application\n"
+                        + "        android:label=\"LibLabel\"\n"
+                        + "        android:extractNativeLibs=\"false\"\n"
+                        + "        android:useEmbeddedDex=\"true\"\n"
+                        + "        android:localeConfig=\"@xml/lib_locales\"\n"
+                        + "        android:hasCode=\"false\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("nonMergeableAttrsMainNoApp", mainXml);
+        File libFile = TestUtils.inputAsFile("nonMergeableAttrsLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        Element app = (Element) doc.getElementsByTagName(SdkConstants.TAG_APPLICATION).item(0);
+        assertEquals("LibLabel", app.getAttributeNS(SdkConstants.ANDROID_URI, "label"));
+        assertFalse(
+                app.hasAttributeNS(
+                        SdkConstants.ANDROID_URI, SdkConstants.ATTR_EXTRACT_NATIVE_LIBS));
+        assertFalse(
+                app.hasAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_USE_EMBEDDED_DEX));
+        assertFalse(app.hasAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_LOCALE_CONFIG));
+        assertFalse(app.hasAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_HAS_CODE));
+    }
+
+    @Test
+    public void testProcessesAndLeadingCommentIgnoredFromLibraryWhenMainOmitsApplication()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\" />";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application>\n"
+                        + "        <!-- library process declaration -->\n"
+                        + "        <processes>\n"
+                        + "            <process android:process=\":lib_proc\" />\n"
+                        + "        </processes>\n"
+                        + "        <activity android:name=\"com.example.lib.LibActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("processesMainNoApp", mainXml);
+        File libFile = TestUtils.inputAsFile("processesLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        String mergedXml = report.getMergedDocument(MergedManifestKind.MERGED);
+        Document doc = parse(mergedXml);
+        assertEquals(0, doc.getElementsByTagName("processes").getLength());
+        assertEquals(1, doc.getElementsByTagName("activity").getLength());
+        assertThat(mergedXml).doesNotContain("library process declaration");
     }
 
     public static void validateFeatureName(

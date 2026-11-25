@@ -226,10 +226,14 @@ public class XmlAttribute extends XmlNode {
         higherPriorityElement.addAttribute(this, mergedValue);
 
         // and record the action.
-        mergingReport.getActionRecorder().recordAttributeAction(
-                this,
-                Actions.ActionType.ADDED,
-                getOwnerElement().getAttributeOperationType(getName()));
+        AttributeOperationType recordedOperationType =
+                getOwnerElement().getDocument().getFileType() == XmlDocument.Type.LIBRARY
+                                && getOwnerElement().getType() != ManifestModel.NodeTypes.PERMISSION
+                        ? AttributeOperationType.STRICT
+                        : getOwnerElement().getAttributeOperationType(getName());
+        mergingReport
+                .getActionRecorder()
+                .recordAttributeAction(this, Actions.ActionType.ADDED, recordedOperationType);
     }
 
     /**
@@ -507,7 +511,7 @@ public class XmlAttribute extends XmlNode {
     }
 
     /** Returns whether this xmlAttribute can be merged from a lower priority node */
-    private boolean isNonMergeableFromLowerPriorityNode() {
+    boolean isNonMergeableFromLowerPriorityNode() {
         if (mAttributeModel != null) {
             return !mAttributeModel
                     .getMergingPolicy()

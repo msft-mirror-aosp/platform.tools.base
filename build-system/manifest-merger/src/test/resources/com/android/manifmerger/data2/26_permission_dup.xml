@@ -87,7 +87,6 @@
 
 <manifest
     xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
     package="com.example.lib1">
 
     <!-- forward reference to a group added by a lower library -->
@@ -115,8 +114,7 @@
     <permission
         android:name="com.example.Permission1"
         android:permissionGroup="com.example.EnoughWithTheQuotes"
-        android:protectionLevel="normal"
-        tools:replace="protectionLevel"/>
+        android:protectionLevel="normal" />
 
     <permission-group
         android:description="This is getting"
@@ -143,11 +141,11 @@
         android:name="com.example.DangerWillRobinson"
         android:permissionGroup="com.example.SensibleGroup2"
         android:protectionLevel="dangerous" />
-    <!-- And one from lib1, with a slight variation. -->
+    <!-- And one matching lib1. -->
     <permission
         android:name="com.example.Permission1"
         android:permissionGroup="com.example.EnoughWithTheQuotes"
-        android:protectionLevel="signature" />
+        android:protectionLevel="normal" />
     <permission-tree
         android:description="Extra description"
         android:name="com.example.PermTree1" />
