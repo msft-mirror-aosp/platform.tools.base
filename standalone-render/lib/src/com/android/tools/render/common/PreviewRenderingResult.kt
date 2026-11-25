@@ -18,8 +18,8 @@ package com.android.tools.render.common
 /**
  * Result of rendering a batch of previews.
  *
- * Note: Side-channel fields ([fatalJvmError], [renderThreadPoisonedReason]) are declared outside the `data class` primary constructor, so
- * callers must not use [copy] on instances whose side-channel fields matter (as [copy] drops them).
+ * Note: Side-channel fields ([fatalJvmError], [renderThreadPoisonedReason], [selectiveCacheHits]) are declared outside the `data class`
+ * primary constructor, so callers must not use [copy] on instances whose side-channel fields matter (as [copy] drops them).
  */
 data class PreviewRenderingResult(
   // Exception that is not bound to a particular screenshot
@@ -69,6 +69,16 @@ data class PreviewRenderingResult(
     this.fatalJvmError = fatalJvmError
   }
 
+  /**
+   * Number of [screenshotResults] whose images and component trees were copied from an earlier render of the same preview, because none of
+   * the project classes that render depended on changed since.
+   *
+   * This field is in-process only and is not serialized to JSON. Declared outside the `data class` primary constructor to preserve binary
+   * compatibility of generated `copy` and `componentN` methods; note that [copy] drops this field.
+   */
+  var selectiveCacheHits: Int = 0
+    private set
+
   constructor(
     globalError: String?,
     screenshotResults: List<PreviewScreenshotResult>,
@@ -77,5 +87,15 @@ data class PreviewRenderingResult(
   ) : this(globalError, screenshotResults) {
     this.fatalJvmError = fatalJvmError
     this.renderThreadPoisonedReason = renderThreadPoisonedReason
+  }
+
+  constructor(
+    globalError: String?,
+    screenshotResults: List<PreviewScreenshotResult>,
+    fatalJvmError: String?,
+    renderThreadPoisonedReason: String?,
+    selectiveCacheHits: Int,
+  ) : this(globalError, screenshotResults, fatalJvmError, renderThreadPoisonedReason) {
+    this.selectiveCacheHits = selectiveCacheHits
   }
 }

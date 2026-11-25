@@ -19,6 +19,8 @@ package com.android.tools.render.common
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.io.IOException
+import java.nio.file.attribute.FileTime
+import java.time.Instant
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Rule
@@ -93,6 +95,71 @@ class ProjectClassFilesTest {
 
     assertThat(runCatching { files.resolve("com/example/JarKt") }.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
     assertThat(runCatching { files.contains("com/example/JarKt") }.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
+    assertThat(runCatching { files.wasShadowingEntryModifiedSince("com/example/JarKt", FileTime.from(Instant.now())) }.exceptionOrNull())
+      .isInstanceOf(IllegalStateException::class.java)
+  }
+
+  @Test
+  fun detectsShadowingEntriesModifiedSince() {
+    val overlay = tempFolder.newFolder("overlay")
+    val precedingJar = tempFolder.newFile("preceding.jar").also { writeJar(it, TestClass("com/example/OtherKt")) }
+    val trailingOverlay = tempFolder.newFolder("trailing")
+    TestClass("com/example/HomeKt").writeTo(classesDir)
+    TestClass("com/other/HelperKt").writeTo(classesDir)
+    TestClass("com/example/ShadowedKt").writeTo(overlay)
+    TestClass("com/example/TrailingKt").writeTo(trailingOverlay)
+    val nowMs = System.currentTimeMillis()
+    val pastCutoff = FileTime.fromMillis(nowMs + 30_000)
+    val futureCutoff = FileTime.fromMillis(nowMs + 120_000)
+
+    // Modifications in entries after the resolving entry do not shadow it.
+    File(trailingOverlay, "com/example").setLastModified(nowMs + 60_000)
+    ProjectClassFiles(
+        listOf(overlay.absolutePath, precedingJar.absolutePath, classesDir.absolutePath, trailingOverlay.absolutePath),
+        FileDigestCache(),
+      )
+      .use { files ->
+        assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", pastCutoff)).isFalse()
+      }
+
+    // A preceding directory whose package directory (or nearest existing ancestor up to root) was modified at/after `since` flags
+    // shadowing.
+    File(overlay, "com/example").setLastModified(nowMs + 60_000)
+    ProjectClassFiles(listOf(overlay.absolutePath, precedingJar.absolutePath, classesDir.absolutePath), FileDigestCache()).use { files ->
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", pastCutoff)).isTrue()
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", futureCutoff)).isFalse()
+      // Unrelated package directory falls back to its nearest existing ancestor (`com`), which was not modified.
+      assertThat(files.wasShadowingEntryModifiedSince("com/other/HelperKt", pastCutoff)).isFalse()
+    }
+
+    // Deleting the package directory falls back to its nearest existing ancestor (`com`) up to the classpath root.
+    File(overlay, "com/example").deleteRecursively()
+    File(overlay, "com").setLastModified(nowMs + 60_000)
+    ProjectClassFiles(listOf(overlay.absolutePath, classesDir.absolutePath), FileDigestCache()).use { files ->
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", pastCutoff)).isTrue()
+    }
+
+    // A preceding JAR modified at or after `since` also flags shadowing.
+    precedingJar.setLastModified(nowMs + 60_000)
+    ProjectClassFiles(listOf(precedingJar.absolutePath, classesDir.absolutePath), FileDigestCache()).use { files ->
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", pastCutoff)).isTrue()
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", futureCutoff)).isFalse()
+    }
+
+    // A whole preceding root directory or JAR that existed at batch start and was deleted mid-batch flags shadowing,
+    // while an entry that did not exist at batch start does not.
+    val missingEntry = File(tempFolder.root, "never-existed")
+    assertThat(overlay.deleteRecursively()).isTrue()
+    ProjectClassFiles(listOf(overlay.absolutePath, classesDir.absolutePath), FileDigestCache()).use { files ->
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", futureCutoff, booleanArrayOf(true, true))).isTrue()
+    }
+    assertThat(precedingJar.delete()).isTrue()
+    ProjectClassFiles(listOf(precedingJar.absolutePath, classesDir.absolutePath), FileDigestCache()).use { files ->
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", futureCutoff, booleanArrayOf(true, true))).isTrue()
+    }
+    ProjectClassFiles(listOf(missingEntry.absolutePath, classesDir.absolutePath), FileDigestCache()).use { files ->
+      assertThat(files.wasShadowingEntryModifiedSince("com/example/HomeKt", pastCutoff, booleanArrayOf(false, true))).isFalse()
+    }
   }
 
   @Test

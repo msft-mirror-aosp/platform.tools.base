@@ -20,6 +20,8 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
@@ -43,6 +45,8 @@ internal class ProjectClassFiles(private val projectClassPath: List<String>, pri
   private val jars = HashMap<String, Jar?>()
   private val directories = HashMap<String, Boolean>()
   private val resolved = HashMap<String, ResolvedClass?>()
+  private val resolvedEntryIndices = HashMap<String, Int>()
+  private val directoryModifiedTimes = HashMap<Path, FileTime?>()
   private var closed = false
 
   /**
@@ -67,25 +71,30 @@ internal class ProjectClassFiles(private val projectClassPath: List<String>, pri
 
   private fun findClass(internalName: String): ResolvedClass? {
     val relativePath = "$internalName.class"
-    for (entry in projectClassPath) {
+    for ((index, entry) in projectClassPath.withIndex()) {
       val root = File(entry)
       if (directories.getOrPut(entry) { root.isDirectory }) {
         val file = File(root, relativePath)
         val stamp = FileDigestCache.stampOf(file) ?: continue
         val digest = digests.digestOf(stamp) { file.readBytes().also { if (FileDigestCache.stampOf(file) != stamp) throw IOException() } }
+        resolvedEntryIndices[internalName] = index
         return ResolvedClass(digest, stamp.lastModified) { readOrNull(file) }
       } else {
         val jar =
           when (val opened = if (entry in jars) jars[entry] else openJar(root).also { jars[entry] = it }) {
             null -> continue
             // The class may be in a JAR that cannot be read: the lookup must not fall through to the next entries.
-            is Jar.Unreadable -> return ResolvedClass(null, opened.lastModified) { null }
+            is Jar.Unreadable -> {
+              resolvedEntryIndices[internalName] = index
+              return ResolvedClass(null, opened.lastModified) { null }
+            }
             is Jar.Open -> opened
           }
         val zipEntry = jar.zip.getEntry(relativePath) ?: continue
         val read = { jar.zip.getInputStream(zipEntry).use { it.readBytes() } }
         val digest =
           digests.digestOf(jar.stamp, zipEntry.name) { read().also { if (FileDigestCache.stampOf(root) != jar.stamp) throw IOException() } }
+        resolvedEntryIndices[internalName] = index
         return ResolvedClass(digest, jar.stamp.lastModified) {
           try {
             read()
@@ -102,6 +111,73 @@ internal class ProjectClassFiles(private val projectClassPath: List<String>, pri
   }
 
   /**
+   * Whether any classpath entry preceding the one that resolved [internalName] may have shadowed it before [since] — because a preceding
+   * directory's package directory (or nearest existing ancestor up to that classpath root) or a preceding JAR was modified at or after
+   * [since], or because an entry present in [previouslyExistingEntries] at batch start was deleted.
+   */
+  fun wasShadowingEntryModifiedSince(
+    internalName: String,
+    since: FileTime,
+    previouslyExistingEntries: BooleanArray? = null,
+  ): Boolean {
+    check(!closed) { "ProjectClassFiles is closed" }
+    if (internalName !in resolved) resolve(internalName)
+    val limit = resolvedEntryIndices[internalName] ?: projectClassPath.size
+    val packageName = internalName.substringBeforeLast('/', "")
+    for (index in 0 until limit) {
+      val entry = projectClassPath[index]
+      val root = File(entry)
+      if (directories.getOrPut(entry) { root.isDirectory }) {
+        if (isPackageDirectoryModifiedSince(root, packageName, since)) return true
+      } else {
+        val jar = if (entry in jars) jars[entry] else openJar(root).also { jars[entry] = it }
+        when (jar) {
+          null ->
+            if (previouslyExistingEntries != null && index < previouslyExistingEntries.size && previouslyExistingEntries[index]) return true
+          is Jar.Open -> if (jar.stamp.lastModified >= since) return true
+          is Jar.Unreadable -> if (jar.lastModified >= since) return true
+        }
+      }
+    }
+    return false
+  }
+
+  private fun isPackageDirectoryModifiedSince(root: File, packageName: String, since: FileTime): Boolean {
+    val rootPath: Path
+    val packageDir: Path
+    try {
+      rootPath = root.toPath().toAbsolutePath().normalize()
+      packageDir = if (packageName.isEmpty()) rootPath else rootPath.resolve(packageName).normalize()
+    } catch (_: InvalidPathException) {
+      return true
+    }
+    if (!packageDir.startsWith(rootPath)) return true
+    var current: Path? = packageDir
+    while (current != null && current.startsWith(rootPath)) {
+      if (Files.isDirectory(current)) {
+        val modified =
+          if (current in directoryModifiedTimes) {
+            directoryModifiedTimes[current]
+          } else {
+            readDirectoryModifiedTime(current).also { directoryModifiedTimes[current] = it }
+          }
+        return modified == null || modified >= since
+      }
+      if (current == rootPath) break
+      current = current.parent
+    }
+    // `directories[entry]` was true during resolution, so the root disappeared since; fail closed.
+    return true
+  }
+
+  private fun readDirectoryModifiedTime(dir: Path): FileTime? =
+    try {
+      Files.getLastModifiedTime(dir)
+    } catch (_: IOException) {
+      null
+    }
+
+  /**
    * Whether [internalName] is, or may be, a class of the project. Returns `true` if a classpath entry contains it or if lookup reaches a
    * JAR that cannot be read before finding it, so callers fail closed rather than treating a class in an unreadable JAR as external.
    */
@@ -114,6 +190,8 @@ internal class ProjectClassFiles(private val projectClassPath: List<String>, pri
     jars.clear()
     directories.clear()
     resolved.clear()
+    resolvedEntryIndices.clear()
+    directoryModifiedTimes.clear()
   }
 
   private fun openJar(file: File): Jar? {
@@ -205,6 +283,8 @@ internal class FileDigestCache(private val maxEntries: Int = 50_000) {
         if (!attributes.isRegularFile) return null
         FileStamp(file.path, attributes.size(), attributes.lastModifiedTime(), attributes.fileKey())
       } catch (_: IOException) {
+        null
+      } catch (_: InvalidPathException) {
         null
       }
     }
