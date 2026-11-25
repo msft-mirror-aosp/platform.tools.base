@@ -579,6 +579,7 @@ public class ManifestModel implements DocumentModel<ManifestModel.NodeTypes> {
         PROFILEABLE(
                 MergeType.MERGE,
                 PROVIDER_KEY_RESOLVER,
+                EnumSet.of(Type.MAIN, Type.OVERLAY),
                 // The profileable android:shell attribute added in SDK 29.
                 AttributeModel.newModel("shell")
                         .setDefaultValue("true")

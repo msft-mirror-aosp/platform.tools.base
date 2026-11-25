@@ -173,7 +173,8 @@ public class ManifestMerger2Test {
                 "111_isPrivateComputeCoreProcess_attr.xml",
                 "112_ignore_key_sets_from_library.xml",
                 "113_ignore_other_manifest_children_from_library.xml",
-                "114_ignore_processes_from_library.xml"
+                "114_ignore_processes_from_library.xml",
+                "115_ignore_profileable_from_library.xml"
             };
 
     private static final Multimap<Predicate<String>, ManifestMerger2.Invoker.Feature>

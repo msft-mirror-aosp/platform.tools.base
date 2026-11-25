@@ -4660,6 +4660,131 @@ public class ManifestMerger2SmallTest {
         assertThat(mergedXml).doesNotContain("library process declaration");
     }
 
+    @Test
+    public void testProfileableIgnoredFromLibrary() throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application android:name=\"com.example.App\" />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"com.example.lib\">\n"
+                    + "    <application>\n"
+                    + "        <profileable android:shell=\"true\" android:enabled=\"true\" />\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("profileableMain", mainXml);
+        File libFile = TestUtils.inputAsFile("profileableLib", libXml);
+
+        MergingReport libReport =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, libReport.getResult());
+        Document libDoc = parse(libReport.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(0, libDoc.getElementsByTagName("profileable").getLength());
+    }
+
+    @Test
+    public void testProfileableLibraryDoesNotInjectAttributesIntoMainProfileable()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application android:name=\"com.example.App\">\n"
+                        + "        <profileable android:shell=\"false\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"com.example.lib\">\n"
+                    + "    <application>\n"
+                    + "        <profileable android:shell=\"true\" android:enabled=\"true\" />\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("profileableMainExisting", mainXml);
+        File libFile = TestUtils.inputAsFile("profileableLibInject", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, doc.getElementsByTagName("profileable").getLength());
+        Element profileable = (Element) doc.getElementsByTagName("profileable").item(0);
+        assertEquals("false", profileable.getAttributeNS(SdkConstants.ANDROID_URI, "shell"));
+        assertFalse(profileable.hasAttributeNS(SdkConstants.ANDROID_URI, "enabled"));
+    }
+
+    @Test
+    public void testProfileableMergedFromOverlay() throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application android:name=\"com.example.App\" />\n"
+                        + "</manifest>";
+        String overlayXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <application>\n"
+                        + "        <profileable android:shell=\"true\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("profileableMainForOverlay", mainXml);
+        File overlayFile = TestUtils.inputAsFile("profileableOverlay", overlayXml);
+
+        MergingReport overlayReport =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addFlavorAndBuildTypeManifest(overlayFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, overlayReport.getResult());
+        Document overlayDoc = parse(overlayReport.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, overlayDoc.getElementsByTagName("profileable").getLength());
+    }
+
+    @Test
+    public void testProfileableAndLeadingCommentIgnoredFromLibraryWhenMainOmitsApplication()
+            throws Exception {
+        String mainWithoutAppXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "</manifest>";
+        String libWithAppAndActivityXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"com.example.lib\">\n"
+                    + "    <application>\n"
+                    + "        <!-- enable shell profiling -->\n"
+                    + "        <profileable android:shell=\"true\" android:enabled=\"true\" />\n"
+                    + "        <activity android:name=\"com.example.lib.LibActivity\" />\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        File mainWithoutAppFile = TestUtils.inputAsFile("profileableMainNoApp", mainWithoutAppXml);
+        File libWithAppFile =
+                TestUtils.inputAsFile("profileableLibWithApp", libWithAppAndActivityXml);
+
+        MergingReport noAppReport =
+                ManifestMerger2.newMerger(
+                                mainWithoutAppFile,
+                                new MockLog(),
+                                ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libWithAppFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, noAppReport.getResult());
+        String mergedXml = noAppReport.getMergedDocument(MergedManifestKind.MERGED);
+        Document noAppDoc = parse(mergedXml);
+        assertEquals(0, noAppDoc.getElementsByTagName("profileable").getLength());
+        assertEquals(1, noAppDoc.getElementsByTagName("activity").getLength());
+        assertThat(mergedXml).doesNotContain("enable shell profiling");
+    }
+
     public static void validateFeatureName(
             ManifestMerger2.Invoker invoker, String featureName, boolean isValid) throws Exception {
         invoker.setFeatureName(featureName);
