@@ -1757,4 +1757,60 @@ class XMLReportAggregatorTest {
     assertThat(descriptor.adapterId).isEqualTo("screenshot")
     assertThat(descriptor.suiteType).isEqualTo("com.android.compose.screenshot")
   }
+
+  @Test
+  fun testGenerateReport_ordersNumberedNamesNaturally() {
+    createXmlReport(
+      inputDir1,
+      "TEST-NumberedSuite.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.NumberedBackupTest" tests="4" failures="0" errors="0" skipped="0" time="1.0">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="demoDebug"/>
+      |        <property name="testSuiteName" value="backupTest"/>
+      |        <property name="testTarget" value="pixel10"/>
+      |    </properties>
+      |    <testcase name="1. First Flow" classname="com.example.app.NumberedBackupTest" time="0.2"/>
+      |    <testcase name="10. Tenth Flow" classname="com.example.app.NumberedBackupTest" time="0.2"/>
+      |    <testcase name="2. Second Flow" classname="com.example.app.NumberedBackupTest" time="0.2"/>
+      |    <testcase name="9. Ninth Flow" classname="com.example.app.NumberedBackupTest" time="0.2"/>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+    createXmlReport(
+      inputDir2,
+      "TEST-NumberedSuitePixel2.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.NumberedBackupTest" tests="1" failures="0" errors="0" skipped="0" time="0.2">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="demoDebug"/>
+      |        <property name="testSuiteName" value="backupTest"/>
+      |        <property name="testTarget" value="pixel2"/>
+      |    </properties>
+      |    <testcase name="1. First Flow" classname="com.example.app.NumberedBackupTest" time="0.2"/>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val report = createAggregator(files = listOf(inputDir1, inputDir2), projectName = "NumberedProject").generateReport(outputDir)
+    assertThat(report.targets).containsExactly("pixel2", "pixel10").inOrder()
+
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("1. First Flow", "2. Second Flow", "9. Ninth Flow", "10. Tenth Flow").inOrder()
+    assertThat(testCases.first().targets.map { it.name }).containsExactly("pixel2", "pixel10").inOrder()
+
+    val cmp = XMLReportAggregator.NATURAL_NAME_COMPARATOR
+    assertThat(cmp.compare("01. Same", "1. Same")).isLessThan(0)
+    assertThat(cmp.compare("1. Alpha", "01. Beta")).isLessThan(0)
+    assertThat(cmp.compare("0", "00")).isLessThan(0)
+    assertThat(cmp.compare("test_99999999999999999998", "test_99999999999999999999")).isLessThan(0)
+    assertThat(cmp.compare("alpha", "Beta")).isLessThan(0)
+    assertThat(cmp.compare("Foo", "foo")).isLessThan(0)
+  }
 }

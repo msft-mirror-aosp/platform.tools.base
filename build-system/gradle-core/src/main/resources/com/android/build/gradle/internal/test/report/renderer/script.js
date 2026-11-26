@@ -26,6 +26,7 @@ const ALL_TEST_STATUSES = Object.freeze([
   TEST_STATUS.FAILED,
   TEST_STATUS.SKIPPED,
 ]);
+const NATURAL_COLLATOR = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /**
  * UI Utilities
@@ -104,6 +105,17 @@ const UIUtils = {
     if (s === "fail" || s === "failed" || s === "error") return TEST_STATUS.FAIL;
     if (s === "skip" || s === "skipped") return TEST_STATUS.SKIPPED;
     return s;
+  },
+
+  /**
+   * Case-insensitive natural comparator that orders embedded numbers numerically
+   * (e.g. "1. ..." < "2. ..." < "10. ...") with deterministic tie-breaking.
+   */
+  compareNatural(a, b) {
+    const rawA = String(a ?? "");
+    const rawB = String(b ?? "");
+    if (rawA === rawB) return 0;
+    return NATURAL_COLLATOR.compare(rawA, rawB) || (rawA < rawB ? -1 : 1);
   },
 
   /**
@@ -1002,13 +1014,13 @@ const TestReportApp = {
   },
 
   setupTestResults(rootReport) {
-    this.state.variants = rootReport.variants || [];
+    this.state.variants = [...(rootReport.variants || [])].sort(UIUtils.compareNatural);
     this.state.testSuites = rootReport.testSuites || [];
-    this.state.targets = rootReport.targets || [];
+    this.state.targets = [...(rootReport.targets || [])].sort(UIUtils.compareNatural);
     this.state.suiteDescriptors = rootReport.suiteDescriptors || {};
     this.state.suiteEnvironments = rootReport.suiteEnvironments || [];
     this.state.relativeRootDir = rootReport.relativeRootDir;
-    this.state.filters.variants = [...(rootReport.variants || [])];
+    this.state.filters.variants = [...this.state.variants];
     this.state.filters.suiteAttributes = {};
 
     const actualSuites = (rootReport.testSuites || []).filter(ts => ts !== AGGREGATED_SUITE_NAME);
@@ -1016,8 +1028,8 @@ const TestReportApp = {
       this.state.filters.testSuite = actualSuites[0];
     }
 
-    if ((this.state.sort.by === TEST_STATUS.FAIL || this.state.sort.by === TEST_STATUS.FAILED) && rootReport.variants && rootReport.variants.length > 0) {
-      this.state.sort.by = `${rootReport.variants[0]}.fail`;
+    if ((this.state.sort.by === TEST_STATUS.FAIL || this.state.sort.by === TEST_STATUS.FAILED) && this.state.variants.length > 0) {
+      this.state.sort.by = `${this.state.variants[0]}.fail`;
     }
 
     // Populate header
@@ -1261,7 +1273,7 @@ const TestReportApp = {
       const testSuiteOptions = [
         { name: 'all', value: 'all' },
         ...[...actualSuites]
-          .sort((a, b) => UIUtils.formatSuiteName(a).localeCompare(UIUtils.formatSuiteName(b)))
+          .sort((a, b) => UIUtils.compareNatural(UIUtils.formatSuiteName(a), UIUtils.formatSuiteName(b)))
           .map(ts => ({ name: UIUtils.formatSuiteName(ts), value: ts }))
       ];
       UIUtils.buildActionDropdown(this.elements.testSuiteFilterList, testSuiteOptions, this.state.filters.testSuite, (newVal) => {
@@ -1278,7 +1290,9 @@ const TestReportApp = {
     this.updateTestSuiteUI();
 
     // Variants Dropdown
-    const variantOptions = this.state.variants.map(v => ({ name: v, value: v }));
+    const variantOptions = [...(this.state.variants || [])]
+      .sort(UIUtils.compareNatural)
+      .map(v => ({ name: v, value: v }));
     UIUtils.buildActionDropdown(this.elements.variantFilterList, variantOptions, this.state.filters.variants, (newArr) => {
       this.state.filters.variants = newArr;
       const { variant, metric } = this.parseSortKey(this.state.sort.by);
@@ -2792,7 +2806,7 @@ const TestReportApp = {
           value: val,
           label: valueLabels.get(val) || val,
           count: cnt,
-        })),
+        })).sort((a, b) => UIUtils.compareNatural(a.label, b.label)),
       ];
 
       options.forEach(opt => {
@@ -2898,11 +2912,11 @@ const TestReportApp = {
       filteredClasses = baseClasses.filter(c => filters.classes.includes(c.name));
     }
 
-    const moduleOptions = (this.processedData.modules || []).map(m => ({ name: m.name, value: m.name }));
-    const packageOptions = [...new Set(basePackages.map(p => p.name))].sort().map(name => ({ name, value: name }));
-    const classOptions = [...new Set(filteredPackages.flatMap(p => p.classes || []).map(c => c.name))].sort().map(name => ({ name, value: name }));
-    const testCaseOptions = [...new Set(filteredClasses.flatMap(c => c.testCases || []).map(tc => tc.name))].sort().map(name => ({ name, value: name }));
-    const targetOptions = (this.processedData.targets || []).map(t => ({ name: t, value: t }));
+    const moduleOptions = [...new Set((this.processedData.modules || []).map(m => m.name))].sort(UIUtils.compareNatural).map(name => ({ name, value: name }));
+    const packageOptions = [...new Set(basePackages.map(p => p.name))].sort(UIUtils.compareNatural).map(name => ({ name, value: name }));
+    const classOptions = [...new Set(filteredPackages.flatMap(p => p.classes || []).map(c => c.name))].sort(UIUtils.compareNatural).map(name => ({ name, value: name }));
+    const testCaseOptions = [...new Set(filteredClasses.flatMap(c => c.testCases || []).map(tc => tc.name))].sort(UIUtils.compareNatural).map(name => ({ name, value: name }));
+    const targetOptions = [...new Set(this.processedData.targets || [])].sort(UIUtils.compareNatural).map(name => ({ name, value: name }));
 
     UIUtils.buildActionDropdown(this.elements.moduleFilterDropdown, moduleOptions, filters.modules, (newArr) => {
       filters.packages = [];
@@ -4474,21 +4488,15 @@ const TestReportApp = {
     const normMetric = this.normalizeMetric(metric);
 
     if (normMetric === 'name') {
-      const valA = (a.name || '').toLowerCase();
-      const valB = (b.name || '').toLowerCase();
-      if (valA < valB) return order === 'asc' ? -1 : 1;
-      if (valA > valB) return order === 'asc' ? 1 : -1;
-      return 0;
-    }
-
-    if (normMetric === 'target') {
-      const tgtA = ((a.target && a.target.name) || '').toLowerCase();
-      const tgtB = ((b.target && b.target.name) || '').toLowerCase();
-      if (tgtA !== tgtB) {
-        if (!tgtA) return 1;
-        if (!tgtB) return -1;
-        if (tgtA < tgtB) return order === 'asc' ? -1 : 1;
-        if (tgtA > tgtB) return order === 'asc' ? 1 : -1;
+      const cmp = UIUtils.compareNatural(a.name, b.name);
+      if (cmp !== 0) return order === 'asc' ? cmp : -cmp;
+    } else if (normMetric === 'target') {
+      const tgtA = (a.target && a.target.name) || '';
+      const tgtB = (b.target && b.target.name) || '';
+      if (!tgtA !== !tgtB) return !tgtA ? 1 : -1;
+      if (tgtA) {
+        const cmp = UIUtils.compareNatural(tgtA, tgtB);
+        if (cmp !== 0) return order === 'asc' ? cmp : -cmp;
       }
     } else if (normMetric.startsWith('attr:')) {
       const attrKey = normMetric.slice(5);
@@ -4498,13 +4506,12 @@ const TestReportApp = {
       const resB = vName ? this.getVariantResultForTestCase(b, suiteName, vName) : null;
       const attrA = this.getSummaryAttr(resA, attrKey);
       const attrB = this.getSummaryAttr(resB, attrKey);
-      const strA = attrA ? (attrA.displayValue || attrA.value || '').toLowerCase() : '';
-      const strB = attrB ? (attrB.displayValue || attrB.value || '').toLowerCase() : '';
-      if (strA !== strB) {
-        if (!strA) return 1;
-        if (!strB) return -1;
-        if (strA < strB) return order === 'asc' ? -1 : 1;
-        if (strA > strB) return order === 'asc' ? 1 : -1;
+      const strA = attrA ? (attrA.displayValue || attrA.value || '') : '';
+      const strB = attrB ? (attrB.displayValue || attrB.value || '') : '';
+      if (!strA !== !strB) return !strA ? 1 : -1;
+      if (strA) {
+        const cmp = UIUtils.compareNatural(strA, strB);
+        if (cmp !== 0) return order === 'asc' ? cmp : -cmp;
       }
     } else {
       const valA = this.getNodeMetric(a, variant, normMetric);
@@ -4517,18 +4524,14 @@ const TestReportApp = {
       }
     }
 
-    // Tie-breaker: sort by name ascending
-    const nameA = (a.name || '').toLowerCase();
-    const nameB = (b.name || '').toLowerCase();
-    if (nameA < nameB) return -1;
-    if (nameA > nameB) return 1;
-
-    const parentA = (a.parent || a.moduleName || '').toLowerCase();
-    const parentB = (b.parent || b.moduleName || '').toLowerCase();
-    if (parentA < parentB) return -1;
-    if (parentA > parentB) return 1;
-
-    return 0;
+    // Tie-breaker: sort naturally by name, parent/hierarchy path, and target ascending
+    return (
+      UIUtils.compareNatural(a.name, b.name) ||
+      UIUtils.compareNatural(a.parent || a.moduleName, b.parent || b.moduleName) ||
+      UIUtils.compareNatural(a.moduleName, b.moduleName) ||
+      UIUtils.compareNatural(a.packageName, b.packageName) ||
+      UIUtils.compareNatural(a.target?.name, b.target?.name)
+    );
   }
 };
 

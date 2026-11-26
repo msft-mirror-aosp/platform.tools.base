@@ -903,6 +903,7 @@ function createReportHarness(testDataSource, lazyDetails = {}) {
     RegExp,
     Promise,
     Error,
+    Intl,
     encodeURIComponent,
     decodeURIComponent,
   };
@@ -3505,4 +3506,227 @@ test('test and coverage renderers escape HTML payloads in names, variant sort ke
   });
   assert.ok(!container.innerHTML.includes('<img'), 'SourceViewApp error fallback must escape sourceFileName');
   assert.ok(container.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;.kt'));
+});
+
+test('sorting by name, status tie-breaking, dynamic attributes, and filter options use natural numeric ordering', () => {
+  const mkCase = (name, status, devicesDisplay) => ({
+    name,
+    targets: [
+      {
+        name: 'default',
+        testSuiteSummaries: [
+          summary('backupTest', 'demoDebug', {
+            total: 1,
+            pass: status === 'pass' ? 1 : 0,
+            fail: status === 'fail' ? 1 : 0,
+            durationMs: 1000,
+          }),
+        ],
+        testSuiteResults: [
+          {
+            testSuiteName: 'backupTest',
+            variantResults: {
+              demoDebug: {
+                status,
+                adapterId: 'backupRestore',
+                durationMs: 1000,
+                summaryAttributes: {
+                  devices: { label: 'Devices', value: devicesDisplay, displayValue: devicesDisplay },
+                },
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  const suiteSummary = [summary('backupTest', 'demoDebug', { total: 5, pass: 2, fail: 3, durationMs: 5000 })];
+  // Feed testCases in lexicographic order ("10." right after "1.") like an older data.js payload.
+  const numberedReport = {
+    projectName: ':app',
+    variants: ['demoDebug'],
+    testSuites: ['Aggregated', 'backupTest'],
+    targets: ['default'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    suiteDescriptors: {
+      backupTest: {
+        adapterId: 'backupRestore',
+        suiteType: 'androidx.test.backup',
+        title: 'Backup & Restore',
+        summaryColumns: [{ key: 'devices', label: 'Devices', filterable: true, sortable: true }],
+      },
+    },
+    suiteEnvironments: [],
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: suiteSummary,
+        packages: [
+          {
+            name: 'com.example.backup',
+            testSuiteSummaries: suiteSummary,
+            classes: [
+              {
+                name: 'BackupRestoreTest',
+                testSuiteSummaries: suiteSummary,
+                testCases: [
+                  mkCase('1. Multi-Domain Flow', 'pass', 'Pixel 10 (API 36)'),
+                  mkCase('10. No Matching Device', 'fail', 'Pixel 9 (API 35)'),
+                  mkCase('2. Cloud Transport', 'pass', 'Pixel 2 (API 34)'),
+                  mkCase('8. Missing Backup File', 'fail', 'Pixel 8 (API 9)'),
+                  mkCase('9. Excluded By Rules', 'fail', 'Pixel 8 (API 34)'),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const { document, UIUtils } = createReportHarness(numberedReport);
+  const visibleRowNames = () =>
+    document
+      .getElementById('results-data')
+      .querySelectorAll('tr.table-row')
+      .map(tr => tr.dataset.testCase);
+
+  assert.equal(UIUtils.compareNatural('2. Flow', '10. Flow') < 0, true);
+  assert.equal(UIUtils.compareNatural('API-02', 'API-10') < 0, true);
+  assert.equal(UIUtils.compareNatural('01. Same', '1. Same') < 0, true);
+  assert.equal(UIUtils.compareNatural('test_99999999999999999998', 'test_99999999999999999999') < 0, true);
+
+  // 1. Default status sort places Failed (8, 9, 10) before Passed (1, 2), each naturally ordered.
+  assert.deepEqual(visibleRowNames(), [
+    '8. Missing Backup File',
+    '9. Excluded By Rules',
+    '10. No Matching Device',
+    '1. Multi-Domain Flow',
+    '2. Cloud Transport',
+  ]);
+
+  // 2. Clicking Test header sorts ascending 1..10, then descending 10..1.
+  const clickNameHeader = () => document.getElementById('table-headers').querySelector('th[data-sort-by="name"]').click();
+  clickNameHeader();
+  assert.deepEqual(visibleRowNames(), [
+    '1. Multi-Domain Flow',
+    '2. Cloud Transport',
+    '8. Missing Backup File',
+    '9. Excluded By Rules',
+    '10. No Matching Device',
+  ]);
+
+  clickNameHeader();
+  assert.deepEqual(visibleRowNames(), [
+    '10. No Matching Device',
+    '9. Excluded By Rules',
+    '8. Missing Backup File',
+    '2. Cloud Transport',
+    '1. Multi-Domain Flow',
+  ]);
+
+  // 3. Sorting by Devices orders Pixel 2 < Pixel 8 (API 9) < Pixel 8 (API 34) < Pixel 9 < Pixel 10.
+  document.getElementById('table-headers').querySelector('th[data-sort-by="attr:devices"]').click();
+  assert.deepEqual(visibleRowNames(), [
+    '2. Cloud Transport',
+    '8. Missing Backup File',
+    '9. Excluded By Rules',
+    '10. No Matching Device',
+    '1. Multi-Domain Flow',
+  ]);
+
+  // 4. Test Case and Devices filter dropdown options are ordered naturally.
+  assert.deepEqual(
+    document.getElementById('tc-dropdown').querySelectorAll('.popover-item span').map(el => el.textContent),
+    ['1. Multi-Domain Flow', '2. Cloud Transport', '8. Missing Backup File', '9. Excluded By Rules', '10. No Matching Device']
+  );
+  assert.deepEqual(
+    document.getElementById('suite-attr-filters').querySelectorAll('.popover-item').map(el => el.querySelector('span').textContent),
+    ['All devices', 'Pixel 2 (API 34)', 'Pixel 8 (API 9)', 'Pixel 8 (API 34)', 'Pixel 9 (API 35)', 'Pixel 10 (API 36)']
+  );
+
+  // 5. Legacy lexicographic payloads sort Variant/Module/Target filter options and multi-module/target tie-breakers naturally.
+  const mkMultiRunModule = (modName, pkgNames) => ({
+    name: modName,
+    testSuiteSummaries: [
+      summary('backupTest', 'api10Debug', { total: 2, pass: 2 }),
+      summary('backupTest', 'api2Debug', { total: 2, pass: 2 }),
+    ],
+    packages: pkgNames.map(pkgName => ({
+      name: pkgName,
+      testSuiteSummaries: [
+        summary('backupTest', 'api10Debug', { total: 1, pass: 1 }),
+        summary('backupTest', 'api2Debug', { total: 1, pass: 1 }),
+      ],
+      classes: [
+        {
+          name: 'SharedBackupTest',
+          testSuiteSummaries: [
+            summary('backupTest', 'api10Debug', { total: 1, pass: 1 }),
+            summary('backupTest', 'api2Debug', { total: 1, pass: 1 }),
+          ],
+          testCases: [
+            {
+              name: '1. Same Test Name',
+              targets: ['pixel10', 'pixel2'].map(tgtName => ({
+                name: tgtName,
+                testSuiteSummaries: [
+                  summary('backupTest', 'api10Debug', { total: 1, pass: 1 }),
+                  summary('backupTest', 'api2Debug', { total: 1, pass: 1 }),
+                ],
+                testSuiteResults: [
+                  {
+                    testSuiteName: 'backupTest',
+                    variantResults: {
+                      api10Debug: { status: 'pass', adapterId: 'backupRestore', durationMs: 100 },
+                      api2Debug: { status: 'pass', adapterId: 'backupRestore', durationMs: 100 },
+                    },
+                  },
+                ],
+              })),
+            },
+          ],
+        },
+      ],
+    })),
+  });
+
+  const multiTieReport = {
+    projectName: 'MultiProject',
+    variants: ['api10Debug', 'api2Debug'],
+    testSuites: ['backupTest'],
+    targets: ['pixel10', 'pixel2'],
+    numberOfModules: 2,
+    numberOfPackages: 3,
+    numberOfClasses: 3,
+    suiteDescriptors: { backupTest: { adapterId: 'backupRestore', title: 'Backup & Restore', summaryColumns: [] } },
+    suiteEnvironments: [],
+    modules: [
+      mkMultiRunModule(':feature10', ['com.example.pkg2']),
+      mkMultiRunModule(':feature2', ['com.example.pkg10', 'com.example.pkg2']),
+    ],
+  };
+
+  const multiHarness = createReportHarness(multiTieReport);
+  const dropdownOptions = id =>
+    multiHarness.document.getElementById(id).querySelectorAll('.popover-item span').map(el => el.textContent);
+  assert.deepEqual(dropdownOptions('variant-filter-list'), ['api2Debug', 'api10Debug']);
+  assert.deepEqual(dropdownOptions('mod-dropdown'), [':feature2', ':feature10']);
+  assert.deepEqual(dropdownOptions('tgt-dropdown'), ['pixel2', 'pixel10']);
+
+  const tieBrokenRows = multiHarness.document
+    .getElementById('results-data')
+    .querySelectorAll('.stack-trace-trigger')
+    .map(el => `${el.dataset.module}|${el.dataset.package}|${el.dataset.target}`);
+  assert.deepEqual(tieBrokenRows, [
+    ':feature2|com.example.pkg2|pixel2',
+    ':feature2|com.example.pkg2|pixel10',
+    ':feature2|com.example.pkg10|pixel2',
+    ':feature2|com.example.pkg10|pixel10',
+    ':feature10|com.example.pkg2|pixel2',
+    ':feature10|com.example.pkg2|pixel10',
+  ]);
 });

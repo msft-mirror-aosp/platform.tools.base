@@ -943,14 +943,14 @@ internal constructor(
       val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
       val zonedDateTime = ZonedDateTime.now(ZoneId.systemDefault())
       val formattedTimestamp = zonedDateTime.format(formatter)
-      val modules = moduleBuilders.values.sortedBy { it.name }.map { it.build(collector) }
+      val modules = moduleBuilders.values.sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.name }).map { it.build(collector) }
 
       val numberOfModules = modules.size
       val numberOfPackages = modules.sumOf { it.packages.size }
       val numberOfClasses = modules.sumOf { module -> module.packages.sumOf { pkg -> pkg.classes.size } }
 
-      val testSuites = modules.flatMap { it.testSuiteSummaries.map { ts -> ts.name } }.distinct().sorted()
-      val targetsSorted = if (targets.isEmpty()) listOf(UNKNOWN_TARGET) else targets.sorted()
+      val testSuites = modules.flatMap { it.testSuiteSummaries.map { ts -> ts.name } }.distinct().sortedWith(NATURAL_NAME_COMPARATOR)
+      val targetsSorted = if (targets.isEmpty()) listOf(UNKNOWN_TARGET) else targets.sortedWith(NATURAL_NAME_COMPARATOR)
 
       val report =
         RootReport(
@@ -959,7 +959,7 @@ internal constructor(
           numberOfModules = numberOfModules,
           numberOfPackages = numberOfPackages,
           numberOfClasses = numberOfClasses,
-          variants = variants.sorted(),
+          variants = variants.sortedWith(NATURAL_NAME_COMPARATOR),
           testSuites = testSuites,
           targets = targetsSorted,
           modules = modules,
@@ -984,7 +984,7 @@ internal constructor(
     fun getOrAddPackage(name: String) = packages.getOrPut(name) { PackageBuilder(name) }
 
     fun build(collector: ArtifactCollector): Module {
-      val pkgs = packages.values.sortedBy { it.name }.map { it.build(collector) }
+      val pkgs = packages.values.sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.name }).map { it.build(collector) }
       return Module(name = name, testSuiteSummaries = rollupChildSuiteSummaries(pkgs.map { it.testSuiteSummaries }), packages = pkgs)
     }
   }
@@ -995,7 +995,7 @@ internal constructor(
     fun getOrAddClass(name: String) = classes.getOrPut(name) { ClassBuilder(name) }
 
     fun build(collector: ArtifactCollector): Package {
-      val clzs = classes.values.sortedBy { it.name }.map { it.build(collector) }
+      val clzs = classes.values.sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.name }).map { it.build(collector) }
       return Package(name = name, testSuiteSummaries = rollupChildSuiteSummaries(clzs.map { it.testSuiteSummaries }), classes = clzs)
     }
   }
@@ -1006,7 +1006,7 @@ internal constructor(
     fun getOrAddTestCase(name: String) = testCases.getOrPut(name) { TestCaseBuilder(name) }
 
     fun build(collector: ArtifactCollector): ClassType {
-      val testCasesList = testCases.values.sortedBy { it.name }.map { it.build(collector) }
+      val testCasesList = testCases.values.sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.name }).map { it.build(collector) }
       return ClassType(
         name = name,
         testSuiteSummaries = summarizeClassExecutions(testCases.values.map { it.executions }),
@@ -1027,7 +1027,7 @@ internal constructor(
         executions
           .groupBy { it.targetName }
           .entries
-          .sortedBy { it.key }
+          .sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.key })
           .map { (targetName, targetExecutions) ->
             val stackTraceGroups = mutableListOf<StackTraceGroup>()
             val stackTraceToId = mutableMapOf<String, String>()
@@ -1082,6 +1082,41 @@ internal constructor(
         "detail-view.js",
         "script.js",
       )
+
+    /**
+     * Case-insensitive natural comparator that orders embedded non-negative integers numerically (for example, `"1. ..."` before `"2. ..."`
+     * before `"10. ..."`) with deterministic tie-breaking.
+     */
+    internal val NATURAL_NAME_COMPARATOR: Comparator<String> = Comparator { a, b ->
+      if (a == b) return@Comparator 0
+      var i = 0
+      var j = 0
+      while (i < a.length && j < b.length) {
+        val cA = a[i]
+        val cB = b[j]
+        if (cA in '0'..'9' && cB in '0'..'9') {
+          var endA = i + 1
+          while (endA < a.length && a[endA] in '0'..'9') endA++
+          var endB = j + 1
+          while (endB < b.length && b[endB] in '0'..'9') endB++
+          while (i < endA && a[i] == '0') i++
+          while (j < endB && b[j] == '0') j++
+          val lenDiff = (endA - i).compareTo(endB - j)
+          if (lenDiff != 0) return@Comparator lenDiff
+          while (i < endA) {
+            val digitDiff = a[i++].compareTo(b[j++])
+            if (digitDiff != 0) return@Comparator digitDiff
+          }
+          continue
+        }
+        val lowerDiff = cA.lowercaseChar().compareTo(cB.lowercaseChar())
+        if (lowerDiff != 0) return@Comparator lowerDiff
+        i++
+        j++
+      }
+      val tailDiff = (a.length - i).compareTo(b.length - j)
+      if (tailDiff != 0) tailDiff else a.compareTo(b, ignoreCase = true).let { if (it != 0) it else a.compareTo(b) }
+    }
 
     /** Parses a JUnit `time` attribute, in seconds written as a plain decimal number, into milliseconds. */
     internal fun parseDurationMs(timeAttribute: String?): Long? {
