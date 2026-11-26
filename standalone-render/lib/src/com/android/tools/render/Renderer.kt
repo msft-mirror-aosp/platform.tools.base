@@ -27,9 +27,12 @@ import com.android.tools.configurations.Configuration
 import com.android.tools.preview.applyTo
 import com.android.tools.preview.config.ExpandAxis
 import com.android.tools.preview.config.ExpandSettings
+import com.android.tools.preview.config.Preview.DeviceSpec.DEFAULT_DPI
+import com.android.tools.preview.config.parseDeviceSpecExpandMetrics
 import com.android.tools.render.animation.AnimationRenderOptions
 import com.android.tools.render.animation.PreviewAnimationResult
 import com.android.tools.render.common.ComponentTreeExtractor
+import com.android.tools.render.common.PreviewRenderMetrics
 import com.android.tools.render.common.PreviewScreenshot
 import com.android.tools.render.common.PreviewScreenshotResult
 import com.android.tools.render.common.ResolvedScreenshotLayout
@@ -47,12 +50,15 @@ import com.android.tools.rendering.RenderService
 import com.android.tools.rendering.RenderTask
 import com.android.tools.rendering.classloading.ClassesTracker
 import com.android.tools.rendering.compose.ComposeViewInfo
+import com.android.tools.rendering.compose.hasUnsupportedComposePreviewDeviceSpecWarning
 import com.android.tools.rendering.compose.parseViewInfo
 import com.android.tools.rendering.compose.supportedComposePreviewDeviceSpecParameters
 import com.android.tools.rendering.compose.supportsExpand
 import com.android.tools.rendering.compose.unsupportedComposePreviewDeviceSpecWarning
 import com.android.tools.rendering.expandedScreenShape
+import com.android.tools.rendering.measuredCanvasDimensions
 import com.android.tools.rendering.parsers.RenderXmlFileSnapshot
+import com.android.tools.rendering.viewBoundsDimensions
 import com.google.common.annotations.VisibleForTesting
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
@@ -645,6 +651,14 @@ internal constructor(
 
           val screenshotError = renderResult.toScreenshotError(imageRendered, expectImage = configuration.renderImage)
           val screenshotWarnings = renderResult.toScreenshotWarnings()
+          val renderMetrics =
+            computePreviewRenderMetrics(
+              layout.deviceSpec,
+              renderResult,
+              config,
+              isRenderSuccess = screenshotError == null,
+              renderImage = configuration.renderImage,
+            )
           // Pass the raw unsanitized display name so downstream test descriptors can display it in reports.
           PreviewScreenshotResult(
             screenshot.previewId,
@@ -655,6 +669,7 @@ internal constructor(
             viewInfos,
             savedComponentTreePath,
             warnings = screenshotWarnings,
+            renderMetrics = renderMetrics,
           )
         } catch (t: Throwable) {
           rethrowIfFatalOrCancelled(t)
@@ -667,6 +682,14 @@ internal constructor(
             viewInfos = emptyList(),
             componentTreePath = null,
             warnings = renderResult.toScreenshotWarnings(),
+            renderMetrics =
+              computePreviewRenderMetrics(
+                layout.deviceSpec,
+                renderResult,
+                config,
+                isRenderSuccess = false,
+                renderImage = configuration.renderImage,
+              ),
           )
         } finally {
           Disposer.dispose(renderResult)
@@ -1362,3 +1385,39 @@ internal val ExpandAxis.renderingMode: RenderingMode
       ExpandAxis.vertical -> RenderingMode.V_SCROLL
       ExpandAxis.horizontal -> RenderingMode.H_SCROLL
     }
+
+@VisibleForTesting
+internal fun computePreviewRenderMetrics(
+  deviceSpec: String?,
+  renderResult: RenderResult,
+  config: Configuration,
+  isRenderSuccess: Boolean = true,
+  renderImage: Boolean = true,
+): PreviewRenderMetrics? {
+  val parsed = parseDeviceSpecExpandMetrics(deviceSpec) ?: return null
+  val effectiveDpi = config.density.dpiValue.takeIf { it > 0 } ?: DEFAULT_DPI
+  val isSuccess = isRenderSuccess && renderResult.renderResult.isSuccess && !renderResult.logger.hasErrors()
+  val expandDims = viewBoundsDimensions(renderResult.rootViews, renderResult.rootViewDimensions)
+  val expandSettings = parsed.expandSettings
+  val hitExpandSizeCap =
+    if (isSuccess && expandSettings != null) {
+      val capPx = expandSettings.maxSizePx(effectiveDpi)
+      when (expandSettings.axis) {
+        ExpandAxis.vertical -> renderResult.renderingMode == RenderingMode.V_SCROLL && expandDims.height >= capPx
+        ExpandAxis.horizontal -> renderResult.renderingMode == RenderingMode.H_SCROLL && expandDims.width >= capPx
+      }
+    } else {
+      false
+    }
+  val canvasDims = measuredCanvasDimensions(config, renderResult)
+  val hitMaxImageSizeLimit = isSuccess && renderImage && canvasDims.width.toLong() * canvasDims.height.toLong() > RenderTask.MAX_IMAGE_SIZE
+  val unsupportedFallback = hasUnsupportedComposePreviewDeviceSpecWarning(renderResult.logger)
+  return PreviewRenderMetrics(
+    expandAxis = parsed.expandAxis?.name,
+    hasCustomMaxSize = parsed.hasCustomMaxSize,
+    scrollTo = parsed.scrollTo?.specValue,
+    hitExpandSizeCap = hitExpandSizeCap,
+    hitMaxImageSizeLimit = hitMaxImageSizeLimit,
+    unsupportedUiToolingFallback = unsupportedFallback,
+  )
+}

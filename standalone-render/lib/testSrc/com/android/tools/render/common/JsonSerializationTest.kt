@@ -568,4 +568,52 @@ class JsonSerializationTest {
     val restoredPreviewRenderingResult = readPreviewRenderingResultJson(jsonText.reader())
     assertEquals(previewRenderingResult, restoredPreviewRenderingResult)
   }
+
+  @Test
+  fun testPreviewRenderingResultWithRenderMetricsToJsonAndBack() {
+    val withMetrics =
+      PreviewScreenshotResult(
+        previewId = "previewId1",
+        methodFQN = "methodFQN1",
+        imagePath = "pkg/class/image1.png",
+        error = null,
+        renderMetrics =
+          PreviewRenderMetrics(
+            expandAxis = "vertical",
+            hasCustomMaxSize = true,
+            scrollTo = "end",
+            hitExpandSizeCap = true,
+            hitMaxImageSizeLimit = true,
+            unsupportedUiToolingFallback = true,
+          ),
+      )
+    val withNullableMetricFields =
+      PreviewScreenshotResult(
+        previewId = "previewId2",
+        methodFQN = "methodFQN2",
+        imagePath = "pkg/class/image2.png",
+        error = null,
+        renderMetrics = PreviewRenderMetrics(hitMaxImageSizeLimit = false),
+      )
+    val withoutMetrics =
+      PreviewScreenshotResult(
+        previewId = "previewId3",
+        methodFQN = "methodFQN3",
+        imagePath = "pkg/class/image3.png",
+        error = null,
+        renderMetrics = null,
+      )
+    val previewRenderingResult = PreviewRenderingResult(null, listOf(withMetrics, withNullableMetricFields, withoutMetrics))
+
+    val stringWriter = StringWriter()
+    writePreviewRenderingResult(stringWriter, previewRenderingResult)
+    val jsonText = stringWriter.toString()
+
+    assertTrue(jsonText.contains("\"renderMetrics\""))
+    val withoutMetricsBlock = jsonText.substringAfter("\"previewId3\"")
+    assertFalse(withoutMetricsBlock.contains("\"renderMetrics\""))
+
+    val restoredPreviewRenderingResult = readPreviewRenderingResultJson(jsonText.reader())
+    assertEquals(previewRenderingResult, restoredPreviewRenderingResult)
+  }
 }

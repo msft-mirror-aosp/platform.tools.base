@@ -21,6 +21,7 @@ import com.android.tools.render.drawable.DrawableScreenshot
 import com.android.tools.render.layout.LayoutScreenshot
 import com.android.tools.render.wear.WearTileScreenshot
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import com.google.gson.stream.JsonWriter
 import java.io.Reader
 import java.io.Writer
@@ -50,6 +51,13 @@ private const val DISPLAY_NAME = "displayName"
 private const val COMPONENT_TREE_PATH = "componentTreePath"
 private const val SCREENSHOT_ERROR = "error"
 private const val WARNINGS = "warnings"
+private const val RENDER_METRICS = "renderMetrics"
+private const val EXPAND_AXIS = "expandAxis"
+private const val HAS_CUSTOM_MAX_SIZE = "hasCustomMaxSize"
+private const val SCROLL_TO = "scrollTo"
+private const val HIT_EXPAND_SIZE_CAP = "hitExpandSizeCap"
+private const val HIT_MAX_IMAGE_SIZE_LIMIT = "hitMaxImageSizeLimit"
+private const val UNSUPPORTED_UI_TOOLING_FALLBACK = "unsupportedUiToolingFallback"
 private const val STATUS = "status"
 private const val MESSAGE = "message"
 private const val STACKTRACE = "stackTrace"
@@ -484,6 +492,71 @@ private fun readScreenshotError(reader: JsonReader): ScreenshotError {
   )
 }
 
+private fun readPreviewRenderMetrics(reader: JsonReader): PreviewRenderMetrics {
+  var expandAxis: String? = null
+  var hasCustomMaxSize = false
+  var scrollTo: String? = null
+  var hitExpandSizeCap = false
+  var hitMaxImageSizeLimit = false
+  var unsupportedUiToolingFallback = false
+  reader.beginObject()
+  while (reader.hasNext()) {
+    when (reader.nextName()) {
+      EXPAND_AXIS -> {
+        expandAxis =
+          if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            null
+          } else {
+            reader.nextString()
+          }
+      }
+      HAS_CUSTOM_MAX_SIZE -> {
+        hasCustomMaxSize = reader.nextBoolean()
+      }
+      SCROLL_TO -> {
+        scrollTo =
+          if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            null
+          } else {
+            reader.nextString()
+          }
+      }
+      HIT_EXPAND_SIZE_CAP -> {
+        hitExpandSizeCap = reader.nextBoolean()
+      }
+      HIT_MAX_IMAGE_SIZE_LIMIT -> {
+        hitMaxImageSizeLimit = reader.nextBoolean()
+      }
+      UNSUPPORTED_UI_TOOLING_FALLBACK -> {
+        unsupportedUiToolingFallback = reader.nextBoolean()
+      }
+      else -> reader.skipValue()
+    }
+  }
+  reader.endObject()
+  return PreviewRenderMetrics(
+    expandAxis = expandAxis,
+    hasCustomMaxSize = hasCustomMaxSize,
+    scrollTo = scrollTo,
+    hitExpandSizeCap = hitExpandSizeCap,
+    hitMaxImageSizeLimit = hitMaxImageSizeLimit,
+    unsupportedUiToolingFallback = unsupportedUiToolingFallback,
+  )
+}
+
+private fun writePreviewRenderMetrics(writer: JsonWriter, renderMetrics: PreviewRenderMetrics) {
+  writer.beginObject()
+  renderMetrics.expandAxis?.let { writer.name(EXPAND_AXIS).value(it) }
+  writer.name(HAS_CUSTOM_MAX_SIZE).value(renderMetrics.hasCustomMaxSize)
+  renderMetrics.scrollTo?.let { writer.name(SCROLL_TO).value(it) }
+  writer.name(HIT_EXPAND_SIZE_CAP).value(renderMetrics.hitExpandSizeCap)
+  writer.name(HIT_MAX_IMAGE_SIZE_LIMIT).value(renderMetrics.hitMaxImageSizeLimit)
+  writer.name(UNSUPPORTED_UI_TOOLING_FALLBACK).value(renderMetrics.unsupportedUiToolingFallback)
+  writer.endObject()
+}
+
 private fun readPreviewScreenshotResult(reader: JsonReader): PreviewScreenshotResult {
   var screenshotError: ScreenshotError? = null
   var previewId: String? = null
@@ -492,6 +565,7 @@ private fun readPreviewScreenshotResult(reader: JsonReader): PreviewScreenshotRe
   var displayName: String? = null
   var componentTreePath: String? = null
   val warnings = mutableListOf<RenderProblem>()
+  var renderMetrics: PreviewRenderMetrics? = null
   reader.beginObject()
   while (reader.hasNext()) {
     when (reader.nextName()) {
@@ -516,6 +590,15 @@ private fun readPreviewScreenshotResult(reader: JsonReader): PreviewScreenshotRe
       WARNINGS -> {
         warnings.addAll(readRenderProblems(reader))
       }
+      RENDER_METRICS -> {
+        renderMetrics =
+          if (reader.peek() == JsonToken.NULL) {
+            reader.nextNull()
+            null
+          } else {
+            readPreviewRenderMetrics(reader)
+          }
+      }
       else -> reader.skipValue()
     }
   }
@@ -528,6 +611,7 @@ private fun readPreviewScreenshotResult(reader: JsonReader): PreviewScreenshotRe
     displayName = displayName,
     componentTreePath = componentTreePath,
     warnings = warnings,
+    renderMetrics = renderMetrics,
   )
 }
 
@@ -593,6 +677,10 @@ private fun writePreviewScreenshotResultToJson(writer: JsonWriter, screenshotRes
   if (screenshotResult.warnings.isNotEmpty()) {
     writer.name(WARNINGS)
     writeRenderProblems(writer, screenshotResult.warnings)
+  }
+  screenshotResult.renderMetrics?.let { renderMetrics ->
+    writer.name(RENDER_METRICS)
+    writePreviewRenderMetrics(writer, renderMetrics)
   }
   writer.endObject()
 }

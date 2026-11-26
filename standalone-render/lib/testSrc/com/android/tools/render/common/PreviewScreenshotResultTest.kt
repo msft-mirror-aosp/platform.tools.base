@@ -106,6 +106,7 @@ class PreviewScreenshotResultTest {
     assertThat(deserialized.componentTreePath).isEqualTo("pkg/id.json")
     assertThat(deserialized.viewInfos).isEmpty()
     assertThat(deserialized.warnings).isEmpty()
+    assertThat(deserialized.renderMetrics).isNull()
   }
 
   @Test
@@ -142,6 +143,7 @@ class PreviewScreenshotResultTest {
     assertThat(deserialized.componentTreePath).isEqualTo("pkg/id.json")
     assertThat(deserialized.viewInfos).containsExactly(viewInfo)
     assertThat(deserialized.warnings).isEmpty()
+    assertThat(deserialized.renderMetrics).isNull()
   }
 
   @Test
@@ -156,6 +158,7 @@ class PreviewScreenshotResultTest {
     assertThat(deserialized.componentTreePath).isNull()
     assertThat(deserialized.viewInfos).isEmpty()
     assertThat(deserialized.warnings).isEmpty()
+    assertThat(deserialized.renderMetrics).isNull()
   }
 
   @Test
@@ -214,6 +217,46 @@ class PreviewScreenshotResultTest {
           String::class.java,
         )
     assertThat(copyMethod.returnType).isEqualTo(PreviewScreenshotResult::class.java)
+  }
+
+  @Test
+  fun preservesEightArgJvmConstructorAndSupportsRenderMetricsWithoutWarnings() {
+    val eightArgCtor =
+      PreviewScreenshotResult::class
+        .java
+        .getConstructor(
+          String::class.java,
+          String::class.java,
+          String::class.java,
+          ScreenshotError::class.java,
+          String::class.java,
+          List::class.java,
+          String::class.java,
+          List::class.java,
+        )
+    val warning = RenderProblem("warn", null)
+    val eightArgInstance =
+      eightArgCtor.newInstance("id", "pkg.Fq", "img.png", null, "Disp", emptyList<ComposeViewInfo>(), "tree.json", listOf(warning))
+    assertThat(eightArgInstance.warnings).containsExactly(warning)
+    assertThat(eightArgInstance.renderMetrics).isNull()
+
+    val metrics = PreviewRenderMetrics(expandAxis = "vertical", hasCustomMaxSize = true, hitExpandSizeCap = true)
+    val metricsOnly = PreviewScreenshotResult("id", "pkg.Fq", "img.png", null, renderMetrics = metrics)
+    assertThat(metricsOnly.warnings).isEmpty()
+    assertThat(metricsOnly.renderMetrics).isEqualTo(metrics)
+
+    val deserialized = deserialize(serialize(metricsOnly))
+    assertThat(deserialized).isEqualTo(metricsOnly)
+    assertThat(deserialized.renderMetrics).isEqualTo(metrics)
+
+    val withoutMetrics = PreviewScreenshotResult("id", "pkg.Fq", "img.png", null, renderMetrics = null)
+    val differentMetrics = PreviewScreenshotResult("id", "pkg.Fq", "img.png", null, renderMetrics = metrics.copy(hitExpandSizeCap = false))
+    val sameMetrics = PreviewScreenshotResult("id", "pkg.Fq", "img.png", null, renderMetrics = metrics)
+    assertThat(metricsOnly).isNotEqualTo(withoutMetrics)
+    assertThat(metricsOnly).isNotEqualTo(differentMetrics)
+    assertThat(metricsOnly).isEqualTo(sameMetrics)
+    assertThat(metricsOnly.hashCode()).isEqualTo(sameMetrics.hashCode())
+    assertThat(metricsOnly.toString()).contains("renderMetrics=$metrics")
   }
 
   @Test

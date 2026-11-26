@@ -32,8 +32,8 @@ import java.io.Serializable
  * rendering, even when the render succeeded. [componentTreePath] is the relative path of the serialized component tree JSON file in the
  * output directory if requested and extracted.
  *
- * Note: [warnings] is declared outside the `data class` primary constructor to preserve JVM binary compatibility of the 7-argument
- * constructor, `copy`, and `componentN` methods; [copy] does not preserve [warnings].
+ * Note: [warnings] and [renderMetrics] are declared outside the `data class` primary constructor to preserve JVM binary compatibility of
+ * the 7-argument constructor, `copy`, and `componentN` methods; [copy] does not preserve [warnings] or [renderMetrics].
  */
 data class PreviewScreenshotResult(
   val previewId: String,
@@ -46,6 +46,10 @@ data class PreviewScreenshotResult(
 ) : Serializable {
   /** Warning-level problems logged to the render logger during rendering, even when the render succeeded. */
   var warnings: List<RenderProblem> = emptyList()
+    private set
+
+  /** Expand/scrollTo device spec usage and limit diagnostics for this render, or null when not applicable. */
+  var renderMetrics: PreviewRenderMetrics? = null
     private set
 
   constructor(
@@ -61,6 +65,21 @@ data class PreviewScreenshotResult(
     this.warnings = warnings
   }
 
+  constructor(
+    previewId: String,
+    methodFQN: String,
+    imagePath: String,
+    error: ScreenshotError?,
+    displayName: String? = null,
+    viewInfos: List<ComposeViewInfo> = emptyList(),
+    componentTreePath: String? = null,
+    warnings: List<RenderProblem> = emptyList(),
+    renderMetrics: PreviewRenderMetrics?,
+  ) : this(previewId, methodFQN, imagePath, error, displayName, viewInfos, componentTreePath) {
+    this.warnings = warnings
+    this.renderMetrics = renderMetrics
+  }
+
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is PreviewScreenshotResult) return false
@@ -71,7 +90,8 @@ data class PreviewScreenshotResult(
       displayName == other.displayName &&
       viewInfos == other.viewInfos &&
       componentTreePath == other.componentTreePath &&
-      warnings == other.warnings
+      warnings == other.warnings &&
+      renderMetrics == other.renderMetrics
   }
 
   override fun hashCode(): Int {
@@ -83,11 +103,12 @@ data class PreviewScreenshotResult(
     result = 31 * result + viewInfos.hashCode()
     result = 31 * result + (componentTreePath?.hashCode() ?: 0)
     result = 31 * result + warnings.hashCode()
+    result = 31 * result + (renderMetrics?.hashCode() ?: 0)
     return result
   }
 
   override fun toString(): String =
-    "PreviewScreenshotResult(previewId=$previewId, methodFQN=$methodFQN, imagePath=$imagePath, error=$error, displayName=$displayName, viewInfos=$viewInfos, componentTreePath=$componentTreePath, warnings=$warnings)"
+    "PreviewScreenshotResult(previewId=$previewId, methodFQN=$methodFQN, imagePath=$imagePath, error=$error, displayName=$displayName, viewInfos=$viewInfos, componentTreePath=$componentTreePath, warnings=$warnings, renderMetrics=$renderMetrics)"
 
   /** Ensures non-null collection fields default to [emptyList] when deserialized from older streams that omit them. */
   private fun readResolve(): Any {
@@ -103,6 +124,7 @@ data class PreviewScreenshotResult(
         viewInfos = resolvedViewInfos,
         componentTreePath = componentTreePath,
         warnings = resolvedWarnings,
+        renderMetrics = renderMetrics,
       )
     } else {
       this
