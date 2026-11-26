@@ -155,6 +155,7 @@ abstract class DexFileDependenciesTask : NonIncrementalTask(), IsolatedR8TaskInp
                     logger = Logging.getLogger(DexFileDependenciesWorkerAction::class.java),
                   ),
                 useNoOpGlobalSyntheticsConsumer = parameters.useNoOpGlobalSyntheticsConsumer.get(),
+                d8ExecutorService = null,
               )
 
             ClassFileInputs.fromPath(parameters.input.get().toPath()).use { classFileInput ->

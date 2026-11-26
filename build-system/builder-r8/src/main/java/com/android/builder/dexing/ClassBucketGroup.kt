@@ -47,15 +47,11 @@ class DirectoryBucketGroup(
   }
 }
 
-/** A group of all class files in a jar. */
+/** A group of all class files in a jar (mapped 1:1 to a single bucket). */
 class JarBucketGroup(
-
   /** The jar file. It may have been removed. */
-  val jarFile: File,
-
-  /** The number of buckets that this group is split into. */
-  numOfBuckets: Int,
-) : ClassBucketGroup(numOfBuckets), Serializable {
+  val jarFile: File
+) : ClassBucketGroup(1), Serializable {
 
   init {
     check(isJarFile(jarFile))

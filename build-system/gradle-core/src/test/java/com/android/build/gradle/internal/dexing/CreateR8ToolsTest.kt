@@ -49,6 +49,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
@@ -369,6 +371,19 @@ class CreateR8ToolsTest {
           }
           assertThatDex(dexDir.resolve("classes.dex").toFile()).containsClass("Ltest/App;")
 
+          // Passing an external ExecutorService across the isolated R8 ClassLoader boundary works too.
+          val dexDirThreaded = temporaryFolder.newFolder("dex_threaded").toPath()
+          val pool = Executors.newWorkStealingPool(2)
+          try {
+            val threadedDexBuilder = createD8DexBuilder(r8Tools, bootclasspath, classpath, pool)
+            ClassFileInputs.fromPath(inputJar).use { input ->
+              input.entries { _, _ -> true }.use { entries -> threadedDexBuilder.convert(entries, dexDirThreaded, null) }
+            }
+          } finally {
+            pool.shutdown()
+          }
+          assertThat(Files.readAllBytes(dexDirThreaded.resolve("classes.dex"))).isEqualTo(Files.readAllBytes(dexDir.resolve("classes.dex")))
+
           // D8 failures surface as AGP's own DexArchiveBuilderException, which AGP catches when reporting dexing errors.
           ClassFileInputs.fromPath(brokenJar).use { input ->
             input
@@ -489,7 +504,12 @@ class CreateR8ToolsTest {
     return dexDir
   }
 
-  private fun createD8DexBuilder(r8Tools: R8Tools, desugarBootclasspath: Closeable, desugarClasspath: Closeable): DexArchiveBuilder =
+  private fun createD8DexBuilder(
+    r8Tools: R8Tools,
+    desugarBootclasspath: Closeable,
+    desugarClasspath: Closeable,
+    d8ExecutorService: ExecutorService? = null,
+  ): DexArchiveBuilder =
     r8Tools.createD8DexBuilder(
       minSdkVersion = 21,
       debuggable = true,
@@ -501,6 +521,7 @@ class CreateR8ToolsTest {
       enableApiModeling = false,
       messageReceiver = noOpMessageReceiver,
       useNoOpGlobalSyntheticsConsumer = false,
+      d8ExecutorService = d8ExecutorService,
     )
 
   /** Writes a jar with `test.App`, whose `static Object get()` returns `java.util.Optional.empty()`. */

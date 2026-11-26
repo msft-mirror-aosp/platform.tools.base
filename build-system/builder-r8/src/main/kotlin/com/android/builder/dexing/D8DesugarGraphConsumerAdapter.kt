@@ -32,7 +32,8 @@ class D8DesugarGraphConsumerAdapter(private val desugarGraphUpdater: DependencyG
     val dependencyFile = originToFile(dependency)
     // Compare paths as lint doesn't allow comparing File objects using `equals`
     if (dependentFile.path != dependencyFile.path) {
-      desugarGraphUpdater.addEdge(dependentFile, dependencyFile)
+      // D8 may invoke accept() concurrently when running with a multi-threaded ExecutorService.
+      synchronized(desugarGraphUpdater) { desugarGraphUpdater.addEdge(dependentFile, dependencyFile) }
     }
   }
 

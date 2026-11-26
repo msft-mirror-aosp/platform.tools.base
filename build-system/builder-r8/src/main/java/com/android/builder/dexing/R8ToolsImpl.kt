@@ -20,6 +20,7 @@ import com.android.builder.dexing.r8.ClassFileProviderFactory
 import com.android.builder.multidex.D8MainDexList
 import com.android.ide.common.blame.MessageReceiver
 import com.android.tools.r8.Version
+import com.google.common.util.concurrent.MoreExecutors
 import java.io.Closeable
 import java.io.File
 import java.nio.file.Path
@@ -155,6 +156,7 @@ class R8ToolsImpl : R8Tools {
     enableApiModeling: Boolean,
     messageReceiver: MessageReceiver,
     useNoOpGlobalSyntheticsConsumer: Boolean,
+    d8ExecutorService: ExecutorService?,
   ): DexArchiveBuilder =
     D8DexArchiveBuilder(
       DexParameters(
@@ -168,7 +170,8 @@ class R8ToolsImpl : R8Tools {
         enableApiModeling = enableApiModeling,
         messageReceiver = messageReceiver,
         useNoOpGlobalSyntheticsConsumer = useNoOpGlobalSyntheticsConsumer,
-      )
+      ),
+      d8ExecutorService ?: MoreExecutors.newDirectExecutorService(),
     )
 
   override fun createD8DexMerger(

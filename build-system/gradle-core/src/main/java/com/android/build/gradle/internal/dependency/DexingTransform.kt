@@ -264,6 +264,7 @@ abstract class BaseDexingTransform<T : BaseDexingTransform.Parameters> : Transfo
               enableApiModeling = parameters.enableApiModeling.get(),
               messageReceiver = MessageReceiverImpl(parameters.errorFormat.get(), LoggerFactory.getLogger(BaseDexingTransform::class.java)),
               useNoOpGlobalSyntheticsConsumer = parameters.useNoOpGlobalSyntheticsConsumer.get(),
+              d8ExecutorService = null,
             )
 
           ClassFileInputs.fromPath(inputDirOrJar.toPath()).use { classFileInput ->

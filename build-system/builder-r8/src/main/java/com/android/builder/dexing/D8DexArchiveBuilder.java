@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -49,10 +50,17 @@ final class D8DexArchiveBuilder extends DexArchiveBuilder {
     private static final String STATIC_INTERFACE_METHOD =
             "Static interface methods are only supported starting with Android N (--min-api 24)";
 
-    @NonNull private DexParameters dexParams;
+    @NonNull private final DexParameters dexParams;
+    @NonNull private final ExecutorService d8ExecutorService;
 
     public D8DexArchiveBuilder(@NonNull DexParameters dexParams) {
+        this(dexParams, MoreExecutors.newDirectExecutorService());
+    }
+
+    public D8DexArchiveBuilder(
+            @NonNull DexParameters dexParams, @NonNull ExecutorService d8ExecutorService) {
         this.dexParams = dexParams;
+        this.d8ExecutorService = d8ExecutorService;
     }
 
     @Override
@@ -127,9 +135,7 @@ final class D8DexArchiveBuilder extends DexArchiveBuilder {
                 builder.setDisableDesugaring(true);
             }
 
-            // Multi-threading is managed at the Gradle task level, so here we run D8 directly in
-            // the current thread
-            D8.run(builder.build(), MoreExecutors.newDirectExecutorService());
+            D8.run(builder.build(), d8ExecutorService);
         } catch (Throwable e) {
             throw getExceptionToRethrow(e, diagnosticsHandler, dexParams.getWithDesugaring());
         }
@@ -212,19 +218,19 @@ final class D8DexArchiveBuilder extends DexArchiveBuilder {
 
     private class InterceptingDiagnosticsHandler extends D8DiagnosticsHandler {
 
-        private Set<String> unsupportedFeatureDescriptors = new HashSet<>();
+        private final Set<String> unsupportedFeatureDescriptors = new HashSet<>();
         private int requiredSdkVersion = -1;
 
         public InterceptingDiagnosticsHandler() {
             super(D8DexArchiveBuilder.this.dexParams.getMessageReceiver());
         }
 
-        public int getRequiredSdkVersion() {
+        public synchronized int getRequiredSdkVersion() {
             return requiredSdkVersion;
         }
 
-        public Set<String> getUnsupportedFeatures() {
-            return unsupportedFeatureDescriptors;
+        public synchronized Set<String> getUnsupportedFeatures() {
+            return new HashSet<>(unsupportedFeatureDescriptors);
         }
 
         @Override
@@ -233,9 +239,11 @@ final class D8DexArchiveBuilder extends DexArchiveBuilder {
                 UnsupportedFeatureDiagnostic feature = (UnsupportedFeatureDiagnostic) diagnostic;
                 String featureDescriptor = feature.getFeatureDescriptor();
                 int minSdkVersion = feature.getSupportedApiLevel();
-                unsupportedFeatureDescriptors.add(featureDescriptor);
-                if (requiredSdkVersion < minSdkVersion) {
-                    requiredSdkVersion = minSdkVersion;
+                synchronized (this) {
+                    unsupportedFeatureDescriptors.add(featureDescriptor);
+                    if (requiredSdkVersion < minSdkVersion) {
+                        requiredSdkVersion = minSdkVersion;
+                    }
                 }
             }
             return super.convertToMessage(kind, diagnostic);

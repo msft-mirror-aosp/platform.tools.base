@@ -61,6 +61,7 @@ internal fun generateTestDexArchive(classesDirOrJar: File, dexArchivePath: File,
           enableApiModeling = true,
           messageReceiver = NoOpMessageReceiver(),
           useNoOpGlobalSyntheticsConsumer = false,
+          d8ExecutorService = null,
         )
       ClassFileInputs.fromPath(classesDirOrJar.toPath()).use { input ->
         input.entries { _, _ -> true }.use { entries -> builder.convert(entries, dexArchivePath.toPath(), globalSyntheticsOutput) }

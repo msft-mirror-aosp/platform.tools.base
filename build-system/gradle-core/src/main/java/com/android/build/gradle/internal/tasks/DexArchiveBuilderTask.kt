@@ -26,6 +26,7 @@ import com.android.build.gradle.internal.dexing.configureIsolatedR8
 import com.android.build.gradle.internal.profile.ProfileAwareWorkAction
 import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.scope.Java8LangSupport
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.features.DexingTaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.features.DexingTaskCreationActionImpl
@@ -47,6 +48,7 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.services.ServiceReference
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.CompileClasspath
@@ -107,14 +109,16 @@ abstract class DexArchiveBuilderTask : NewIncrementalTask(), IsolatedR8TaskInput
   @get:LocalState abstract val inputJarHashesFile: RegularFileProperty
 
   /**
-   * Number of buckets used to parallelize dexing of directory inputs. JAR inputs always use a fixed bucket count
-   * ([DexArchiveBuilderTaskDelegate.NUMBER_OF_BUCKETS_FOR_JARS]) because JAR outputs are partitioned and named per bucket.
+   * Number of buckets used to parallelize dexing of directory inputs. JAR inputs are mapped 1:1 to a single output JAR and use
+   * [r8D8ThreadPoolBuildService] for internal D8 parallelism.
    *
    * This property is annotated with [Internal] in order to allow cache hits across builds that use different numbers of buckets, since
    * directory outputs (`DexFilePerClassFile`) do not depend on the bucket count. Changing this property will not re-run the task, which is
    * fine. See [canRunIncrementally] for details on how this impacts incremental builds.
    */
   @get:Internal abstract val numberOfBuckets: Property<Int>
+
+  @get:ServiceReference abstract val r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>
 
   @get:LocalState abstract val previousRunNumberOfBucketsFile: RegularFileProperty
 
@@ -184,6 +188,7 @@ abstract class DexArchiveBuilderTask : NewIncrementalTask(), IsolatedR8TaskInput
         analyticsService = analyticsService,
         r8Classpath = r8Classpath.files,
         r8ClassloaderBuildService = r8ClassloaderBuildService,
+        r8D8ThreadPoolBuildService = r8D8ThreadPoolBuildService,
       )
       .doProcess()
   }
@@ -327,6 +332,9 @@ abstract class DexArchiveBuilderTask : NewIncrementalTask(), IsolatedR8TaskInput
       task.dexParams.enableGlobalSynthetics.set(creationConfig.enableGlobalSynthetics)
       task.dexParams.useNoOpGlobalSyntheticsConsumer.set(creationConfig.useUniversalGlobalSyntheticsDex)
       task.configureIsolatedR8(task.project, creationConfig.services)
+      task.r8D8ThreadPoolBuildService.setDisallowChanges(
+        R8D8ThreadPoolBuildService.RegistrationAction(task.project, projectOptions).execute()
+      )
 
       if (dexExternalLibsInArtifactTransform) {
         task.externalLibDexFiles.from(getDexForExternalLibs(task, "jar"))

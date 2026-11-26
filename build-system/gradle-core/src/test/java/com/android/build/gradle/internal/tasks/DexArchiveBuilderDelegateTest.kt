@@ -24,6 +24,7 @@ import com.android.build.gradle.internal.fixtures.FakeObjectFactory
 import com.android.build.gradle.internal.fixtures.FakeProviderFactory
 import com.android.build.gradle.internal.profile.AnalyticsService
 import com.android.build.gradle.internal.scope.Java8LangSupport
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.options.SyncOptions
 import com.android.testutils.TestClassesGenerator
 import com.android.testutils.TestInputsGenerator.dirWithEmptyClasses
@@ -46,8 +47,9 @@ import java.util.regex.Pattern
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import kotlin.test.fail
+import org.gradle.api.Project
 import org.gradle.api.file.FileType
+import org.gradle.api.provider.Property
 import org.gradle.testfixtures.ProjectBuilder
 import org.gradle.work.ChangeType
 import org.gradle.work.FileChange
@@ -65,15 +67,15 @@ class DexArchiveBuilderDelegateTest {
 
   @JvmField @Rule var tmpDir = TemporaryFolder()
 
+  private lateinit var project: Project
   private lateinit var workerExecutor: WorkerExecutor
 
   @Before
   fun setUp() {
     out = tmpDir.root.toPath().resolve("out")
 
-    with(ProjectBuilder.builder().withProjectDir(tmpDir.newFolder()).build()) {
-      workerExecutor = FakeGradleWorkExecutor(objects, tmpDir.newFolder())
-    }
+    project = ProjectBuilder.builder().withProjectDir(tmpDir.newFolder()).build()
+    workerExecutor = FakeGradleWorkExecutor(project.objects, tmpDir.newFolder())
 
     Files.createDirectories(out)
   }
@@ -264,26 +266,19 @@ class DexArchiveBuilderDelegateTest {
     assertThat(out.toFile().list()).isEqualTo(outputNames)
   }
 
-  /** Check bucket number is based on package name for jar input and uses the fixed JAR bucket count. */
+  /** Check that each input JAR is mapped 1:1 to a single content-hashed output JAR. */
   @Test
-  fun testBucketingStrategy() {
-    val jarInput1 = tmpDir.root.toPath().resolve("input1.jar")
-    jarWithEmptyClasses(jarInput1, ImmutableList.of("$PACKAGE/Dog"))
+  fun testJarMappedOneToOne() {
+    val jarInput = tmpDir.root.toPath().resolve("multi_pkg.jar")
+    val jarClasses = (0 until 8).map { "com/example/pkg$it/C$it" }
+    jarWithEmptyClasses(jarInput, jarClasses)
 
-    getDelegate(projectClasses = setOf(jarInput1.toFile()), projectOutput = out.toFile()).doProcess()
+    getDelegate(projectClasses = setOf(jarInput.toFile()), projectOutput = out.toFile(), numberOfBuckets = 4).doProcess()
 
-    val jarBucket = findOutputBucketForJarInput()
-
-    FileUtils.cleanOutputDir(out.toFile())
-
-    val jarInput2 = tmpDir.root.toPath().resolve("input2.jar")
-    jarWithEmptyClasses(jarInput2, ImmutableList.of("$PACKAGE/Cat"))
-
-    getDelegate(projectClasses = setOf(jarInput2.toFile()), projectOutput = out.toFile()).doProcess()
-
-    // Check that jar bucket location does not change as the package names of the input classes
-    // are the same.
-    assertThat(FileUtils.find(out.toFile(), Pattern.compile(".*_$jarBucket\\.jar"))).hasSize(1)
+    val outputJars = FileUtils.find(out.toFile(), Pattern.compile(".*\\.jar"))
+    val expectedHash = Hashing.sha256().hashBytes(Files.readAllBytes(jarInput)).toString()
+    assertThat(outputJars.map { it.name }).containsExactly("$expectedHash.jar")
+    assertThat(readAllDexClassesInJars(out.toFile())).containsExactlyElementsIn(jarClasses.map { "L$it;" })
   }
 
   @Test
@@ -317,7 +312,7 @@ class DexArchiveBuilderDelegateTest {
     val snapshot1 = snapshotDir(outWith1Bucket)
     val snapshot5 = snapshotDir(outWith5Buckets)
 
-    assertThat(snapshot1.keys.count { it.endsWith(".jar") }).isGreaterThan(1)
+    assertThat(snapshot1.keys.count { it.endsWith(".jar") }).isEqualTo(1)
     assertThat(snapshot5).isEqualTo(snapshot1)
   }
 
@@ -334,39 +329,183 @@ class DexArchiveBuilderDelegateTest {
   }
 
   @Test
-  fun testIncrementalModifiedMultiPackageJarRemovesAllPreviousBucketOutputs() {
+  fun testIncrementalModifiedJarReplacesPreviousOutputAndGlobalSynthetics() {
     val jarInput = tmpDir.root.toPath().resolve("modifiable.jar")
     val initialClasses = (0 until 10).map { "com/example/pkg$it/Old$it" }
     jarWithEmptyClasses(jarInput, initialClasses)
 
+    val globalSyntheticsDir = tmpDir.newFolder("global_synthetics")
     val inputJarHashes = tmpDir.newFile()
     getDelegate(
         projectClasses = setOf(jarInput.toFile()),
         projectOutput = out.toFile(),
+        projectGlobalSyntheticsOutput = globalSyntheticsDir,
         numberOfBuckets = 1,
         inputJarHashesFile = inputJarHashes,
       )
       .doProcess()
 
+    val initialHash = Hashing.sha256().hashBytes(Files.readAllBytes(jarInput)).toString()
     val initialOutputJars = FileUtils.find(out.toFile(), Pattern.compile(".*\\.jar")).map { it.name }
-    assertThat(initialOutputJars.size).isGreaterThan(1)
+    assertThat(initialOutputJars).containsExactly("$initialHash.jar")
+
+    // Simulate a global synthetics file produced for the previous JAR hash to verify cleanup.
+    val staleGlobalSyntheticsFile = globalSyntheticsDir.resolve("$initialHash/global.globals")
+    FileUtils.mkdirs(staleGlobalSyntheticsFile.parentFile)
+    staleGlobalSyntheticsFile.writeBytes(byteArrayOf(1, 2, 3))
 
     val updatedClasses = (0 until 10).map { "com/example/pkg$it/New$it" }
     jarWithEmptyClasses(jarInput, updatedClasses)
+    val updatedHash = Hashing.sha256().hashBytes(Files.readAllBytes(jarInput)).toString()
 
     getDelegate(
         isIncremental = true,
         projectClasses = setOf(jarInput.toFile()),
         projectChanges = setOf(FakeFileChange(jarInput.toFile(), ChangeType.MODIFIED, FileType.FILE, "")),
         projectOutput = out.toFile(),
+        projectGlobalSyntheticsOutput = globalSyntheticsDir,
         numberOfBuckets = 1,
         inputJarHashesFile = inputJarHashes,
       )
       .doProcess()
 
     val updatedOutputJars = FileUtils.find(out.toFile(), Pattern.compile(".*\\.jar")).map { it.name }
-    assertThat(updatedOutputJars).containsNoneIn(initialOutputJars)
+    assertThat(updatedOutputJars).containsExactly("$updatedHash.jar")
+    assertThat(staleGlobalSyntheticsFile).doesNotExist()
+    assertThat(staleGlobalSyntheticsFile.parentFile).doesNotExist()
     assertThat(readAllDexClassesInJars(out.toFile())).containsExactlyElementsIn(updatedClasses.map { "L$it;" })
+  }
+
+  @Test
+  fun testJarUsesThreadPoolDeterministicallyAndLazily() {
+    val jarInput = tmpDir.root.toPath().resolve("multi_pkg.jar")
+    val jarClasses = (0 until 30).map { "com/example/pkg$it/C$it" }
+    jarWithEmptyClasses(jarInput, jarClasses)
+
+    val dirInput = tmpDir.root.toPath().resolve("dir_input")
+    dirWithEmptyClasses(dirInput, ImmutableList.of("$PACKAGE/DirA"))
+
+    val outDirect = tmpDir.newFolder("out_direct")
+    val outPooled = tmpDir.newFolder("out_pooled")
+    val hashesPooled = tmpDir.newFile("hashes_pooled")
+    val desugarGraphPooled = tmpDir.newFolder("desugar_graph_pooled")
+
+    val fakeService =
+      object : R8D8ThreadPoolBuildService() {
+        override fun getParameters(): Parameters =
+          object : Parameters() {
+            override val threadPoolSize: Property<Int> = FakeObjectFactory.factory.property(Int::class.java).value(4)
+          }
+      }
+    var serviceAccessed = false
+    val serviceProperty =
+      project.objects
+        .property(R8D8ThreadPoolBuildService::class.java)
+        .value(
+          project.providers.provider {
+            serviceAccessed = true
+            fakeService
+          }
+        )
+
+    fakeService.use {
+      // Directory-only input does not touch the thread pool service.
+      getDelegate(
+          projectClasses = setOf(dirInput.toFile()),
+          projectOutput = tmpDir.newFolder("out_dir_only"),
+          java8Desugaring = Java8LangSupport.D8,
+          inputJarHashesFile = tmpDir.newFile("hashes_dir_only"),
+          r8D8ThreadPoolBuildService = serviceProperty,
+        )
+        .doProcess()
+      assertThat(serviceAccessed).isFalse()
+
+      // Direct single-threaded JAR dexing (service = null).
+      getDelegate(
+          projectClasses = setOf(jarInput.toFile()),
+          projectOutput = outDirect,
+          java8Desugaring = Java8LangSupport.D8,
+          inputJarHashesFile = tmpDir.newFile("hashes_direct"),
+          r8D8ThreadPoolBuildService = null,
+        )
+        .doProcess()
+
+      // Pooled JAR dexing uses the shared thread pool and produces byte-for-byte identical output.
+      getDelegate(
+          projectClasses = setOf(jarInput.toFile()),
+          projectOutput = outPooled,
+          java8Desugaring = Java8LangSupport.D8,
+          desugarGraphDir = desugarGraphPooled,
+          inputJarHashesFile = hashesPooled,
+          r8D8ThreadPoolBuildService = serviceProperty,
+        )
+        .doProcess()
+      assertThat(serviceAccessed).isTrue()
+
+      // Incremental run with unchanged JAR does not lazily materialize the thread pool service.
+      serviceAccessed = false
+      getDelegate(
+          isIncremental = true,
+          projectClasses = setOf(jarInput.toFile()),
+          projectOutput = outPooled,
+          java8Desugaring = Java8LangSupport.D8,
+          desugarGraphDir = desugarGraphPooled,
+          inputJarHashesFile = hashesPooled,
+          r8D8ThreadPoolBuildService = serviceProperty,
+        )
+        .doProcess()
+      assertThat(serviceAccessed).isFalse()
+    }
+
+    assertThat(snapshotDir(outPooled)).isEqualTo(snapshotDir(outDirect))
+  }
+
+  @Test
+  fun testMultipleConcurrentJarsWithSharedThreadPoolAreDeterministic() {
+    val jarInputs =
+      (0 until 3).map { jarIdx ->
+        val jarPath = tmpDir.root.toPath().resolve("concurrent_$jarIdx.jar")
+        val classes = (0 until 20).map { clsIdx -> "com/example/j$jarIdx/p${clsIdx % 5}/C$clsIdx" }
+        jarWithEmptyClasses(jarPath, classes)
+        jarPath.toFile()
+      }
+
+    val outDirect = tmpDir.newFolder("out_multi_direct")
+    val outPooled = tmpDir.newFolder("out_multi_pooled")
+
+    getDelegate(
+        projectClasses = jarInputs.toSet(),
+        projectOutput = outDirect,
+        java8Desugaring = Java8LangSupport.D8,
+        inputJarHashesFile = tmpDir.newFile("hashes_multi_direct"),
+        r8D8ThreadPoolBuildService = null,
+      )
+      .doProcess()
+
+    val fakeService =
+      object : R8D8ThreadPoolBuildService() {
+        override fun getParameters(): Parameters =
+          object : Parameters() {
+            override val threadPoolSize: Property<Int> = FakeObjectFactory.factory.property(Int::class.java).value(4)
+          }
+      }
+    val serviceProperty = project.objects.property(R8D8ThreadPoolBuildService::class.java).value(fakeService)
+
+    fakeService.use {
+      getDelegate(
+          projectClasses = jarInputs.toSet(),
+          projectOutput = outPooled,
+          java8Desugaring = Java8LangSupport.D8,
+          inputJarHashesFile = tmpDir.newFile("hashes_multi_pooled"),
+          r8D8ThreadPoolBuildService = serviceProperty,
+        )
+        .doProcess()
+    }
+
+    val directSnapshot = snapshotDir(outDirect)
+    val pooledSnapshot = snapshotDir(outPooled)
+    assertThat(pooledSnapshot.keys.count { it.endsWith(".jar") }).isEqualTo(jarInputs.size)
+    assertThat(pooledSnapshot).isEqualTo(directSnapshot)
   }
 
   @Test
@@ -433,17 +572,6 @@ class DexArchiveBuilderDelegateTest {
     assertThat(outputJarContentsInSecondBuild).isEqualTo(outputJarContentsInFirstBuild)
   }
 
-  private fun findOutputBucketForDirInput(numberOfBuckets: Int): String =
-    (0 until numberOfBuckets)
-      .find { FileUtils.find(out.resolve(it.toString()).toFile(), Pattern.compile(".*\\.dex")).size == 1 }
-      ?.toString() ?: fail("Failed to find a folder with dex output")
-
-  private fun findOutputBucketForJarInput(): String {
-    val file = FileUtils.find(out.toFile(), Pattern.compile(".*\\.jar")).first() ?: fail("Failed to find a jar dex output")
-    val name = file.name
-    return name.substring(name.lastIndexOf("_") + 1, name.lastIndexOf("."))
-  }
-
   private fun snapshotDir(dir: File): Map<String, String> =
     dir
       .walkTopDown()
@@ -475,12 +603,15 @@ class DexArchiveBuilderDelegateTest {
     externalLibClasses: Set<File> = emptySet(),
     externalLibChanges: Set<FileChange> = emptySet(),
     projectOutput: File = tmpDir.newFolder(),
+    projectGlobalSyntheticsOutput: File? = null,
     externalLibsOutput: File = tmpDir.newFolder(),
     java8Desugaring: Java8LangSupport = Java8LangSupport.UNUSED,
     desugaringClasspath: Set<File> = emptySet(),
+    desugarGraphDir: File? = tmpDir.newFolder().takeIf { java8Desugaring == Java8LangSupport.D8 },
     libConfiguration: String? = null,
     numberOfBuckets: Int = 1,
     inputJarHashesFile: File = tmpDir.newFile(),
+    r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>? = null,
   ): DexArchiveBuilderTaskDelegate {
     return DexArchiveBuilderTaskDelegate(
       isIncremental = isIncremental,
@@ -492,13 +623,13 @@ class DexArchiveBuilderDelegateTest {
       externalLibChangedClasses = externalLibChanges,
       mixedScopeClasses = emptySet(),
       mixedScopeChangedClasses = emptySet(),
-      projectOutputs = DexArchiveBuilderTaskDelegate.DexingOutputs(projectOutput, null),
+      projectOutputs = DexArchiveBuilderTaskDelegate.DexingOutputs(projectOutput, projectGlobalSyntheticsOutput),
       subProjectOutputs = DexArchiveBuilderTaskDelegate.DexingOutputs(tmpDir.newFolder(), null),
       externalLibsOutputs = DexArchiveBuilderTaskDelegate.DexingOutputs(externalLibsOutput, null),
       mixedScopeOutputs = DexArchiveBuilderTaskDelegate.DexingOutputs(tmpDir.newFolder(), null),
       inputJarHashesFile = inputJarHashesFile,
       desugarClasspathChangedClasses = emptySet(),
-      desugarGraphDir = tmpDir.newFolder().takeIf { java8Desugaring == Java8LangSupport.D8 },
+      desugarGraphDir = desugarGraphDir,
       numberOfBuckets = numberOfBuckets,
       workerExecutor = workerExecutor,
       dexParams =
@@ -517,6 +648,7 @@ class DexArchiveBuilderDelegateTest {
       analyticsService = FakeObjectFactory.factory.property(AnalyticsService::class.java).value(FakeNoOpAnalyticsService()),
       r8Classpath = setOf(testR8Jar),
       r8ClassloaderBuildService = testR8ClassloaderBuildServiceProperty(),
+      r8D8ThreadPoolBuildService = r8D8ThreadPoolBuildService,
     )
   }
 

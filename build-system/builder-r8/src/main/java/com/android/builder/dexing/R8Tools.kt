@@ -103,7 +103,8 @@ interface R8Tools {
 
   /**
    * Creates a D8 [DexArchiveBuilder]. The parameters are the same as DexParameters, except that [desugarBootclasspath] and
-   * [desugarClasspath] must come from [createClassFileProviderFactory] of an [R8Tools] from the same ClassLoader.
+   * [desugarClasspath] must come from [createClassFileProviderFactory] of an [R8Tools] from the same ClassLoader. When [d8ExecutorService]
+   * is `null`, D8 runs directly on the current thread.
    */
   fun createD8DexBuilder(
     minSdkVersion: Int,
@@ -116,6 +117,7 @@ interface R8Tools {
     enableApiModeling: Boolean,
     messageReceiver: MessageReceiver,
     useNoOpGlobalSyntheticsConsumer: Boolean,
+    d8ExecutorService: ExecutorService?,
   ): DexArchiveBuilder
 
   /** Creates a D8 [DexArchiveMerger]. */

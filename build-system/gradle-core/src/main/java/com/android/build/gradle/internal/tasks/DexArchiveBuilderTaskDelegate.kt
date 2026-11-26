@@ -27,6 +27,7 @@ import com.android.build.gradle.internal.dexing.withR8ClassLoader
 import com.android.build.gradle.internal.dexing.wrapIsolatedR8Failures
 import com.android.build.gradle.internal.profile.AnalyticsService
 import com.android.build.gradle.internal.services.R8ClassloaderBuildService
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.internal.workeractions.WorkerActionServiceRegistry
 import com.android.builder.dexing.ClassBucket
 import com.android.builder.dexing.ClassBucketGroup
@@ -35,9 +36,7 @@ import com.android.builder.dexing.DexFilePerClassFile
 import com.android.builder.dexing.DirectoryBucketGroup
 import com.android.builder.dexing.JarBucketGroup
 import com.android.utils.FileUtils
-import com.google.common.annotations.VisibleForTesting
 import com.google.common.base.Throwables
-import com.google.common.collect.Lists
 import com.google.common.hash.Hashing
 import com.google.common.io.Closer
 import java.io.BufferedInputStream
@@ -96,6 +95,7 @@ class DexArchiveBuilderTaskDelegate(
   /** Maven-resolved R8 classpath to dex with in the isolated R8 ClassLoader. */
   private val r8Classpath: Set<File>,
   private val r8ClassloaderBuildService: Property<R8ClassloaderBuildService>? = null,
+  private val r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>? = null,
 ) {
   private val outputMapping = OutputMapping(isIncremental)
 
@@ -139,16 +139,6 @@ class DexArchiveBuilderTaskDelegate(
   companion object {
     // Shared state used by worker actions.
     internal val sharedState = WorkerActionServiceRegistry()
-
-    /**
-     * Fixed bucket count for JAR inputs ([JarBucketGroup]).
-     *
-     * Unlike directory inputs (which output per-class `.dex` files into a shared directory), JAR inputs are compiled in dex-indexed mode
-     * into `<hash>_<bucketId>.jar` files (and corresponding global synthetics directories) partitioned by package hash modulo the bucket
-     * count. Using a constant keeps JAR outputs deterministic across machines with different processor counts so downstream tasks like
-     * [DexMergingTask] get remote build cache hits.
-     */
-    @VisibleForTesting internal const val NUMBER_OF_BUCKETS_FOR_JARS = 16
 
     // Ids for the ClasspathServiceKeys registered in sharedState. They come from this AGP-side counter rather than from
     // ClassFileProviderFactory's own ids: each isolated R8 ClassLoader has its own copy of ClassFileProviderFactory and of its id counter,
@@ -329,9 +319,9 @@ class DexArchiveBuilderTaskDelegate(
     changes
       .filter { it.file.extension == SdkConstants.EXT_JAR }
       .forEach {
-        outputMapping.getPreviousOutputsForJar(it.file, dexOutput).forEach { FileUtils.deleteIfExists(it) }
+        FileUtils.deleteIfExists(outputMapping.getPreviousOutputForJar(it.file, dexOutput))
         globalSyntheticsDir?.let { globalSyntheticsDir ->
-          outputMapping.getPreviousOutputsForJar(it.file, globalSyntheticsDir).forEach { FileUtils.deleteIfExists(it) }
+          FileUtils.deleteRecursivelyIfExists(outputMapping.getPreviousOutputForJar(it.file, globalSyntheticsDir, withJarExtension = false))
         }
       }
   }
@@ -348,7 +338,7 @@ class DexArchiveBuilderTaskDelegate(
   ) {
     if (dexParams.withDesugaring) {
       convertToDexArchive(
-        inputs = JarBucketGroup(jarInput, NUMBER_OF_BUCKETS_FOR_JARS),
+        inputs = JarBucketGroup(jarInput),
         outputDir = outputDir,
         isIncremental = isIncremental,
         bootClasspath = bootclasspath,
@@ -363,7 +353,7 @@ class DexArchiveBuilderTaskDelegate(
       }
 
       convertToDexArchive(
-        inputs = JarBucketGroup(jarInput, NUMBER_OF_BUCKETS_FOR_JARS),
+        inputs = JarBucketGroup(jarInput),
         outputDir = outputDir,
         isIncremental = false,
         bootClasspath = bootclasspath,
@@ -392,6 +382,8 @@ class DexArchiveBuilderTaskDelegate(
   ) {
     inputs.getRoots().forEach { loggerWrapper.verbose("Dexing ${it.absolutePath}") }
 
+    val useThreadPool = inputs is JarBucketGroup && r8D8ThreadPoolBuildService != null
+
     for (bucketId in 0 until inputs.numOfBuckets) {
 
       fun computeOutputPath(outputDir: File, dexOutput: Boolean): File {
@@ -402,7 +394,7 @@ class DexArchiveBuilderTaskDelegate(
             outputDir.also { FileUtils.mkdirs(it) }
           }
           is JarBucketGroup -> {
-            outputMapping.getOutputForJar(inputs.jarFile, outputDir, bucketId, dexOutput).also { FileUtils.mkdirs(it.parentFile) }
+            outputMapping.getOutputForJar(inputs.jarFile, outputDir, dexOutput).also { FileUtils.mkdirs(it.parentFile) }
           }
         }
       }
@@ -417,6 +409,9 @@ class DexArchiveBuilderTaskDelegate(
       val classBucket = ClassBucket(inputs, bucketId)
       workerExecutor.noIsolation().submit(DexWorkAction::class.java) { params ->
         params.initializeWith(projectPath, taskPath, analyticsService)
+        if (useThreadPool) {
+          params.r8D8ThreadPoolBuildService.set(r8D8ThreadPoolBuildService)
+        }
         params.dexSpec.set(
           IncrementalDexSpec(
             inputClassFiles = classBucket,
@@ -466,7 +461,7 @@ class DexArchiveBuilderTaskDelegate(
         // want to use the content hash, keep in mind that the jar may have been removed
         // (note that inputJarHashesValues contains hashes of removed jars too).
         val jarFilePath = (classBucket.bucketGroup as JarBucketGroup).jarFile.path
-        File(desugarGraphDir, "jar_${Hashing.sha256().hashUnencodedChars(jarFilePath)}_" + "bucket_${classBucket.bucketNumber}/graph.bin")
+        File(desugarGraphDir, "jar_${Hashing.sha256().hashUnencodedChars(jarFilePath)}/graph.bin")
       }
     }
   }
@@ -540,19 +535,15 @@ class DexArchiveBuilderTaskDelegate(
      * Computes the output path without using the jar absolute path. This method will use the hash of the file content to determine the
      * final output path, and this makes sure the task is relocatable.
      */
-    fun getOutputForJar(input: File, outputDir: File, bucketId: Int, withJarExtension: Boolean = true): File {
+    fun getOutputForJar(input: File, outputDir: File, withJarExtension: Boolean = true): File {
       val hash = getCurrentHash(input)
-      return computeOutputPath(outputDir, hash, bucketId, withJarExtension)
+      return computeOutputPath(outputDir, hash, withJarExtension)
     }
 
     /** Get the output path for a jar in the previous run */
-    fun getPreviousOutputsForJar(input: File, outputDir: File): List<File> {
+    fun getPreviousOutputForJar(input: File, outputDir: File, withJarExtension: Boolean = true): File {
       val hash = previousFileHashes.getValue(input)
-
-      return Lists.newArrayListWithCapacity<File>(NUMBER_OF_BUCKETS_FOR_JARS + 1).also {
-        it.add(computeOutputPath(outputDir, hash, null))
-        (0 until NUMBER_OF_BUCKETS_FOR_JARS).forEach { bucketId -> it.add(computeOutputPath(outputDir, hash, bucketId)) }
-      }
+      return computeOutputPath(outputDir, hash, withJarExtension)
     }
 
     /** Check if the previous mapping contains exactly all files currently being processed. If not, return false. */
@@ -566,13 +557,9 @@ class DexArchiveBuilderTaskDelegate(
         it.extension == SdkConstants.EXT_JAR
       }
 
-    private fun computeOutputPath(outputDir: File, hash: String, bucketId: Int?, withJarExtension: Boolean = true): File {
+    private fun computeOutputPath(outputDir: File, hash: String, withJarExtension: Boolean = true): File {
       val jarExtension = if (withJarExtension) ".jar" else ""
-      return if (bucketId != null) {
-        outputDir.resolve("${hash}_$bucketId$jarExtension")
-      } else {
-        outputDir.resolve("$hash$jarExtension")
-      }
+      return outputDir.resolve("$hash$jarExtension")
     }
   }
 }

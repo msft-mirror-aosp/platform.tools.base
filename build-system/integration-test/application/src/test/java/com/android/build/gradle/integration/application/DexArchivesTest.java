@@ -258,7 +258,12 @@ public class DexArchivesTest {
             throws IOException, InterruptedException {
         project.executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
         Map<String, String> outputsWith1Bucket = snapshotDirectory(builderDir());
-        assertThat(outputsWith1Bucket.keySet().stream().anyMatch(p -> p.endsWith(".jar"))).isTrue();
+        List<String> outputJars =
+                outputsWith1Bucket.keySet().stream()
+                        .filter(p -> p.endsWith(".jar"))
+                        .collect(Collectors.toList());
+        assertThat(outputJars).hasSize(1);
+        assertThat(outputJars.get(0)).doesNotContain("_");
 
         project.executor().run("clean");
 

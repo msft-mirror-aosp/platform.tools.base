@@ -19,6 +19,7 @@ package com.android.build.gradle.internal.dexing
 import com.android.build.gradle.internal.LoggerWrapper
 import com.android.build.gradle.internal.errors.MessageReceiverImpl
 import com.android.build.gradle.internal.profile.ProfileAwareWorkAction
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.internal.tasks.DexArchiveBuilderTaskDelegate
 import com.android.builder.dexing.ClassBucket
 import com.android.builder.dexing.DependencyGraphUpdater
@@ -33,6 +34,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
+import java.util.Spliterator
+import java.util.Spliterators
+import java.util.stream.StreamSupport
 import org.gradle.api.logging.Logging
 import org.gradle.api.provider.Property
 import org.gradle.tooling.BuildException
@@ -58,6 +62,7 @@ abstract class DexWorkAction : ProfileAwareWorkAction<DexWorkActionParams>() {
 /** Parameters for running [DexWorkAction]. */
 abstract class DexWorkActionParams : ProfileAwareWorkAction.Parameters() {
   abstract val dexSpec: Property<IncrementalDexSpec>
+  abstract val r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>
 }
 
 fun launchProcessing(dexWorkActionParams: DexWorkActionParams, receiver: MessageReceiver) {
@@ -67,30 +72,32 @@ fun launchProcessing(dexWorkActionParams: DexWorkActionParams, receiver: Message
   // DexArchiveBuilderTaskDelegate created the class path providers with the isolated R8 ClassLoader of the task, and keeps that
   // ClassLoader open until all workers are done. The dex builder must come from the same ClassLoader as the providers.
   val r8ClassLoader = desugarBootclasspath.javaClass.classLoader
+  val createDexArchiveBuilder = {
+    createR8Tools(r8ClassLoader)
+      .createD8DexBuilder(
+        minSdkVersion = dexParams.minSdkVersion,
+        debuggable = dexParams.debuggable,
+        dexPerClass = dexParams.dexPerClass,
+        withDesugaring = dexParams.withDesugaring,
+        desugarBootclasspath = desugarBootclasspath,
+        desugarClasspath = desugarClasspath,
+        coreLibDesugarConfig = dexParams.coreLibDesugarConfig,
+        enableApiModeling = dexParams.enableApiModeling,
+        messageReceiver = receiver,
+        useNoOpGlobalSyntheticsConsumer = dexParams.useNoOpGlobalSyntheticsConsumer,
+        d8ExecutorService = dexWorkActionParams.r8D8ThreadPoolBuildService.orNull?.threadPool,
+      )
+  }
   wrapIsolatedR8Failures {
-    val dexArchiveBuilder =
-      createR8Tools(r8ClassLoader)
-        .createD8DexBuilder(
-          minSdkVersion = dexParams.minSdkVersion,
-          debuggable = dexParams.debuggable,
-          dexPerClass = dexParams.dexPerClass,
-          withDesugaring = dexParams.withDesugaring,
-          desugarBootclasspath = desugarBootclasspath,
-          desugarClasspath = desugarClasspath,
-          coreLibDesugarConfig = dexParams.coreLibDesugarConfig,
-          enableApiModeling = dexParams.enableApiModeling,
-          messageReceiver = receiver,
-          useNoOpGlobalSyntheticsConsumer = dexParams.useNoOpGlobalSyntheticsConsumer,
-        )
     if (dexWorkActionParams.dexSpec.get().isIncremental) {
-      processIncrementally(dexArchiveBuilder, dexWorkActionParams)
+      processIncrementally(createDexArchiveBuilder, dexWorkActionParams)
     } else {
-      processNonIncrementally(dexArchiveBuilder, dexWorkActionParams)
+      processNonIncrementally(createDexArchiveBuilder, dexWorkActionParams)
     }
   }
 }
 
-private fun processIncrementally(dexArchiveBuilder: DexArchiveBuilder, dexWorkActionParams: DexWorkActionParams) {
+private fun processIncrementally(createDexArchiveBuilder: () -> DexArchiveBuilder, dexWorkActionParams: DexWorkActionParams) {
   with(dexWorkActionParams.dexSpec.get()) {
     val desugarGraph = desugarGraphFile?.let {
       try {
@@ -101,7 +108,7 @@ private fun processIncrementally(dexArchiveBuilder: DexArchiveBuilder, dexWorkAc
             " Cause: ${e.javaClass.simpleName}, message: ${e.message}.\n" +
             "Fall back to non-incremental mode."
         )
-        processNonIncrementally(dexArchiveBuilder, dexWorkActionParams)
+        processNonIncrementally(createDexArchiveBuilder, dexWorkActionParams)
         return@processIncrementally
       }
     }
@@ -128,7 +135,7 @@ private fun processIncrementally(dexArchiveBuilder: DexArchiveBuilder, dexWorkAc
         rootPath.resolve(relativePath) in changedOrImpactedFiles /* for class files in dirs */
     }
     process(
-      dexArchiveBuilder = dexArchiveBuilder,
+      createDexArchiveBuilder = createDexArchiveBuilder,
       inputClassFiles = inputClassFiles,
       inputFilter = filter,
       dexOutputPath = dexOutputPath,
@@ -143,14 +150,14 @@ private fun processIncrementally(dexArchiveBuilder: DexArchiveBuilder, dexWorkAc
   }
 }
 
-private fun processNonIncrementally(dexArchiveBuilder: DexArchiveBuilder, dexWorkActionParams: DexWorkActionParams) {
+private fun processNonIncrementally(createDexArchiveBuilder: () -> DexArchiveBuilder, dexWorkActionParams: DexWorkActionParams) {
   // Dex outputs have been removed earlier before the workers are launched)
 
   with(dexWorkActionParams.dexSpec.get()) {
     val desugarGraph = desugarGraphFile?.let { MutableDependencyGraph<File>() }
 
     process(
-      dexArchiveBuilder = dexArchiveBuilder,
+      createDexArchiveBuilder = createDexArchiveBuilder,
       inputClassFiles = inputClassFiles,
       inputFilter = { _, _ -> true },
       dexOutputPath = dexOutputPath,
@@ -169,7 +176,7 @@ private fun processNonIncrementally(dexArchiveBuilder: DexArchiveBuilder, dexWor
 }
 
 private fun process(
-  dexArchiveBuilder: DexArchiveBuilder,
+  createDexArchiveBuilder: () -> DexArchiveBuilder,
   inputClassFiles: ClassBucket,
   inputFilter: (File, String) -> Boolean,
   dexOutputPath: File,
@@ -180,8 +187,13 @@ private fun process(
   inputRoots.forEach { loggerWrapper.verbose("Dexing '${it.path}' to '${dexOutputPath.path}'") }
   try {
     Closer.create().use { closer ->
-      inputClassFiles.getClassFiles(filter = inputFilter, closer = closer).use {
-        dexArchiveBuilder.convert(it, dexOutputPath.toPath(), globalSyntheticsOutput?.toPath(), desugarGraphUpdater)
+      inputClassFiles.getClassFiles(filter = inputFilter, closer = closer).use { classFiles ->
+        val iterator = classFiles.iterator()
+        if (!iterator.hasNext()) {
+          return
+        }
+        val entries = StreamSupport.stream(Spliterators.spliteratorUnknownSize(iterator, Spliterator.ORDERED), false)
+        createDexArchiveBuilder().convert(entries, dexOutputPath.toPath(), globalSyntheticsOutput?.toPath(), desugarGraphUpdater)
       }
     }
   } catch (ex: DexArchiveBuilderException) {

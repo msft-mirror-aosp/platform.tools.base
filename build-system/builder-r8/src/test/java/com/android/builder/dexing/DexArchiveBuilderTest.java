@@ -26,6 +26,7 @@ import static org.junit.Assert.fail;
 
 import com.android.SdkConstants;
 import com.android.annotations.NonNull;
+import com.android.builder.dexing.r8.ClassFileProviderFactory;
 import com.android.builder.dexing.testdata.ClassWithAssertions;
 import com.android.builder.dexing.testdata.DebugInfoClass;
 import com.android.testutils.TestResources;
@@ -40,6 +41,7 @@ import com.google.common.collect.Lists;
 import com.google.common.io.ByteStreams;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
+import com.google.common.util.concurrent.MoreExecutors;
 
 import org.junit.Assume;
 import org.junit.Rule;
@@ -55,7 +57,11 @@ import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 import java.util.zip.CRC32;
 
@@ -320,6 +326,62 @@ public class DexArchiveBuilderTest {
                 .containsClass(dexClassName)
                 .that()
                 .hasMethodThatDoesNotInvoke("foo", "Ljava/lang/AssertionError;-><init>()V");
+    }
+
+    @Test
+    public void checkMultiThreadedDexIndexedMatchesSingleThreaded() throws Exception {
+        Assume.assumeTrue(inputFormat == ClassesInputFormat.JAR);
+        Assume.assumeTrue(outputFormat == DexArchiveFormat.JAR);
+
+        List<String> classesInInput = Lists.newArrayList();
+        for (int i = 0; i < 100; i++) {
+            classesInInput.add("A" + i);
+        }
+        Path input = writeToInput(classesInInput);
+        Path singleThreadOut = temporaryFolder.getRoot().toPath().resolve("single.jar");
+        Path multiThreadOut = temporaryFolder.getRoot().toPath().resolve("multi.jar");
+
+        ExecutorService pool = Executors.newWorkStealingPool(4);
+        try (ClassFileProviderFactory bootCp =
+                        new ClassFileProviderFactory(Collections.emptyList());
+                ClassFileProviderFactory cp =
+                        new ClassFileProviderFactory(Collections.emptyList())) {
+            DexParameters dexParams =
+                    new DexParameters(
+                            21,
+                            true,
+                            false,
+                            true,
+                            bootCp,
+                            cp,
+                            null,
+                            true,
+                            new NoOpMessageReceiver(),
+                            false);
+
+            try (ClassFileInput singleInput = ClassFileInputs.fromPath(input)) {
+                new D8DexArchiveBuilder(dexParams, MoreExecutors.newDirectExecutorService())
+                        .convert(
+                                singleInput.entries((x, y) -> true),
+                                singleThreadOut,
+                                null,
+                                new MutableDependencyGraph<>());
+            }
+
+            try (ClassFileInput multiInput = ClassFileInputs.fromPath(input)) {
+                new D8DexArchiveBuilder(dexParams, pool)
+                        .convert(
+                                multiInput.entries((x, y) -> true),
+                                multiThreadOut,
+                                null,
+                                new MutableDependencyGraph<>());
+            }
+        } finally {
+            pool.shutdown();
+        }
+
+        assertThat(Files.readAllBytes(multiThreadOut))
+                .isEqualTo(Files.readAllBytes(singleThreadOut));
     }
 
     @NonNull
