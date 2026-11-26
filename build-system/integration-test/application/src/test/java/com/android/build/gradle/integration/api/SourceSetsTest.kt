@@ -23,6 +23,7 @@ import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.integration.common.fixture.project.plugins.LegacyApplicationCallback
 import com.android.build.gradle.integration.common.fixture.project.plugins.LegacyLibraryCallback
+import com.android.build.gradle.integration.common.utils.getVariantByName
 import com.android.build.gradle.internal.dsl.BaseAppModuleExtension
 import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.options.BooleanOption
@@ -172,6 +173,30 @@ class SourceSetsTest {
     // check the file got packaged
     result.assertTask(":app:debugReproTask").didWork()
     build.androidApplication(":app").assertApk(ApkSelector.DEBUG) { assets().resourceAsText("some-res.bin").isEqualTo("some res") }
+  }
+
+  @Test
+  fun testGeneratedAssetsRunWithSourceAndAssetGenAnchorTasks() {
+    val build = rule.build {
+      androidApplication {
+        pluginCallbacks.clear()
+        pluginCallbacks.add(SettingOutputPathCallback::class.java)
+      }
+    }
+
+    val androidProject = build.modelBuilder.fetchModels().container.getProject().androidProject!!
+    val debugArtifact = androidProject.getVariantByName("debug").mainArtifact
+    val customAssetDir = build.androidApplication(":app").buildDir.resolve("my/custom/path").toFile()
+    Truth.assertThat(debugArtifact.generatedAssetsFolders).contains(customAssetDir)
+    Truth.assertThat(debugArtifact.ideSetupTaskNames).containsExactly("generateDebugSources")
+
+    val sourceGenResult = build.executor.run(debugArtifact.ideSetupTaskNames.map { ":app:$it" })
+    sourceGenResult.assertTask(":app:debugReproTask").didWork()
+    Truth.assertThat(customAssetDir.resolve("some-res.bin").exists()).isTrue()
+
+    val assetGenResult = build.executor.run(":app:clean", ":app:generateDebugAssets")
+    assetGenResult.assertTask(":app:debugReproTask").didWork()
+    Truth.assertThat(customAssetDir.resolve("some-res.bin").exists()).isTrue()
   }
 
   @Test

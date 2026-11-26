@@ -1850,16 +1850,29 @@ abstract class TaskManager(@JvmField protected val project: Project, @JvmField p
         if (creationConfig.componentType.isAar) {
           task.dependsOn(PrepareLintJarForPublish.NAME)
         }
-        listOfNotNull(creationConfig.sources.res, creationConfig.sources.java, creationConfig.sources.kotlin).forEach { code ->
-          code.forAllSources { directoryEntry ->
-            if (directoryEntry.isUserAdded && directoryEntry.isGenerated) {
-              directoryEntry.makeDependentOf(task)
+        listOfNotNull(
+            creationConfig.sources.res,
+            creationConfig.sources.java,
+            creationConfig.sources.kotlin,
+            creationConfig.sources.assets,
+          )
+          .forEach { code ->
+            code.forAllSources { directoryEntry ->
+              if (directoryEntry.isUserAdded && directoryEntry.isGenerated) {
+                directoryEntry.makeDependentOf(task)
+              }
             }
+          }
+      }
+    creationConfig.taskContainer.resourceGenTask = taskFactory.register(ValidateResourcesTask.CreateAction(creationConfig))
+    creationConfig.taskContainer.assetGenTask =
+      taskFactory.register(creationConfig.computeTaskNameInternal("generate", "Assets")) { task: Task ->
+        creationConfig.sources.assets?.forAllSources { directoryEntry ->
+          if (directoryEntry.isUserAdded && directoryEntry.isGenerated) {
+            directoryEntry.makeDependentOf(task)
           }
         }
       }
-    creationConfig.taskContainer.resourceGenTask = taskFactory.register(ValidateResourcesTask.CreateAction(creationConfig))
-    creationConfig.taskContainer.assetGenTask = taskFactory.register(creationConfig.computeTaskNameInternal("generate", "Assets"))
     // Create anchor task for creating instrumentation test coverage reports
     if (creationConfig is VariantCreationConfig && creationConfig.requiresJacocoTransformation) {
       creationConfig.taskContainer.coverageReportTask =

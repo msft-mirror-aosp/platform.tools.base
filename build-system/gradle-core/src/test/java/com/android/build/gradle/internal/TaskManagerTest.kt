@@ -4,8 +4,11 @@ import com.android.build.api.artifact.ScopedArtifact
 import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.artifact.impl.InternalScopedArtifacts
 import com.android.build.api.component.impl.KmpHostTestImpl
+import com.android.build.api.variant.InternalSources
 import com.android.build.api.variant.Packaging
 import com.android.build.api.variant.ScopedArtifacts
+import com.android.build.api.variant.impl.DirectoryEntry
+import com.android.build.api.variant.impl.LayeredSourceDirectoriesImpl
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.HostTestCreationConfig
 import com.android.build.gradle.internal.lint.AndroidLintAnalysisTask
@@ -14,6 +17,7 @@ import com.android.build.gradle.internal.plugins.LINT_PLUGIN_ID
 import com.android.build.gradle.internal.tasks.ProcessJavaResTask
 import com.android.build.gradle.internal.tasks.creationconfig.ProcessJavaResCreationConfig
 import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
+import com.android.build.gradle.internal.tasks.factory.GlobalTaskNamesImpl
 import com.android.build.gradle.internal.tasks.factory.TaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.TaskFactory
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
@@ -21,7 +25,9 @@ import com.android.build.gradle.options.BooleanOption
 import com.android.builder.core.ComponentTypeImpl
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import org.gradle.api.Action
 import org.gradle.api.Project
+import org.gradle.api.Task
 import org.gradle.api.plugins.PluginContainer
 import org.gradle.api.tasks.TaskContainer
 import org.gradle.testfixtures.ProjectBuilder
@@ -33,7 +39,11 @@ import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
@@ -55,6 +65,10 @@ class TaskManagerTest {
 
     fun testCreateProcessJavaResTask(creationConfig: ComponentCreationConfig, packaging: Packaging) {
       createProcessJavaResTask(creationConfig, packaging)
+    }
+
+    fun testCreateAnchorTasks(creationConfig: ComponentCreationConfig) {
+      createAnchorTasks(creationConfig)
     }
   }
 
@@ -272,6 +286,80 @@ class TaskManagerTest {
 
     taskManager.testSetupLintTasks(hostTestConfig)
     return mockTaskFactory
+  }
+
+  @Test
+  fun testCreateAnchorTasksRegistersGeneratedAssetsOnSourceAndAssetGenTasks() {
+    val mockProject = mock<Project>()
+    val mockTaskContainer = mock<TaskContainer>()
+    whenever(mockProject.tasks).thenReturn(mockTaskContainer)
+
+    val mockGlobalConfig = mock<GlobalTaskCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS, lenient = true)
+    val taskManager = TestTaskManager(mockProject, mockGlobalConfig)
+    val taskFactoryField = TaskManager::class.java.getDeclaredField("taskFactory")
+    taskFactoryField.isAccessible = true
+    val mockTaskFactory = mock<TaskFactory>()
+    taskFactoryField.set(taskManager, mockTaskFactory)
+
+    lenient().`when`(mockTaskFactory.register(any<TaskCreationAction<*>>())).thenReturn(mock())
+    val sourceGenActionCaptor = argumentCaptor<Action<in Task>>()
+    val assetGenActionCaptor = argumentCaptor<Action<in Task>>()
+    lenient().`when`(mockTaskFactory.register(eq("generateDebugSources"), sourceGenActionCaptor.capture())).thenReturn(mock())
+    lenient().`when`(mockTaskFactory.register(eq("generateDebugAssets"), assetGenActionCaptor.capture())).thenReturn(mock())
+    lenient().`when`(mockTaskFactory.register(eq("compileDebugSources"), any<Action<in Task>>())).thenReturn(mock())
+
+    val generatedAssetEntry = mock<DirectoryEntry>(lenient = true)
+    whenever(generatedAssetEntry.isUserAdded).thenReturn(true)
+    whenever(generatedAssetEntry.isGenerated).thenReturn(true)
+
+    val staticAssetEntry = mock<DirectoryEntry>(lenient = true)
+    whenever(staticAssetEntry.isUserAdded).thenReturn(true)
+    whenever(staticAssetEntry.isGenerated).thenReturn(false)
+
+    val internalGeneratedEntry = mock<DirectoryEntry>(lenient = true)
+    whenever(internalGeneratedEntry.isUserAdded).thenReturn(false)
+    whenever(internalGeneratedEntry.isGenerated).thenReturn(true)
+
+    val assetsSources = mock<LayeredSourceDirectoriesImpl>(lenient = true)
+    doAnswer { invocation ->
+        val action = invocation.getArgument<(DirectoryEntry) -> Unit>(0)
+        action(generatedAssetEntry)
+        action(staticAssetEntry)
+        action(internalGeneratedEntry)
+        null
+      }
+      .whenever(assetsSources)
+      .forAllSources(any())
+
+    val mockSources = mock<InternalSources>(lenient = true)
+    whenever(mockSources.assets).thenReturn(assetsSources)
+
+    doReturn(GlobalTaskNamesImpl).whenever(mockGlobalConfig).taskNames
+
+    val componentCreationConfig = mock<ComponentCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS, lenient = true)
+    whenever(componentCreationConfig.name).thenReturn("debug")
+    whenever(componentCreationConfig.componentType).thenReturn(ComponentTypeImpl.BASE_APK)
+    doReturn(mockGlobalConfig).whenever(componentCreationConfig).global
+    whenever(componentCreationConfig.computeTaskNameInternal("generate", "Sources")).thenReturn("generateDebugSources")
+    whenever(componentCreationConfig.computeTaskNameInternal("generate", "Assets")).thenReturn("generateDebugAssets")
+    whenever(componentCreationConfig.computeTaskNameInternal("compile", "Sources")).thenReturn("compileDebugSources")
+    whenever(componentCreationConfig.sources).thenReturn(mockSources)
+
+    taskManager.testCreateAnchorTasks(componentCreationConfig)
+
+    val sourceGenTask = mock<Task>()
+    assertThat(sourceGenActionCaptor.allValues).hasSize(1)
+    sourceGenActionCaptor.firstValue.execute(sourceGenTask)
+    verify(generatedAssetEntry).makeDependentOf(sourceGenTask)
+    verify(staticAssetEntry, never()).makeDependentOf(sourceGenTask)
+    verify(internalGeneratedEntry, never()).makeDependentOf(sourceGenTask)
+
+    val assetGenTask = mock<Task>()
+    assertThat(assetGenActionCaptor.allValues).hasSize(1)
+    assetGenActionCaptor.firstValue.execute(assetGenTask)
+    verify(generatedAssetEntry).makeDependentOf(assetGenTask)
+    verify(staticAssetEntry, never()).makeDependentOf(assetGenTask)
+    verify(internalGeneratedEntry, never()).makeDependentOf(assetGenTask)
   }
 
   private fun toProjectFile(path: String) = project.layout.projectDirectory.file(path).asFile.absolutePath
