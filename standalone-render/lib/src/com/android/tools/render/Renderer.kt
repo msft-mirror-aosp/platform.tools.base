@@ -57,10 +57,10 @@ import com.google.common.annotations.VisibleForTesting
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
-import java.awt.AlphaComposite
 import java.awt.Dimension
 import java.awt.Shape
 import java.awt.image.BufferedImage
+import java.awt.image.DataBufferInt
 import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.File
@@ -1149,31 +1149,10 @@ internal constructor(
     val srcX = (minLeft * scale).roundToInt().coerceIn(0, image.width - targetWidth)
     val srcY = (minTop * scale).roundToInt().coerceIn(0, image.height - targetHeight)
     if (srcX == 0 && srcY == 0 && targetWidth == image.width && targetHeight == image.height) return image
-    val cropped = BufferedImage(targetWidth, targetHeight, BufferedImage.TYPE_INT_ARGB)
-    val g = cropped.createGraphics()
-    try {
-      g.composite = AlphaComposite.Src
-      g.drawImage(image, 0, 0, targetWidth, targetHeight, srcX, srcY, srcX + targetWidth, srcY + targetHeight, null)
-    } finally {
-      g.dispose()
-    }
-    return cropped
+    return cropImage(image, srcX, srcY, targetWidth, targetHeight)
   }
 
-  private fun resizeImage(image: BufferedImage, shape: Shape): BufferedImage {
-    val newImage = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB)
-    val g = newImage.createGraphics()
-    try {
-      g.composite = AlphaComposite.Clear
-      g.fillRect(0, 0, image.width, image.height)
-      g.composite = AlphaComposite.Src
-      g.clip = shape
-      g.drawImage(image, 0, 0, null)
-    } finally {
-      g.dispose()
-    }
-    return newImage
-  }
+  private fun resizeImage(image: BufferedImage, shape: Shape): BufferedImage = clipImageToShape(image, shape)
 
   override fun close() {
     try {
@@ -1204,6 +1183,42 @@ internal constructor(
       }
     }
   }
+}
+
+/**
+ * Copies the `[srcX, srcX + width) x [srcY, srcY + height)` region of [image] into a new `TYPE_INT_ARGB` image without calling
+ * `BufferedImage.createGraphics()`.
+ *
+ * Avoiding `createGraphics()` prevents Java AWT from initializing `CGraphicsEnvironment` / Metal on macOS, which dispatches synchronously
+ * to Thread 0 and deadlocks under launchers without a running `CFRunLoop` (b/581060084).
+ */
+internal fun cropImage(image: BufferedImage, srcX: Int, srcY: Int, width: Int, height: Int): BufferedImage {
+  val cropped = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+  val dstPixels = (cropped.raster.dataBuffer as DataBufferInt).data
+  image.getRGB(srcX, srcY, width, height, dstPixels, 0, width)
+  return cropped
+}
+
+/**
+ * Clips [image] to [shape] by zeroing ARGB pixels whose centers fall outside [shape], without calling `BufferedImage.createGraphics()`
+ * (b/581060084).
+ */
+internal fun clipImageToShape(image: BufferedImage, shape: Shape): BufferedImage {
+  val width = image.width
+  val height = image.height
+  val clipped = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+  val dstPixels = (clipped.raster.dataBuffer as DataBufferInt).data
+  image.getRGB(0, 0, width, height, dstPixels, 0, width)
+  for (y in 0 until height) {
+    val rowOffset = y * width
+    val py = y + 0.5
+    for (x in 0 until width) {
+      if (!shape.contains(x + 0.5, py)) {
+        dstPixels[rowOffset + x] = 0
+      }
+    }
+  }
+  return clipped
 }
 
 private const val THREAD_LOCAL_EVENT_LOOP_FQN = "_layoutlib_._internal_.kotlinx.coroutines.ThreadLocalEventLoop"

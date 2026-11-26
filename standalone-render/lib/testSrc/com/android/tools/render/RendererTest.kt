@@ -53,6 +53,8 @@ import com.google.common.truth.Truth.assertWithMessage
 import com.intellij.openapi.util.Disposer
 import com.intellij.util.concurrency.AppExecutorUtil
 import com.intellij.util.ref.GCUtil
+import java.awt.geom.Ellipse2D
+import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -5353,6 +5355,73 @@ class RendererTest {
       runCatching { RenderService.getRenderAsyncActionExecutor().runAsyncAction {}.get(10, TimeUnit.SECONDS) }
       StaticPreviewCallbackRunner.globalRenderThreadTimeoutState.reset()
     }
+  }
+
+  @Test
+  fun testClipImageToShapeMasksCircularAndCapsuleRegionsWithoutMutatingSource() {
+    val semiTransparentGreen = 0x8000FF00.toInt()
+    val width = 40
+    val height = 40
+    val source = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+    val fill = IntArray(width * height) { semiTransparentGreen }
+    source.setRGB(0, 0, width, height, fill, 0, width)
+
+    val circle = Ellipse2D.Double(0.0, 0.0, width.toDouble(), height.toDouble())
+    val clippedCircle = clipImageToShape(source, circle)
+
+    assertThat(clippedCircle.type).isEqualTo(BufferedImage.TYPE_INT_ARGB)
+    assertThat(clippedCircle.width).isEqualTo(width)
+    assertThat(clippedCircle.height).isEqualTo(height)
+    for ((x, y) in listOf(0 to 0, width - 1 to 0, 0 to height - 1, width - 1 to height - 1)) {
+      assertWithMessage("corner ($x, $y)").that(clippedCircle.getRGB(x, y)).isEqualTo(0)
+    }
+    assertThat(clippedCircle.getRGB(width / 2, height / 2)).isEqualTo(semiTransparentGreen)
+    assertThat(source.getRGB(0, 0)).isEqualTo(semiTransparentGreen)
+
+    val capsule = RoundRectangle2D.Double(0.0, 0.0, width.toDouble(), height.toDouble(), 20.0, 20.0)
+    val clippedCapsule = clipImageToShape(source, capsule)
+    assertThat(clippedCapsule.getRGB(0, 0)).isEqualTo(0)
+    assertThat(clippedCapsule.getRGB(width / 2, 1)).isEqualTo(semiTransparentGreen)
+
+    val singlePixel = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).apply { setRGB(0, 0, semiTransparentGreen) }
+    val clippedSinglePixel = clipImageToShape(singlePixel, Ellipse2D.Double(0.0, 0.0, 1.0, 1.0))
+    assertThat(clippedSinglePixel.getRGB(0, 0)).isEqualTo(semiTransparentGreen)
+
+    val premulSource = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB_PRE).apply { setRGB(0, 0, width, height, fill, 0, width) }
+    val clippedPremul = clipImageToShape(premulSource, circle)
+    assertThat(clippedPremul.type).isEqualTo(BufferedImage.TYPE_INT_ARGB)
+    assertThat(clippedPremul.getRGB(0, 0)).isEqualTo(0)
+    assertThat(clippedPremul.getRGB(width / 2, height / 2)).isEqualTo(semiTransparentGreen)
+  }
+
+  @Test
+  fun testCropImageCopiesSubregionPreservingAlphaAndSource() {
+    val source = BufferedImage(6, 5, BufferedImage.TYPE_INT_ARGB)
+    for (y in 0 until 5) {
+      for (x in 0 until 6) {
+        val alpha = 0x40 + y * 0x20
+        val argb = (alpha shl 24) or ((x * 30) shl 16) or ((y * 40) shl 8) or 0x55
+        source.setRGB(x, y, argb)
+      }
+    }
+
+    val cropped = cropImage(source, srcX = 2, srcY = 1, width = 3, height = 2)
+
+    assertThat(cropped.type).isEqualTo(BufferedImage.TYPE_INT_ARGB)
+    assertThat(cropped.width).isEqualTo(3)
+    assertThat(cropped.height).isEqualTo(2)
+    for (y in 0 until 2) {
+      for (x in 0 until 3) {
+        assertWithMessage("pixel ($x, $y)").that(cropped.getRGB(x, y)).isEqualTo(source.getRGB(x + 2, y + 1))
+      }
+    }
+
+    val premulSource = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB_PRE)
+    val semiTransparentGreen = 0x8000FF00.toInt()
+    premulSource.setRGB(1, 1, semiTransparentGreen)
+    val croppedPremul = cropImage(premulSource, srcX = 1, srcY = 1, width = 2, height = 2)
+    assertThat(croppedPremul.type).isEqualTo(BufferedImage.TYPE_INT_ARGB)
+    assertThat(croppedPremul.getRGB(0, 0)).isEqualTo(semiTransparentGreen)
   }
 }
 
