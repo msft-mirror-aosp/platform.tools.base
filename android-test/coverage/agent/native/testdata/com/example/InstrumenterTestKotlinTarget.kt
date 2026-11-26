@@ -223,4 +223,14 @@ class InstrumenterTestKotlinTarget {
   }
 
   private fun matches(text: String, count: Int): Boolean = text.length == count
+
+  // Kotlin checks that `text` isn't null before the first line number, which
+  // here is the line of the first argument of the static call, with only a nop.
+  fun describeOnce(text: String): String =
+    describeStatic(
+      text,
+      count = 1,
+    )
 }
+
+fun describeStatic(text: String, count: Int): String = "$text $count"

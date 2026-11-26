@@ -558,6 +558,11 @@ bool Instrumenter::InstrumentMethod(
     current_line =
         static_cast<int32_t>(ir_method->code->debug_info->line_start);
   }
+  // The code before the first line number of the method. Slicer places an
+  // annotation of the start line of the debug information before the line
+  // numbers, so this code gets the start line, but it has no line.
+  std::unordered_set<lir::Instruction*> before_first_line;
+  int line_annotations = 0;
 
   for (auto* instr : code_ir.instructions) {
     if (auto* dbg_annot = dynamic_cast<lir::DbgInfoAnnotation*>(instr)) {
@@ -566,10 +571,14 @@ bool Instrumenter::InstrumentMethod(
         if (auto* line_op =
                 dynamic_cast<lir::LineNumber*>(dbg_annot->operands[0])) {
           current_line = static_cast<int32_t>(line_op->line);
+          ++line_annotations;
         }
       }
     }
     instr_to_line[instr] = current_line;
+    if (line_annotations < 2) {
+      before_first_line.insert(instr);
+    }
   }
 
   lir::ControlFlowGraph cfg(&code_ir, /*prune_exception_edges=*/false);
@@ -599,7 +608,8 @@ bool Instrumenter::InstrumentMethod(
   };
   std::vector<PendingBlock> pending_blocks;
   std::unordered_map<lir::Instruction*, uint32_t> instr_to_block_id;
-  // The lines that have other instructions, even ignored ones.
+  // The lines that have other instructions, even ignored ones, apart from the
+  // ignored code before the first line number.
   std::unordered_set<int32_t> lines_with_code;
 
   bool has_reported_block = false;
@@ -627,10 +637,11 @@ bool Instrumenter::InstrumentMethod(
           }
           continue;
         }
-        if (line != -1) {
+        const bool ignored = filter_result.IsIgnored(instr);
+        if (line != -1 && (!ignored || before_first_line.count(instr) == 0)) {
           lines_with_code.insert(line);
         }
-        if (filter_result.IsIgnored(instr)) {
+        if (ignored) {
           continue;
         }
         has_reported_instruction = true;

@@ -79,6 +79,10 @@ constexpr int kNamedArgumentCountLine = 204;
 constexpr int kConditionCallLine = 215;
 constexpr int kConditionArgumentTextLine = 216;
 constexpr int kConditionArgumentCountLine = 217;
+// The arguments of the static call in describeOnce(). The first is its first
+// line number.
+constexpr int kStaticCallTextLine = 231;
+constexpr int kStaticCallCountLine = 232;
 // Lines of InstrumenterTestApi21Target.java: the try-with-resources statement
 // of firstChar() and the line after it, and the statement of sum(), the read
 // and the closing brace of the block.
@@ -1026,6 +1030,18 @@ TEST(InstrumenterTest, LinesWithOnlyANopGoBeforeTheBranchOfTheirBlock) {
   EXPECT_EQ(block->branch_count(), 2u);
   EXPECT_EQ(block->lines(block->lines_size() - 1).line_number(),
             kConditionCallLine);
+}
+
+TEST(InstrumenterTest, IgnoredCodeBeforeTheFirstLineNumberHasNoLine) {
+  // The check that the parameter isn't null comes before the first line
+  // number, so it gets the start line of the debug information, the line of
+  // the first argument. That code is ignored, and it has no line in the dex
+  // file, so the nop of the argument still counts.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("describeOnce", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kStaticCallTextLine), 1u);
+  EXPECT_EQ(InstructionsOnLine(*method, kStaticCallCountLine), 1u);
 }
 
 TEST(InstrumenterTest, LineWithOnlyACheckCastDoesNotBecomeTheFirstLine) {
