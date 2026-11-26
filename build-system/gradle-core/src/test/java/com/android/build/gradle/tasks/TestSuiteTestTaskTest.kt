@@ -252,9 +252,11 @@ class TestSuiteTestTaskTest {
     val resultsDir = folder.newFolder().also { it.resolve("TEST-stale-engine.xml").writeText("<testsuite/>") }
     val junitXmlDir = folder.newFolder().also { it.resolve("TEST-stale-gradle.xml").writeText("<testsuite/>") }
     val xmlResultsDir = folder.newFolder().also { it.resolve("TEST-stale-aggregated.xml").writeText("<testsuite/>") }
+    val coverageReportDir = folder.newFolder().also { it.resolve("stale-index.html").writeText("<html/>") }
     task.resultsDir.set(resultsDir)
     task.reports.junitXml.outputLocation.set(junitXmlDir)
     task.xmlResultsDirectory.set(xmlResultsDir)
+    task.coverageReportDir.set(coverageReportDir)
     task.coverageDir.set(folder.newFolder())
     task.logFile.set(folder.newFile())
     task.streamingOutputFile.set(folder.newFile())
@@ -272,7 +274,26 @@ class TestSuiteTestTaskTest {
     assertThat(notified).isTrue()
     assertThat(resultsDir.exists()).isFalse()
     assertThat(junitXmlDir.exists()).isFalse()
+    assertThat(coverageReportDir.exists()).isFalse()
     assertThat(xmlResultsDir.listFiles()).isEmpty()
+  }
+
+  @Test
+  fun extractNonDebuggableCoverageWarnings_extractsAndDeduplicatesEngineWarnings() {
+    val logFile = folder.newFile("junit_engines_logging.txt")
+    logFile.writeText(
+      """
+      Nov 18, 2026 5:00:00 AM com.android.tools.androidtest.testengine.collector.AndroidTestCoverageCollector markPackageNotDebuggable
+      WARNING: Cannot collect code coverage because tested package 'com.example.app' is not debuggable.
+      Nov 18, 2026 5:00:01 AM com.android.tools.androidtest.testengine.collector.CoverageAgentExtractor extractAgentIfNeeded
+      WARNING: Cannot collect code coverage because tested package 'com.example.app' is not debuggable.
+      INFO: Collecting code coverage data.
+      """
+        .trimIndent()
+    )
+
+    assertThat(TestSuiteTestTask.extractNonDebuggableCoverageWarnings(logFile))
+      .containsExactly("Cannot collect code coverage because tested package 'com.example.app' is not debuggable.")
   }
 
   @Test

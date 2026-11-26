@@ -29,6 +29,12 @@ import java.io.File
 import java.util.BitSet
 import org.gradle.api.Project
 import org.gradle.testfixtures.ProjectBuilder
+import org.jacoco.core.data.ExecutionDataStore
+import org.jacoco.core.data.ExecutionDataWriter
+import org.jacoco.core.data.SessionInfoStore
+import org.jacoco.core.instr.Instrumenter
+import org.jacoco.core.runtime.LoggerRuntime
+import org.jacoco.core.runtime.RuntimeData
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -92,6 +98,110 @@ class TestSuiteCoverageWorkActionTest {
     coverageWorker(coverageDir.walk().filter { it.isFile }.toList(), reportDir, classFolders = listOf(componentClassFolder())).execute()
 
     assertThat(File(reportDir, "report.xml").readText()).contains("<class name=\"$COMPONENT\"")
+  }
+
+  @Test
+  fun nonDebuggableRunAsCoverageFileIsDeletedAndLeavesNoEmptyReportDir() {
+    val coverageDataDir = File(temporaryFolder.newFolder("coverage"), "coverage_data").apply { mkdirs() }
+    val invalidEcFile = File(coverageDataDir, "coverage.ec").apply { writeText("run-as: package not debuggable: com.example.app\n") }
+    val legacyRunAsEcFile = File(coverageDataDir, "legacy.ec").apply { writeText("run-as: Package 'com.legacy.app' is not debuggable\n") }
+    val corruptEcFile = File(coverageDataDir, "corrupt.ec").apply { writeText("corrupt") }
+    val emptyExecFile = File(coverageDataDir, "empty.exec").apply { writeText("") }
+    val reportDir = temporaryFolder.newFolder("report")
+    val warnings = mutableListOf<String>()
+
+    assertThat(filterValidJacocoCoverageFiles(listOf(invalidEcFile, legacyRunAsEcFile, corruptEcFile, emptyExecFile), warnings::add))
+      .containsExactly(emptyExecFile)
+    assertThat(warnings)
+      .containsExactly(
+        "Cannot collect code coverage because tested package 'com.example.app' is not debuggable.",
+        "Cannot collect code coverage because tested package 'com.legacy.app' is not debuggable.",
+        "Ignoring invalid JaCoCo coverage file: ${corruptEcFile.absolutePath}",
+      )
+    assertThat(invalidEcFile).doesNotExist()
+    assertThat(legacyRunAsEcFile).doesNotExist()
+    assertThat(corruptEcFile).doesNotExist()
+    assertThat(emptyExecFile).exists()
+
+    val secondInvalidEc = File(coverageDataDir, "coverage2.ec").apply { writeText("run-as: package not debuggable: com.example.app\n") }
+    coverageWorker(listOf(secondInvalidEc), reportDir).execute()
+
+    assertThat(secondInvalidEc).doesNotExist()
+    assertThat(reportDir).doesNotExist()
+  }
+
+  @Test
+  fun reportIsGeneratedFromOnDeviceCoverageWhenReportDirWasDeletedBeforehand() {
+    val coverageDir = temporaryFolder.newFolder("coverage")
+    writeOnDeviceCoverage(File(coverageDir, "coverage_data"))
+    val nonExistentReportDir = File(temporaryFolder.root, "fresh-report-dir")
+
+    coverageWorker(coverageDir.walk().filter { it.isFile }.toList(), nonExistentReportDir).execute()
+
+    assertThat(File(nonExistentReportDir, "report.xml")).exists()
+    assertThat(File(nonExistentReportDir, "index.html")).exists()
+  }
+
+  @Test
+  fun validJacocoCoverageFileIsKeptAndReportedOn() {
+    val classFolder = temporaryFolder.newFolder("jacoco-classes")
+    val execFile = File(temporaryFolder.newFolder("coverage"), "coverage.ec")
+    writeJacocoCoverage(execFile, classFolder)
+    val reportDir = temporaryFolder.newFolder("report")
+    val warnings = mutableListOf<String>()
+
+    assertThat(filterValidJacocoCoverageFiles(listOf(execFile), warnings::add)).containsExactly(execFile)
+    assertThat(warnings).isEmpty()
+    assertThat(execFile).exists()
+
+    coverageWorker(listOf(execFile), reportDir, classFolders = listOf(classFolder)).execute()
+
+    val coveredClassName = CoveredClass::class.java.name.replace('.', '/')
+    val classReport =
+      Regex("<class name=\"${Regex.escape(coveredClassName)}\".*?</class>", RegexOption.DOT_MATCHES_ALL)
+        .find(File(reportDir, "report.xml").readText())
+        ?.value
+    assertThat(classReport).containsMatch("<counter type=\"INSTRUCTION\" missed=\"\\d+\" covered=\"[1-9]")
+    assertThat(File(reportDir, "index.html")).exists()
+  }
+
+  /**
+   * Writes the JaCoCo execution data of a run of [CoveredClass] to [execFile], as the JaCoCo agent does for the tested app, and copies the
+   * class file of [CoveredClass] into [classFolder] for the report.
+   */
+  private fun writeJacocoCoverage(execFile: File, classFolder: File) {
+    val className = CoveredClass::class.java.name
+    val classFileName = className.replace('.', '/') + ".class"
+    val classBytes = CoveredClass::class.java.classLoader.getResourceAsStream(classFileName)!!.use { it.readBytes() }
+    File(classFolder, classFileName).apply { parentFile.mkdirs() }.writeBytes(classBytes)
+
+    val runtime = LoggerRuntime()
+    val instrumentedBytes = Instrumenter(runtime).instrument(classBytes, className)
+    val runtimeData = RuntimeData()
+    val executionData = ExecutionDataStore()
+    val sessionInfos = SessionInfoStore()
+    runtime.startup(runtimeData)
+    try {
+      val classLoader =
+        object : ClassLoader(CoveredClass::class.java.classLoader) {
+          override fun loadClass(name: String, resolve: Boolean): Class<*> =
+            if (name == className) defineClass(name, instrumentedBytes, 0, instrumentedBytes.size) else super.loadClass(name, resolve)
+        }
+      (classLoader.loadClass(className).getDeclaredConstructor().newInstance() as Runnable).run()
+      runtimeData.collect(executionData, sessionInfos, false)
+    } finally {
+      runtime.shutdown()
+    }
+    execFile.outputStream().use { output ->
+      val writer = ExecutionDataWriter(output)
+      sessionInfos.accept(writer)
+      executionData.accept(writer)
+    }
+  }
+
+  /** A class that [writeJacocoCoverage] runs with JaCoCo's instrumentation. */
+  class CoveredClass : Runnable {
+    override fun run() {}
   }
 
   /** Returns a class folder with the class file of [COMPONENT], which Hilt generates the source of outside the source folders. */

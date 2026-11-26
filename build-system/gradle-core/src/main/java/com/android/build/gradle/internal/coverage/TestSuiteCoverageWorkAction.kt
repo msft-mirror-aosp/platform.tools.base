@@ -46,11 +46,14 @@ interface TestSuiteCoverageWorkParameters : WorkParameters {
 abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkParameters> {
   override fun execute() {
     val logger = Logging.getLogger(TestSuiteCoverageWorkAction::class.java)
+    val reportDir = parameters.reportDir.asFile.orNull
     try {
       val coverageFiles = parameters.coverageFiles.files
       // With android.experimental.androidTest.coverage.useOnDeviceAgent, device tests write the agent's .pb files instead of JaCoCo's
       // execution data.
-      val jacocoFiles = coverageFiles.filter { it.extension != "pb" }
+      val warnings = LinkedHashSet<String>()
+      val jacocoFiles = filterValidJacocoCoverageFiles(coverageFiles.filter { it.extension != "pb" }, warnings::add)
+      warnings.forEach(logger::warn)
       val onDeviceRuns = findOnDeviceCoverageFiles(coverageFiles.filter { it.extension == "pb" }.map { it.parentFile }.distinct())
       if (jacocoFiles.isNotEmpty() || onDeviceRuns.isNotEmpty()) {
         val xmlReportFileName = "report"
@@ -91,9 +94,12 @@ abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkPar
         } else {
           logger.warn("No code coverage data was found for test suite '${parameters.testSuiteName.get()}', skipping report generation.")
         }
+      } else {
+        deleteDirectoryIfEmpty(reportDir)
       }
     } catch (e: Exception) {
-      logger.warn("Unable to generate coverage report in ${parameters.reportDir.asFile.orNull}", e)
+      deleteDirectoryIfEmpty(reportDir)
+      logger.warn("Unable to generate coverage report in $reportDir", e)
     }
   }
 
@@ -102,6 +108,7 @@ abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkPar
    * suite with host and device tests), can only be merged as XML reports.
    */
   private fun writeOnDeviceXmlReport(jacocoFiles: List<File>, onDeviceRuns: List<OnDeviceCoverageFiles>, xmlFile: File, logger: Logger) {
+    xmlFile.parentFile?.mkdirs()
     val reportName = parameters.reportName.get()
     val sourceFolders = parameters.sourceFolders.files
     if (jacocoFiles.isEmpty() && onDeviceRuns.size == 1) {
@@ -153,5 +160,65 @@ abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkPar
     } finally {
       reportsDir.deleteRecursively()
     }
+  }
+}
+
+// Keep in sync with nonDebuggableCoverageWarning in
+// com.android.tools.androidtest.testengine.collector.AndroidTestCoverageCollector.kt.
+internal const val NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX = "Cannot collect code coverage because tested package "
+
+// JaCoCo ExecutionDataWriter header: 1-byte BLOCK_HEADER (0x01), 2-byte MAGIC_NUMBER (0xC0C0), 2-byte FORMAT_VERSION.
+private const val JACOCO_HEADER_SIZE = 5L
+private const val JACOCO_BLOCK_HEADER: Byte = 0x01
+private const val JACOCO_MAGIC_BYTE: Byte = 0xC0.toByte()
+private val RUN_AS_NOT_DEBUGGABLE_REGEX =
+  Regex("""run-as:\s*(?:package not debuggable:\s*(\S+)|package '([^']+)' is not debuggable)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Validates JaCoCo execution data files (`.ec` / `.exec`), deleting corrupt or `run-as` error files and returning only valid files.
+ *
+ * Empty (0-byte) `.exec` files written by the host JVM JaCoCo agent when no classes executed are accepted by `ExecFileLoader`, whereas any
+ * non-empty file must begin with the 5-byte JaCoCo execution data header.
+ */
+internal fun filterValidJacocoCoverageFiles(files: Collection<File>, onWarning: (String) -> Unit): List<File> {
+  val valid = mutableListOf<File>()
+  for (file in files) {
+    if (!file.isFile) continue
+    if (isValidOrEmptyJacocoExecFile(file)) {
+      valid += file
+      continue
+    }
+    val snippet = runCatching { file.inputStream().use { String(it.readNBytes(256), Charsets.UTF_8) } }.getOrDefault("")
+    val match = RUN_AS_NOT_DEBUGGABLE_REGEX.find(snippet)
+    val pkg = match?.groupValues?.get(1)?.ifEmpty { match.groupValues[2] }
+    if (!pkg.isNullOrEmpty()) {
+      onWarning("${NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX}'$pkg' is not debuggable.")
+    } else {
+      onWarning("Ignoring invalid JaCoCo coverage file: ${file.absolutePath}")
+    }
+    file.delete()
+  }
+  return valid
+}
+
+private fun isValidOrEmptyJacocoExecFile(file: File): Boolean {
+  val length = file.length()
+  if (length == 0L) return true
+  if (length < JACOCO_HEADER_SIZE) return false
+  return runCatching {
+      file.inputStream().use { input ->
+        val header = ByteArray(3)
+        input.readNBytes(header, 0, header.size) == header.size &&
+          header[0] == JACOCO_BLOCK_HEADER &&
+          header[1] == JACOCO_MAGIC_BYTE &&
+          header[2] == JACOCO_MAGIC_BYTE
+      }
+    }
+    .getOrDefault(false)
+}
+
+private fun deleteDirectoryIfEmpty(directory: File?) {
+  if (directory != null && directory.isDirectory && directory.listFiles().isNullOrEmpty()) {
+    directory.delete()
   }
 }

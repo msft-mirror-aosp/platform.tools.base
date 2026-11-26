@@ -40,7 +40,9 @@ import com.android.build.gradle.internal.computeAbiFromArchitecture
 import com.android.build.gradle.internal.computeAvdName
 import com.android.build.gradle.internal.coverage.CoverageClassListTask
 import com.android.build.gradle.internal.coverage.JacocoConfigurations
+import com.android.build.gradle.internal.coverage.NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX
 import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction
+import com.android.build.gradle.internal.coverage.filterValidJacocoCoverageFiles
 import com.android.build.gradle.internal.coverage.getTestSuiteJacocoVersion
 import com.android.build.gradle.internal.dsl.ManagedVirtualDevice
 import com.android.build.gradle.internal.initialize
@@ -338,6 +340,9 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     junitAttachmentsDirectory.orNull?.asFile?.let { PathUtils.deleteRecursivelyIfExists(it.toPath()) }
     if (additionalTestOutputDir.isPresent) {
       PathUtils.deleteRecursivelyIfExists(additionalTestOutputDir.get().asFile.toPath())
+    }
+    if (coverageReportDir.isPresent) {
+      PathUtils.deleteRecursivelyIfExists(coverageReportDir.get().asFile.toPath())
     }
     val junitXmlDir = reports.junitXml.outputLocation.orNull?.asFile
     if (junitXmlDir != null && !FileUtils.isSameFile(junitXmlDir, testResultsDir)) {
@@ -724,9 +729,11 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       coverageMetadataFile.writeText(metadataContent)
 
       if (coverageEnabled.getOrElse(false)) {
+        val taskLogger = Logging.getLogger(TestSuiteTestTask::class.java)
+        val coverageWarnings = LinkedHashSet(extractNonDebuggableCoverageWarnings(this.logFile.get().asFile))
         if (jacocoAntClasspath.isEmpty) {
-          val logger = Logging.getLogger(TestSuiteTestTask::class.java)
-          logger.warn(
+          coverageWarnings.forEach(taskLogger::warn)
+          taskLogger.warn(
             "Test suite '${testSuiteName.get()}' resolves to different JaCoCo versions on host and device. " +
               "Please ensure a single Jacoco version is configured."
           )
@@ -735,20 +742,23 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
             val coverageFiles = mutableListOf<File>()
 
             // Device coverage files: JaCoCo's execution data, or the .pb files of the on-device coverage agent
-            coverageFiles.addAll(
+            val (pbFiles, rawJacocoFiles) =
               this.coverageDir
                 .get()
                 .asFile
                 .walk()
                 .filter { it.isFile && (it.extension == "ec" || it.extension == "exec" || it.extension == "pb") }
                 .toList()
-            )
+                .partition { it.extension == "pb" }
+            coverageFiles.addAll(pbFiles)
+            coverageFiles.addAll(filterValidJacocoCoverageFiles(rawJacocoFiles, coverageWarnings::add))
+            coverageWarnings.forEach(taskLogger::warn)
 
             // Host coverage files
             if (jacocoHostDestinationFile.isPresent) {
               val destinationFile = jacocoHostDestinationFile.get().asFile
               if (destinationFile.exists()) {
-                coverageFiles.add(destinationFile)
+                coverageFiles.addAll(filterValidJacocoCoverageFiles(listOf(destinationFile), taskLogger::warn))
               }
             }
 
@@ -1998,6 +2008,25 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           append(c)
         }
       }
+
+    /**
+     * Extracts distinct non-debuggable coverage warnings written by the test engine to [engineLogFile].
+     *
+     * JUL logs inside the forked test worker JVM are redirected to [engineLogFile] and hidden from the Gradle console unless `--info` is
+     * enabled, so [TestSuiteTestTask] surfaces these warnings via Gradle's task logger.
+     */
+    internal fun extractNonDebuggableCoverageWarnings(engineLogFile: File): List<String> {
+      if (!engineLogFile.isFile) return emptyList()
+      return engineLogFile.useLines { lines ->
+        lines
+          .mapNotNull { line ->
+            val index = line.indexOf(NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX)
+            if (index >= 0) line.substring(index).trim() else null
+          }
+          .distinct()
+          .toList()
+      }
+    }
   }
 }
 
