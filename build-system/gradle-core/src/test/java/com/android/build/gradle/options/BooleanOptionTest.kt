@@ -127,6 +127,7 @@ class BooleanOptionTest {
         BooleanOption.ENABLE_GLOBAL_SYNTHETICS_FOR_ALL_DEBUG_BUILDS,
         BooleanOption.R8_PLUGIN_SUPPORT,
         BooleanOption.R8_IGNORE_VERSION_COMPATIBILITY_CHECK,
+        BooleanOption.ENABLE_RESOURCE_FEATURE_FLAGS,
       )
 
     checkViolatingProjectOptions(

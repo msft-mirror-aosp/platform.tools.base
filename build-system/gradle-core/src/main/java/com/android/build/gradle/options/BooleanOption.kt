@@ -335,6 +335,12 @@ enum class BooleanOption(
   /** Whether to enable the deviceTargetingConfig option in app bundles. */
   ENABLE_DEVICE_TARGETING_CONFIG_API("android.experimental.enableDeviceTargetingConfigApi", false, FeatureStage.Experimental),
 
+  /**
+   * Whether AGP supports the `android:featureFlag` attribute of value resources and `androidResources.featureFlags`. When disabled, AGP
+   * handles resources as before, and setting feature flags fails the build.
+   */
+  ENABLE_RESOURCE_FEATURE_FLAGS("android.experimental.enableResourceFeatureFlags", false, FeatureStage.Experimental),
+
   /** Dump all artifacts locations in a json file in the variant build output folder. */
   DUMP_ARTIFACTS_LOCATIONS("android.debug.dumpArtifactsLocations", defaultValue = false, FeatureStage.Experimental),
   ENABLE_PROBLEMS_API("android.enableProblemsAPI", false, FeatureStage.Experimental),
