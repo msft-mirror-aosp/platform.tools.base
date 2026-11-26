@@ -216,4 +216,17 @@ class InstrumenterTestTarget {
     static java.io.Reader reader(String text) {
         return text.isEmpty() ? null : new java.io.StringReader(text);
     }
+
+    // D8 compiles the cast of castLength() into a check-cast, the only
+    // instruction of its line. castFirst() has the same cast on its first line.
+    static int castLength(Object value) {
+        int hash = value.hashCode();
+        String text = (String) value;
+        return text.length() + hash;
+    }
+
+    static int castFirst(Object value) {
+        String text = (String) value;
+        return text.length();
+    }
 }

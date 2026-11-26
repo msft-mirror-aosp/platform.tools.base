@@ -15,13 +15,15 @@
  */
 
 #include "tools/base/android-test/coverage/agent/native/parameter_shifter.h"
+#include <unordered_set>
 #include <vector>
 
 namespace coverage {
 
 bool ParameterShifter::ShiftParameters(
     ir::EncodedMethod* ir_method, lir::CodeIr& code_ir,
-    const std::vector<lir::Instruction*>& super_calls) {
+    const std::vector<lir::Instruction*>& super_calls,
+    std::unordered_set<lir::Instruction*>* copy_backs) {
   const dex::u4 ins_count = ir_method->code->ins_count;
   if (ins_count == 0 || code_ir.instructions.empty()) {
     return true;
@@ -108,10 +110,16 @@ bool ParameterShifter::ShiftParameters(
           super_move->operands.push_back(code_ir.Alloc<lir::VReg>(reg - 1));
         }
         code_ir.instructions.InsertBefore(insert_positions[s], super_move);
+        if (copy_backs != nullptr) {
+          copy_backs->insert(super_move);
+        }
       }
     } else {
       // Normal parameter copy-back: insert at the very beginning of the method.
       code_ir.instructions.InsertBefore(first_instr, move);
+      if (copy_backs != nullptr) {
+        copy_backs->insert(move);
+      }
     }
   }
 

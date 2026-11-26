@@ -68,6 +68,17 @@ constexpr int kSynchronizedMethodLine = 107;
 // The try-with-resources statement of firstChar(), followed by the read.
 constexpr int kTryWithResourcesLine = 211;
 constexpr int kTryWithResourcesReadLine = 212;
+// The cast of castLength(), and the cast on the first line of castFirst().
+constexpr int kCastLine = 224;
+constexpr int kFirstLineCastLine = 229;
+// Lines of InstrumenterTestKotlinTarget.kt: the call in namedArguments() and
+// its named arguments, and the same in namedArgumentsInCondition().
+constexpr int kNamedArgumentsCallLine = 202;
+constexpr int kNamedArgumentTextLine = 203;
+constexpr int kNamedArgumentCountLine = 204;
+constexpr int kConditionCallLine = 215;
+constexpr int kConditionArgumentTextLine = 216;
+constexpr int kConditionArgumentCountLine = 217;
 // Lines of InstrumenterTestApi21Target.java: the try-with-resources statement
 // of firstChar() and the line after it, and the statement of sum(), the read
 // and the closing brace of the block.
@@ -976,6 +987,55 @@ TEST(InstrumenterTest,
   // as in the build-time report.
   EXPECT_EQ(InstrumentedMethod("empty", kRegistryClass), nullptr);
   EXPECT_NE(InstrumentedMethod("named", kRegistryClass), nullptr);
+}
+
+TEST(InstrumenterTest, LineWithOnlyACheckCastCountsAsOneInstruction) {
+  // The class file loads, casts and stores the value on that line, so the
+  // build-time report shows it.
+  const proto::MethodMetadata* method = InstrumentedMethod("castLength");
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kCastLine), 1u);
+}
+
+TEST(InstrumenterTest, LinesWithOnlyANopCountAsOneInstruction) {
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("namedArguments", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kNamedArgumentTextLine), 1u);
+  EXPECT_EQ(InstructionsOnLine(*method, kNamedArgumentCountLine), 1u);
+  // They're covered when the call runs.
+  EXPECT_EQ(BlockAt(*method, kNamedArgumentTextLine),
+            BlockAt(*method, kNamedArgumentsCallLine));
+  // The line of the call also has a nop, which isn't counted: the call, its
+  // move-result-object and the return-object are.
+  EXPECT_EQ(InstructionsOnLine(*method, kNamedArgumentsCallLine), 3u);
+}
+
+TEST(InstrumenterTest, LinesWithOnlyANopGoBeforeTheBranchOfTheirBlock) {
+  // The report takes the last line of a block as the line of its branch, so it
+  // stays the line of the call that the if checks, before which the arguments
+  // are.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("namedArgumentsInCondition", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kConditionArgumentTextLine), 1u);
+  EXPECT_EQ(InstructionsOnLine(*method, kConditionArgumentCountLine), 1u);
+  const proto::BlockMetadata* block = BlockAt(*method, kConditionCallLine);
+  ASSERT_NE(block, nullptr);
+  EXPECT_EQ(block, BlockAt(*method, kConditionArgumentTextLine));
+  EXPECT_EQ(block->branch_count(), 2u);
+  EXPECT_EQ(block->lines(block->lines_size() - 1).line_number(),
+            kConditionCallLine);
+}
+
+TEST(InstrumenterTest, LineWithOnlyACheckCastDoesNotBecomeTheFirstLine) {
+  // The report uses the first line of a method, for example for the state
+  // machine of a suspend function, so the cast on the first line of castFirst()
+  // isn't counted.
+  const proto::MethodMetadata* method = InstrumentedMethod("castFirst");
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kFirstLineCastLine), 0u);
+  EXPECT_NE(BlockAt(*method, kFirstLineCastLine + 1), nullptr);
 }
 
 }  // namespace

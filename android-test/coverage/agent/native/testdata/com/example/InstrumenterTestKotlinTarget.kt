@@ -194,4 +194,33 @@ class InstrumenterTestKotlinTarget {
       @JvmStatic fun named(name: String): Registry = Registry().also { println(name) }
     }
   }
+
+  // The values of the named arguments are already in registers, so D8 only
+  // gives the lines of the arguments a nop, for the debugger.
+  fun namedArguments(text: String, count: Int): String {
+    val trimmed = text.trim()
+    return describe(
+      text = trimmed,
+      count = count,
+    )
+  }
+
+  private fun describe(text: String, count: Int): String = "$text $count"
+
+  // The same named arguments, in a call that an if checks: the nops of their
+  // lines come before the call and the check, which are on the earlier line of
+  // the call.
+  fun namedArgumentsInCondition(text: String, count: Int): Int {
+    if (
+      matches(
+        text = text,
+        count = count,
+      )
+    ) {
+      return 1
+    }
+    return 0
+  }
+
+  private fun matches(text: String, count: Int): Boolean = text.length == count
 }

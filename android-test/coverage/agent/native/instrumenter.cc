@@ -30,6 +30,7 @@
 #include <set>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -131,6 +132,16 @@ uint32_t SwitchBranchCount(const lir::Bytecode* switch_bytecode) {
     }
   }
   return 1 + static_cast<uint32_t>(others.size());
+}
+
+// Whether `opcode` is a nop, a move or a check-cast. These instructions pad the
+// code, copy values between registers or check their types, so they count only
+// as one instruction of a line that has no other code, and the probe of a block
+// goes before its first other instruction.
+bool IsUncounted(dex::Opcode opcode) {
+  return opcode == dex::OP_NOP ||
+         (opcode >= dex::OP_MOVE && opcode <= dex::OP_MOVE_OBJECT_16) ||
+         opcode == dex::OP_CHECK_CAST;
 }
 
 }  // namespace
@@ -467,6 +478,10 @@ bool Instrumenter::InstrumentMethod(
                                                              found_unused);
   }
 
+  // The moves that the slow path adds to copy the parameters back are the
+  // agent's code, so their lines don't count.
+  std::unordered_set<lir::Instruction*> copy_backs;
+
   // Slow Path: If no unused registers exist, we manually expand the method's
   // register frame by exactly 1 slot, allocating the absolute highest register
   // index as our scratch register.
@@ -493,7 +508,8 @@ bool Instrumenter::InstrumentMethod(
     // slot. We delegate the parameter-shifting relocation (prologue moves) to
     // our modular ParameterShifter class to keep code clean, readable, and
     // highly maintainable.
-    if (!ParameterShifter::ShiftParameters(ir_method, code_ir, super_calls)) {
+    if (!ParameterShifter::ShiftParameters(ir_method, code_ir, super_calls,
+                                           &copy_backs)) {
       ir_method->code->registers = original_registers;
       return false;
     }
@@ -577,9 +593,14 @@ bool Instrumenter::InstrumentMethod(
     // Filters do not affect probes: such a block is still probed so that
     // branches into it can be observed, but it is not reported.
     bool reported;
+    // The lines of this block's nops, moves and check-casts, other than the
+    // copy-back moves and ignored instructions.
+    std::set<int32_t> uncounted_lines;
   };
   std::vector<PendingBlock> pending_blocks;
   std::unordered_map<lir::Instruction*, uint32_t> instr_to_block_id;
+  // The lines that have other instructions, even ignored ones.
+  std::unordered_set<int32_t> lines_with_code;
 
   bool has_reported_block = false;
   for (const auto& block : cfg.basic_blocks) {
@@ -593,22 +614,27 @@ bool Instrumenter::InstrumentMethod(
     // 1. Gather line numbers for this block, skipping instructions ignored by
     // the filters.
     bool has_reported_instruction = false;
+    std::set<int32_t> uncounted_lines;
     for (auto* instr = block.region.first; instr != nullptr;
          instr = (instr == block.region.last) ? nullptr : instr->next) {
       if (auto* bytecode = dynamic_cast<lir::Bytecode*>(instr)) {
-        dex::Opcode op = bytecode->opcode;
-        if (op == dex::OP_NOP ||
-            (op >= dex::OP_MOVE && op <= dex::OP_MOVE_OBJECT_16) ||
-            op == dex::OP_CHECK_CAST) {
+        auto it = instr_to_line.find(instr);
+        int32_t line = (it != instr_to_line.end()) ? it->second : -1;
+        if (IsUncounted(bytecode->opcode)) {
+          if (line != -1 && copy_backs.count(instr) == 0 &&
+              !filter_result.IsIgnored(instr)) {
+            uncounted_lines.insert(line);
+          }
           continue;
+        }
+        if (line != -1) {
+          lines_with_code.insert(line);
         }
         if (filter_result.IsIgnored(instr)) {
           continue;
         }
         has_reported_instruction = true;
 
-        auto it = instr_to_line.find(instr);
-        int32_t line = (it != instr_to_line.end()) ? it->second : -1;
         if (line != -1) {
           line_instruction_counts[line]++;
         }
@@ -619,10 +645,7 @@ bool Instrumenter::InstrumentMethod(
     for (auto* instr = block.region.first; instr != nullptr;
          instr = (instr == block.region.last) ? nullptr : instr->next) {
       if (auto* bytecode = dynamic_cast<lir::Bytecode*>(instr)) {
-        dex::Opcode op = bytecode->opcode;
-        if (op != dex::OP_NOP &&
-            !(op >= dex::OP_MOVE && op <= dex::OP_MOVE_OBJECT_16) &&
-            op != dex::OP_CHECK_CAST) {
+        if (!IsUncounted(bytecode->opcode)) {
           trace_point = instr;
           break;
         }
@@ -766,6 +789,7 @@ bool Instrumenter::InstrumentMethod(
     pending.original_block = &block;
     pending.replaced_branch_targets = replaced_branch_targets;
     pending.reported = has_reported_instruction;
+    pending.uncounted_lines = std::move(uncounted_lines);
     pending_blocks.push_back(std::move(pending));
 
     // Map each instruction in this block to its assigned block_id for Pass 2 resolution
@@ -779,6 +803,42 @@ bool Instrumenter::InstrumentMethod(
   if (!has_reported_block) {
     ir_method->code->registers = original_registers;
     return false;
+  }
+
+  // The build-time report reads the class files, where a line whose dex code is
+  // only nops, moves or check-casts usually loads or stores values, so it shows
+  // the line. d8 keeps such a line in debug builds, with a nop if needed, for
+  // example for a named argument whose value is already in a register. Count it
+  // as one instruction of each block that has it, unless the line has other
+  // code or it would become the first line of the method, which the report
+  // uses, for example for suspend functions.
+  int32_t first_line = std::numeric_limits<int32_t>::max();
+  for (const auto& pb : pending_blocks) {
+    if (pb.reported && !pb.line_counts.empty()) {
+      first_line = std::min(first_line, pb.line_counts.front().first);
+    }
+  }
+  for (auto& pb : pending_blocks) {
+    if (!pb.reported || pb.line_counts.empty()) {
+      continue;
+    }
+    std::vector<std::pair<int32_t, uint32_t>> added_lines;
+    for (int32_t line : pb.uncounted_lines) {
+      if (lines_with_code.count(line) == 0 && line > first_line) {
+        added_lines.emplace_back(line, 1);
+      }
+    }
+    if (added_lines.empty()) {
+      continue;
+    }
+    // The report takes the last line of a block as the line of its branch, so
+    // the added lines go before it, and the lines may no longer be sorted.
+    auto position =
+        pb.branch_count > 1 ? pb.line_counts.end() - 1 : pb.line_counts.end();
+    auto added_end = pb.line_counts.insert(position, added_lines.begin(),
+                                           added_lines.end()) +
+                     added_lines.size();
+    std::sort(pb.line_counts.begin(), added_end);
   }
 
   // Pass 2: Resolve successor block IDs for each pending block in the control flow graph

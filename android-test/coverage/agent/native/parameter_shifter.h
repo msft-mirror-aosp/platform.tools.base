@@ -17,6 +17,7 @@
 #ifndef COVERAGE_PARAMETER_SHIFTER_H_
 #define COVERAGE_PARAMETER_SHIFTER_H_
 
+#include <unordered_set>
 #include <vector>
 #include "slicer/code_ir.h"
 #include "slicer/dex_ir.h"
@@ -46,9 +47,12 @@ class ParameterShifter {
   // shifted slots (reg) back to their expected slots (reg - 1) before the main
   // method body starts, leaving the entire rest of the method's instructions
   // completely pristine.
+  //
+  // Adds the moves that it inserts to `copy_backs`, if it isn't null.
   static bool ShiftParameters(
       ir::EncodedMethod* ir_method, lir::CodeIr& code_ir,
-      const std::vector<lir::Instruction*>& super_calls);
+      const std::vector<lir::Instruction*>& super_calls,
+      std::unordered_set<lir::Instruction*>* copy_backs = nullptr);
 };
 
 }  // namespace coverage
