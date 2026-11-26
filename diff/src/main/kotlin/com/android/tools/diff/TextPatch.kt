@@ -465,9 +465,19 @@ data class TextPatch internal constructor(val chunks: List<DiffChunk>) {
     }
 
     /**
+     * Number of matched boundary lines kept inside the Hirschberg DP window when trimming shared outer prefix and suffix lines in
+     * [diffLinesLcs]. Retaining this margin keeps nearby duplicate blank lines or closing braces visible to the DP so hunk placement
+     * usually matches the untrimmed run instead of greedily pinning them to the trimmed prefix/suffix.
+     */
+    private const val LCS_TRIM_MARGIN = 16
+
+    /**
      * Space-optimized Longest Common Subsequence (LCS) using Hirschberg's algorithm.
      *
      * **Algorithmic Details:**
+     * - Trims shared outer prefix and suffix lines in linear time (retaining [LCS_TRIM_MARGIN] boundary lines around the differing region)
+     *   before running DP, reducing runtime to O(N + M + W_a * W_b) where W_a and W_b are the untrimmed middle slice sizes (the differing
+     *   region plus up to 2 * [LCS_TRIM_MARGIN]).
      * - Implements Hirschberg's quadratic-time O(NM) but linear-space O(min(N, M)) divide-and-conquer DP algorithm.
      * - Recursively bisects string A, calculates the LCS boundary crossing index k on string B using only two rows of DP state
      *   (zero-allocation row reuse), and then reconstructs the optimal edit path recursively.
@@ -478,7 +488,46 @@ data class TextPatch internal constructor(val chunks: List<DiffChunk>) {
       originalLines: List<String>,
       newLines: List<String>,
       lineMatcher: (String, String) -> Boolean,
-    ): List<DiffLine> = normalizeEditBlocks(diffLinesLcsInternal(originalLines, newLines, lineMatcher))
+    ): List<DiffLine> {
+      // Find how many leading lines match under lineMatcher before entering quadratic DP.
+      var prefixLen = 0
+      val maxPrefix = minOf(originalLines.size, newLines.size)
+      while (prefixLen < maxPrefix && lineMatcher(originalLines[prefixLen], newLines[prefixLen])) {
+        prefixLen++
+      }
+      if (prefixLen == originalLines.size && prefixLen == newLines.size) {
+        return originalLines.map { DiffLine.fromRawLine(it, LineType.CONTEXT) }
+      }
+
+      // Find how many trailing lines match under lineMatcher (without overlapping the prefix).
+      var suffixLen = 0
+      val maxSuffix = minOf(originalLines.size - prefixLen, newLines.size - prefixLen)
+      while (
+        suffixLen < maxSuffix && lineMatcher(originalLines[originalLines.size - 1 - suffixLen], newLines[newLines.size - 1 - suffixLen])
+      ) {
+        suffixLen++
+      }
+
+      // Back off by LCS_TRIM_MARGIN so Hirschberg DP still sees nearby duplicate boundary lines (e.g. closing braces or blank lines) and
+      // hunk placement usually matches the untrimmed run.
+      val trimmedPrefix = (prefixLen - LCS_TRIM_MARGIN).coerceAtLeast(0)
+      val trimmedSuffix = (suffixLen - LCS_TRIM_MARGIN).coerceAtLeast(0)
+      if (trimmedPrefix == 0 && trimmedSuffix == 0) {
+        return normalizeEditBlocks(diffLinesLcsInternal(originalLines, newLines, lineMatcher))
+      }
+
+      // Emit trimmed prefix/suffix with originalLines text so TextPatch.apply matches the source under fuzzy lineMatchers.
+      val prefix = originalLines.subList(0, trimmedPrefix).map { DiffLine.fromRawLine(it, LineType.CONTEXT) }
+      val middle =
+        diffLinesLcsInternal(
+          originalLines.subList(trimmedPrefix, originalLines.size - trimmedSuffix),
+          newLines.subList(trimmedPrefix, newLines.size - trimmedSuffix),
+          lineMatcher,
+        )
+      val suffix =
+        originalLines.subList(originalLines.size - trimmedSuffix, originalLines.size).map { DiffLine.fromRawLine(it, LineType.CONTEXT) }
+      return normalizeEditBlocks(prefix + middle + suffix)
+    }
 
     private fun diffLinesLcsInternal(
       originalLines: List<String>,
@@ -488,15 +537,19 @@ data class TextPatch internal constructor(val chunks: List<DiffChunk>) {
       // Strict O(min(N, M)) space optimization: transpose arguments if the second list
       // is larger, and invert the resulting diff line edits before returning.
       if (newLines.size > originalLines.size) {
-        val swappedEdits = diffLinesLcsInternal(newLines, originalLines, lineMatcher)
+        val swappedEdits = diffLinesLcsInternal(newLines, originalLines) { lineB, lineA -> lineMatcher(lineA, lineB) }
+        // Each ADDED or CONTEXT entry in swappedEdits corresponds to the next line in originalLines.
+        // Re-anchor CONTEXT lines to originalLines so TextPatch.apply matches the source under fuzzy matchers.
+        var origIdx = 0
         return swappedEdits.map { line ->
-          val invertedType =
-            when (line.type) {
-              LineType.ADDED -> LineType.REMOVED
-              LineType.REMOVED -> LineType.ADDED
-              LineType.CONTEXT -> LineType.CONTEXT
+          when (line.type) {
+            LineType.ADDED -> {
+              origIdx++
+              DiffLine(LineType.REMOVED, line.text, line.separator)
             }
-          DiffLine(invertedType, line.text, line.separator)
+            LineType.REMOVED -> DiffLine(LineType.ADDED, line.text, line.separator)
+            LineType.CONTEXT -> DiffLine.fromRawLine(originalLines[origIdx++], LineType.CONTEXT)
+          }
         }
       }
 

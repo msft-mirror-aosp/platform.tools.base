@@ -1822,6 +1822,140 @@ class TextPatchTest {
     }
   }
 
+  @Test
+  fun testCompute_lcsTrimsSharedPrefixAndSuffixInLinearComparisons() {
+    // 15,000-line file with a single changed line in the middle: without outer prefix/suffix trimming, Hirschberg DP performs ~4.5e8
+    // comparisons; with trimming (plus LCS_TRIM_MARGIN = 16), it stays linear (~17k comparisons).
+    val prefix = (1..7_500).joinToString("") { "shared prefix line $it\n" }
+    val suffix = (1..7_499).joinToString("") { "shared suffix line $it\n" }
+    val before = prefix + "old middle line\n" + suffix
+    val after = prefix + "new middle line\n" + suffix
+
+    var comparisons = 0L
+    val lcs =
+      TextPatch.compute(before, after, contextLines = 2, algorithm = DiffAlgorithm.LCS) { a, b ->
+        comparisons++
+        a == b
+      }
+    val myers = TextPatch.compute(before, after, contextLines = 2, algorithm = DiffAlgorithm.MYERS)
+
+    assertThat(comparisons).isLessThan(50_000L)
+    assertThat(lcs.toUnifiedString()).isEqualTo(myers.toUnifiedString())
+    assertThat(lcs.apply(before)).isEqualTo(after)
+  }
+
+  @Test
+  fun testCompute_lcsIdenticalLargeFilesCompleteInLinearComparisons() {
+    val text = (1..15_000).joinToString("") { "unchanged line $it\n" }
+
+    var comparisons = 0L
+    val patch =
+      TextPatch.compute(text, text, contextLines = 2, algorithm = DiffAlgorithm.LCS) { a, b ->
+        comparisons++
+        a == b
+      }
+
+    assertThat(patch.isEmpty()).isTrue()
+    assertThat(comparisons).isEqualTo(15_000L)
+  }
+
+  @Test
+  fun testCompute_lcsPreservesClosingBraceTieBreakingAcrossTrimBoundary() {
+    // Shared header/footer exceed LCS_TRIM_MARGIN (16) so outer trimming activates. Keeping the 16-line margin prevents greedy prefix
+    // trimming from pinning defaultConfig's closing brace before lintOptions, preserving full-file Hirschberg hunk boundaries.
+    val header = (1..40).joinToString("") { "// header $it\n" }
+    val footer = (1..40).joinToString("") { "// footer $it\n" }
+    val before =
+      header +
+        """
+        android {
+          defaultConfig {
+            versionCode = 1
+            versionName = "1.0"
+          }
+          lintOptions {
+            isCheckDependencies = true
+          }
+        }
+        """
+          .trimIndent() +
+        "\n" +
+        footer
+    val after =
+      header +
+        """
+        android {
+          defaultConfig {
+            versionCode = 1
+            versionName = "1.0"
+          }
+            lint {
+                checkDependencies = true
+            }
+        }
+        """
+          .trimIndent() +
+        "\n" +
+        footer
+
+    val patch = TextPatch.compute(before, after, contextLines = 2, algorithm = DiffAlgorithm.LCS)
+
+    assertThat(patch.toUnifiedString()).contains("-  }\n-  lintOptions {\n-    isCheckDependencies = true\n   }\n+    lint {")
+    assertThat(patch.apply(before)).isEqualTo(after)
+  }
+
+  @Test
+  fun testCompute_lcsIgnoreWhitespaceRetainsOriginalContextWhenAfterIsLonger() {
+    // When after has more lines than before, diffLinesLcsInternal transposes the lists for O(min(N, M)) space; CONTEXT lines must still
+    // carry before's original text so TextPatch.apply succeeds under fuzzy matchers.
+    val before = "  keep_prefix\nold_mid\n  keep_suffix\n"
+    val after = "keep_prefix  \nnew_mid_1\nnew_mid_2\nkeep_suffix  \n"
+
+    val lcs =
+      TextPatch.compute(before, after, contextLines = 1, algorithm = DiffAlgorithm.LCS, lineMatcher = LineMatchers.IGNORE_WHITESPACE)
+
+    val result = lcs.apply(before)
+    assertThat(result.splitWithLineSeparators().map { it.trim() }).isEqualTo(after.splitWithLineSeparators().map { it.trim() })
+  }
+
+  @Test
+  fun testCompute_lcsIgnoreWhitespaceRetainsOriginalContextAcrossTrimBoundaryWhenAfterIsLonger() {
+    // Shared header/footer exceed LCS_TRIM_MARGIN (16) and differ in surrounding whitespace, with contextLines = 25 spanning both the
+    // trimmed prefix/suffix and the transposed middle window so CONTEXT anchoring to originalLines is verified on both paths together.
+    val beforeHeader = (1..40).joinToString("") { "  header $it\n" }
+    val afterHeader = (1..40).joinToString("") { "header $it  \n" }
+    val beforeFooter = (1..40).joinToString("") { "  footer $it\n" }
+    val afterFooter = (1..40).joinToString("") { "footer $it  \n" }
+    val before = beforeHeader + "old_mid\n" + beforeFooter
+    val after = afterHeader + "new_mid_1\nnew_mid_2\n" + afterFooter
+
+    val lcs =
+      TextPatch.compute(before, after, contextLines = 25, algorithm = DiffAlgorithm.LCS, lineMatcher = LineMatchers.IGNORE_WHITESPACE)
+
+    assertThat(lcs.linesRemoved).isEqualTo(1)
+    assertThat(lcs.linesAdded).isEqualTo(2)
+    val result = lcs.apply(before)
+    assertThat(result.splitWithLineSeparators().map { it.trim() }).isEqualTo(after.splitWithLineSeparators().map { it.trim() })
+  }
+
+  @Test
+  fun testCompute_lcsAsymmetricMatcherPreservesArgumentOrderWhenAfterIsLonger() {
+    // When after is longer than before, diffLinesLcsInternal transposes the lists for O(min(N, M)) space. Using an asymmetric matcher
+    // ensures (originalLine, newLine) argument order is preserved across the transpose.
+    val before = "keep_a\nold_mid\nkeep_b\n"
+    val after = "keep_a_extended\nnew_mid_1\nnew_mid_2\nkeep_b_extended\n"
+    val asymmetricMatcher: (String, String) -> Boolean = { orig, new -> new.startsWith(orig.trim()) }
+
+    val lcs = TextPatch.compute(before, after, contextLines = 1, algorithm = DiffAlgorithm.LCS, lineMatcher = asymmetricMatcher)
+
+    assertThat(lcs.linesRemoved).isEqualTo(1)
+    assertThat(lcs.linesAdded).isEqualTo(2)
+    val appliedLines = lcs.apply(before).splitWithLineSeparators()
+    val afterLines = after.splitWithLineSeparators()
+    assertThat(appliedLines).hasSize(afterLines.size)
+    appliedLines.zip(afterLines).forEach { (actual, expected) -> assertThat(asymmetricMatcher(actual, expected)).isTrue() }
+  }
+
   /** Returns up to 40 newline-terminated lines over a 4-letter alphabet, each padded with random leading and trailing whitespace. */
   private fun randomWhitespacePaddedText(random: Random): String {
     val padding = listOf("", " ", "  ", "\t")
