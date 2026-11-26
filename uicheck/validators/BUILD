@@ -5,6 +5,7 @@ kotlin_library(
     srcs = glob(["src/main/java/**/*.kt"]),
     visibility = ["//visibility:public"],
     deps = [
+        "//tools/base/common:tools.common",
         "//tools/base/uicheck/common:tools.uicheck.common",
         "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
         "@maven//:org.ow2.asm.asm",

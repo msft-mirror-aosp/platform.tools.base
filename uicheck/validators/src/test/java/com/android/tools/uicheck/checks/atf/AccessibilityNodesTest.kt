@@ -35,6 +35,22 @@ class AccessibilityNodesTest {
     )
   }
 
+  /**
+   * Verifies that user text in the message is HTML-escaped once, so it can't inject markup into the description. Text that already looks
+   * escaped is escaped again, since it is plain text that is shown as written.
+   */
+  @Test
+  fun learnMoreEscapesMessage() {
+    assertEquals(
+      """Label "&lt;b>Tom &amp; Jerry&lt;/b>"<br><br>Learn more at <a href="https://example.com">https://example.com</a>""",
+      learnMore("""Label "<b>Tom & Jerry</b>"""", "https://example.com"),
+    )
+    assertEquals(
+      """Tom &amp;amp; Jerry<br><br>Learn more at <a href="https://example.com">https://example.com</a>""",
+      learnMore("Tom &amp; Jerry", "https://example.com"),
+    )
+  }
+
   /** Verifies that a View is clickable only when its accessibility node info says so, regardless of widget type. */
   @Test
   fun viewClickableComesFromSemantics() {

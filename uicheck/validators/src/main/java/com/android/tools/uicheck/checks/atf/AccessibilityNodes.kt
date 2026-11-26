@@ -19,6 +19,7 @@ package com.android.tools.uicheck.checks.atf
 import com.android.tools.uicheck.ComponentTreeNode
 import com.android.tools.uicheck.checks.hasAction
 import com.android.tools.uicheck.checks.isViewNode
+import com.android.utils.XmlUtils
 
 // Helpers shared by the accessibility checks, which port Accessibility Test Framework (ATF) checks
 // to the component tree.
@@ -33,9 +34,12 @@ private val SELECTABLE_ONCE_ROLES = setOf("Tab", "RadioButton")
 /**
  * Formats an ATF-style issue description with a link to the accessibility help page.
  *
- * Caller contract: [message] must already be HTML-safe/escaped, and [helpUrl] must be a trusted literal documentation URL.
+ * @param message plain-text issue message. It is HTML-escaped here, like Studio's `HtmlBuilder.add`, so callers pass user text as is.
+ * @param helpUrl constant documentation URL, inserted without escaping.
+ * @return the HTML description.
  */
-internal fun learnMore(message: String, helpUrl: String): String = """$message<br><br>Learn more at <a href="$helpUrl">$helpUrl</a>"""
+internal fun learnMore(message: String, helpUrl: String): String =
+  """${XmlUtils.toXmlTextValue(message)}<br><br>Learn more at <a href="$helpUrl">$helpUrl</a>"""
 
 /**
  * Returns true if accessibility services see this node as clickable.
