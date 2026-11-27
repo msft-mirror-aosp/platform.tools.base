@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.PreviewComponentTree
 import com.android.tools.uicheck.checks.atf.DuplicateClickableBoundsCheck
+import com.android.tools.uicheck.checks.atf.DuplicateSpeakableTextCheck
 import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
 import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
 import com.android.tools.uicheck.checks.atf.TouchTargetSizeCheck
@@ -32,6 +33,7 @@ object UiCheckAnalyzer {
   private val BASIC_CHECKS: List<ComponentTreeCheck> =
     listOf(
       DuplicateClickableBoundsCheck,
+      DuplicateSpeakableTextCheck,
       OverlapCheck,
       EditableContentDescCheck,
       TouchTargetSizeCheck,
