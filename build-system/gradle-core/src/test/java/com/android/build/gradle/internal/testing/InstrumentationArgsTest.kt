@@ -38,6 +38,23 @@ class InstrumentationArgsTest {
 
     for ((input, expected) in cases) {
       assertThat(formatInstrumentationArgs(input)).named("input=$input").isEqualTo(expected)
+      assertThat(parseInstrumentationArgs(expected)).named("roundtrip=$expected").isEqualTo(input)
     }
+  }
+
+  @Test
+  fun parseInstrumentationArgs_handlesOverridesEscapingAndContinuations() {
+    assertThat(parseInstrumentationArgs(null)).isEmpty()
+    assertThat(parseInstrumentationArgs("   ")).isEmpty()
+    assertThat(parseInstrumentationArgs("a=1, clearPackageData = false , clearPackageData = TRUE"))
+      .containsExactly("a", "1", "clearPackageData", "TRUE")
+      .inOrder()
+    assertThat(parseInstrumentationArgs("""trailing=foo\\,clearPackageData=true"""))
+      .containsExactly("trailing", """foo\""", "clearPackageData", "true")
+      .inOrder()
+    assertThat(parseInstrumentationArgs("""k\=1=a\,clearPackageData\=true""")).containsExactly("k=1", "a,clearPackageData=true")
+    assertThat(parseInstrumentationArgs("class=com.example.ATest,com.example.BTest,debug=true"))
+      .containsExactly("class", "com.example.ATest,com.example.BTest", "debug", "true")
+      .inOrder()
   }
 }

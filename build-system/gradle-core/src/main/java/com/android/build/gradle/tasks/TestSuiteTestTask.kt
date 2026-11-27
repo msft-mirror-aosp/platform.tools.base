@@ -80,6 +80,7 @@ import com.android.build.gradle.internal.testing.UNINSTALL_AFTER_TESTS_KEY
 import com.android.build.gradle.internal.testing.USE_TEST_STORAGE_SERVICE_KEY
 import com.android.build.gradle.internal.testing.configureAndroidTestEngine
 import com.android.build.gradle.internal.testing.formatInstrumentationArgs
+import com.android.build.gradle.internal.testing.parseInstrumentationArgs
 import com.android.build.gradle.internal.testsuites.impl.HostJarTestSuiteTaskManager
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteHostJarCreationConfig
 import com.android.build.gradle.internal.utils.setDisallowChanges
@@ -1948,10 +1949,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       task.markdownReportEnabled.setDisallowChanges(services.projectOptions[BooleanOption.ENABLE_MARKDOWN_TEST_REPORT])
     }
 
-    internal fun containsInstrumentationArgKey(rawArgs: String, key: String): Boolean {
-      if (rawArgs.isBlank()) return false
-      return Regex("(?:^|(?<!\\\\),)\\s*${Regex.escape(key)}\\s*=").containsMatchIn(rawArgs)
-    }
+    internal fun containsInstrumentationArgKey(rawArgs: String, key: String): Boolean = parseInstrumentationArgs(rawArgs).containsKey(key)
 
     /**
      * Translates Gradle `--tests` and DSL `filter` patterns into a single regex for AndroidX Runner's `tests_regex` argument, which matches
