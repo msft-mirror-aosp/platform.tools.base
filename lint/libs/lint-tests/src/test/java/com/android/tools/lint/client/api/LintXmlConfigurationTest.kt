@@ -17,7 +17,6 @@ package com.android.tools.lint.client.api
 
 import com.android.tools.lint.checks.AbstractCheckTest
 import com.android.tools.lint.checks.AccessibilityDetector
-import com.android.tools.lint.checks.ActionsXmlDetector
 import com.android.tools.lint.checks.ApiDetector
 import com.android.tools.lint.checks.ChromeOsDetector
 import com.android.tools.lint.checks.HardcodedValuesDetector
@@ -64,7 +63,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
          if there is no specific match -->
     <issue id="all" severity="ignore" />
     <!-- Possible severities: ignore, information, warning, error, fatal -->
-    <issue id="ValidActionsXml" severity="error" />
+    <issue id="UnusedIds" severity="error" />
     <issue id="ObsoleteLayoutParam">
         <!-- The <ignore> tag has two possible attributes: path and regexp (see below) -->
         <ignore path="res/layout-xlarge/activation.xml" />
@@ -107,7 +106,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
             <issue id="ObsoleteLayoutParam">
                 <ignore path="res/layout-xlarge/activation.xml" />
             </issue>
-            <issue id="ValidActionsXml" severity="ignore" />
+            <issue id="UnusedIds" severity="ignore" />
             <issue id="TrulyRandom" severity="error" />
             <issue id="SdCardPath,ContentDescription" severity="ignore" />
             <issue id="NewApi">
@@ -119,13 +118,13 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
       )
     assertTrue(configuration.isEnabled(ObsoleteLayoutParamsDetector.ISSUE))
     assertFalse(configuration.isEnabled(SdCardDetector.ISSUE))
-    assertFalse(configuration.isEnabled(ActionsXmlDetector.ISSUE))
+    assertFalse(configuration.isEnabled(UnusedResourceDetector.ISSUE_IDS))
     assertFalse(configuration.isEnabled(AccessibilityDetector.ISSUE))
     assertEquals(Severity.IGNORE, configuration.getSeverity(AccessibilityDetector.ISSUE))
     assertEquals(Severity.WARNING, AccessibilityDetector.ISSUE.defaultSeverity)
     assertEquals(Severity.WARNING, SecureRandomGeneratorDetector.ISSUE.defaultSeverity)
     assertEquals(Severity.ERROR, configuration.getSeverity(SecureRandomGeneratorDetector.ISSUE))
-    assertEquals(Severity.IGNORE, configuration.getSeverity(ActionsXmlDetector.ISSUE))
+    assertEquals(Severity.IGNORE, configuration.getSeverity(UnusedResourceDetector.ISSUE_IDS))
   }
 
   fun testOptions() {
@@ -278,14 +277,14 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
             <issue in="all2" id="ObsoleteLayoutParam" severity="informational" />
             <issue in="!studio" id="ObsoleteLayoutParam" severity="fatal" />
             <issue in="gradle" id="ObsoleteLayoutParam" severity="hidden" />
-            <issue id="ValidActionsXml" severity="fatal" />
-            <issue in="test" id="ValidActionsXml" severity="hide" />
+            <issue id="UnusedIds" severity="fatal" />
+            <issue in="test" id="UnusedIds" severity="hide" />
             <issue id="NewApi" severity="fatal">
             <issue id="SdCardPath,ContentDescription" severity="hidden" />
             <issue in="studio,test" id="NewApi">
                 <ignore path="res/layout-xlarge" />
             </issue>
-            <issue in="gradle, test" id="ValidActionsXml" severity="ignore" />
+            <issue in="gradle, test" id="UnusedIds" severity="ignore" />
             <issue in="!studio" id="ContentDescription" severity="ignore" />
             <issue in="!test" id="InlinedApi" severity="ignore" />
         </lint>
@@ -293,7 +292,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
           .trimIndent()
       )
     assertEquals(LintClient.clientName, "test")
-    assertEquals(Severity.IGNORE, configuration.getSeverity(ActionsXmlDetector.ISSUE))
+    assertEquals(Severity.IGNORE, configuration.getSeverity(UnusedResourceDetector.ISSUE_IDS))
     assertEquals(Severity.IGNORE, configuration.getSeverity(AccessibilityDetector.ISSUE))
     assertEquals(Severity.FATAL, configuration.getSeverity(ObsoleteLayoutParamsDetector.ISSUE))
     assertEquals(Severity.FATAL, configuration.getSeverity(ApiDetector.UNSUPPORTED))
@@ -309,16 +308,16 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
       """
       <?xml version="1.0" encoding="UTF-8"?>
       <lint>
-          <issue in="test" id="ValidActionsXml" severity="ignore" />
+          <issue in="test" id="UnusedIds" severity="ignore" />
           <issue in="studio,test" id="NewApi">
               <ignore path="res/layout-xlarge" />
           </issue>
-          <issue in="test" id="ValidActionsXml" severity="ignore" />
+          <issue in="test" id="UnusedIds" severity="ignore" />
           <issue id="ContentDescription" severity="ignore" />
           <issue id="InlinedApi" severity="ignore" />
           <issue id="NewApi" severity="fatal" />
           <issue id="SdCardPath" severity="ignore" />
-          <issue id="ValidActionsXml" severity="fatal" />
+          <issue id="UnusedIds" severity="fatal" />
           <issue in="!studio" id="ContentDescription" severity="ignore" />
           <issue in="!studio" id="ObsoleteLayoutParam" severity="fatal" />
       </lint>
@@ -335,14 +334,14 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
         <?xml version="1.0" encoding="UTF-8"?>
         <lint in="studio">
             <issue id="ObsoleteLayoutParam" severity="fatal" />
-            <issue in="test" id="ValidActionsXml" severity="fatal" />
+            <issue in="test" id="UnusedIds" severity="fatal" />
         </lint>
         """
           .trimIndent()
       )
     assertEquals(LintClient.clientName, "test")
     assertEquals(Severity.WARNING, configuration.getSeverity(ObsoleteLayoutParamsDetector.ISSUE))
-    assertEquals(Severity.FATAL, configuration.getSeverity(ActionsXmlDetector.ISSUE))
+    assertEquals(Severity.FATAL, configuration.getSeverity(UnusedResourceDetector.ISSUE_IDS))
   }
 
   fun testAllIds() {
@@ -352,7 +351,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
         <?xml version="1.0" encoding="UTF-8"?>
         <lint>
             <issue id="all" severity="ignore" />
-            <issue id="ValidActionsXml" severity="error" />
+            <issue id="UnusedIds" severity="error" />
         </lint>
         """
           .trimIndent()
@@ -360,7 +359,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
     assertEquals(Severity.IGNORE, configuration.getSeverity(AccessibilityDetector.ISSUE))
     assertEquals(Severity.IGNORE, configuration.getSeverity(SecureRandomGeneratorDetector.ISSUE))
     assertEquals(Severity.IGNORE, configuration.getSeverity(HardcodedValuesDetector.ISSUE))
-    assertEquals(Severity.ERROR, configuration.getSeverity(ActionsXmlDetector.ISSUE))
+    assertEquals(Severity.ERROR, configuration.getSeverity(UnusedResourceDetector.ISSUE_IDS))
   }
 
   fun testNoFlags() {
@@ -449,7 +448,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
             <issue id="NewApi">
                 <ignore path="res/layout-xlarge" />
             </issue>
-            <issue in="gradle, test" id="ValidActionsXml">
+            <issue in="gradle, test" id="UnusedIds">
                 <ignore path="res/layout" />
             </issue>
             <issue in="!studio" id="ContentDescription">
@@ -463,7 +462,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
           .trimIndent()
       )
 
-    assertTrue(configuration.isIgnored(plainContext, ActionsXmlDetector.ISSUE, plainLocation, ""))
+    assertTrue(configuration.isIgnored(plainContext, UnusedResourceDetector.ISSUE_IDS, plainLocation, ""))
     assertTrue(configuration.isIgnored(plainContext, AccessibilityDetector.ISSUE, plainLocation, ""))
     assertFalse(configuration.isIgnored(plainContext, ApiDetector.INLINED, plainLocation, ""))
 
@@ -710,7 +709,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
             <issue id="Interoperability" severity="fatal" />
             <issue id="UnsupportedChromeOsHardware" severity="error" />
             <issue id="Chrome OS" severity="warning" />
-            <issue id="ValidActionsXml" severity="error" />
+            <issue id="UnusedIds" severity="error" />
         </lint>
         """
           .trimIndent()
@@ -734,7 +733,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
               <ignore path="res\layout-xlarge\activation2.xml" />
               <ignore regexp="res/.*/activation2.xml" />
           </issue>
-          <issue id="ValidActionsXml" severity="ignore" />
+          <issue id="UnusedIds" severity="ignore" />
           <issue id="SdCardPath" severity="ignore" /></lint>
         """
           .trimIndent(),
@@ -763,7 +762,7 @@ class LintXmlConfigurationTest : AbstractCheckTest() {
           <issue id="Typos" severity="error">
               <ignore path="foo/bar/Baz.java" />
           </issue>
-          <issue id="ValidActionsXml" severity="ignore" />
+          <issue id="UnusedIds" severity="ignore" />
       </lint>
       """
         .trimIndent(),

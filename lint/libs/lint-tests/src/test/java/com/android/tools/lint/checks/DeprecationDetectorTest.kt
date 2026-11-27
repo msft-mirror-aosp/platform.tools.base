@@ -391,7 +391,7 @@ class DeprecationDetectorTest : AbstractCheckTest() {
   fun testManifestAppActionsDeprecation() {
     val expected =
       """
-            AndroidManifest.xml:9: Warning: App actions via actions.xml is deprecated; Please migrate to shortcuts.xml. See https://developers.google.com/assistant/app/legacy/migration-guide. [Deprecated]
+            AndroidManifest.xml:9: Warning: App Actions via actions.xml is deprecated; use Android App Shortcuts for launcher shortcuts or Jetpack AppFunctions (https://developer.android.com/ai/appfunctions) for AI assistant integration. [Deprecated]
                         android:name="com.google.android.actions"
                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             0 errors, 1 warnings
@@ -418,7 +418,102 @@ class DeprecationDetectorTest : AbstractCheckTest() {
       )
       .run()
       .expect(expected)
-      .expectFixDiffs("Show URL for AndroidManifest.xml line 9: https://developers.google.com/assistant/app/legacy/migration-guide")
+      .expectFixDiffs("Show URL for AndroidManifest.xml line 9: https://developer.android.com/ai/appfunctions")
+  }
+
+  fun testManifestAppActionsDeprecationBaseline() {
+    val legacyBaseline =
+      xml(
+        "lint-baseline.xml",
+        """
+        <issues format="6">
+            <issue
+                id="Deprecated"
+                message="App actions via actions.xml is deprecated; Please migrate to shortcuts.xml. See https://developers.google.com/assistant/app/legacy/migration-guide."
+                errorLine1="            android:name=&quot;com.google.android.actions&quot;"
+                errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+                <location
+                    file="AndroidManifest.xml"
+                    line="9"
+                    column="13"/>
+            </issue>
+        </issues>
+        """,
+      )
+    lint()
+      .files(
+        manifest(
+            """
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                    package="test.pkg">
+                    <uses-sdk android:minSdkVersion="21" />
+
+                    <application
+                        android:icon="@drawable/ic_launcher"
+                        android:label="@string/app_name" >
+                        <meta-data
+                            android:name="com.google.android.actions"
+                            android:resource="@xml/actions"/>
+                    </application>
+                </manifest>
+                """
+          )
+          .indented()
+      )
+      .baseline(legacyBaseline)
+      .run()
+      .expectClean()
+  }
+
+  fun testManifestAppActionsDeprecationBaselineDoesNotMatchUnrelated() {
+    val unrelatedBaseline =
+      xml(
+        "lint-baseline.xml",
+        """
+        <issues format="6">
+            <issue
+                id="Deprecated"
+                message="android:sharedUserId is deprecated; see https://developer.android.com/guide/topics/manifest/manifest-element#uid for details"
+                errorLine1="            android:name=&quot;com.google.android.actions&quot;"
+                errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+                <location
+                    file="AndroidManifest.xml"
+                    line="9"
+                    column="13"/>
+            </issue>
+        </issues>
+        """,
+      )
+    lint()
+      .files(
+        manifest(
+            """
+                <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                    package="test.pkg">
+                    <uses-sdk android:minSdkVersion="21" />
+
+                    <application
+                        android:icon="@drawable/ic_launcher"
+                        android:label="@string/app_name" >
+                        <meta-data
+                            android:name="com.google.android.actions"
+                            android:resource="@xml/actions"/>
+                    </application>
+                </manifest>
+                """
+          )
+          .indented()
+      )
+      .baseline(unrelatedBaseline)
+      .run()
+      .expect(
+        """
+        AndroidManifest.xml:9: Warning: App Actions via actions.xml is deprecated; use Android App Shortcuts for launcher shortcuts or Jetpack AppFunctions (https://developer.android.com/ai/appfunctions) for AI assistant integration. [Deprecated]
+                    android:name="com.google.android.actions"
+                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+        0 errors, 1 warnings
+        """
+      )
   }
 
   fun testChooserTargetServiceDeprecation() {

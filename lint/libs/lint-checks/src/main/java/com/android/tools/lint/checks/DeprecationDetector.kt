@@ -41,9 +41,11 @@ import com.android.resources.ResourceFolderType
 import com.android.resources.ResourceFolderType.LAYOUT
 import com.android.resources.ResourceFolderType.XML
 import com.android.tools.lint.client.api.JavaEvaluator
+import com.android.tools.lint.client.api.LintBaseline.Companion.stringsEquivalent
 import com.android.tools.lint.detector.api.Category
 import com.android.tools.lint.detector.api.Implementation
 import com.android.tools.lint.detector.api.Incident
+import com.android.tools.lint.detector.api.Issue
 import com.android.tools.lint.detector.api.Issue.Companion.create
 import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.ResourceXmlDetector
@@ -200,8 +202,8 @@ class DeprecationDetector : ResourceXmlDetector(), SourceCodeScanner {
               ISSUE,
               attribute,
               context.getLocation(attribute),
-              "App actions via actions.xml is deprecated; Please migrate to " + "shortcuts.xml. See $APP_ACTIONS_MIGRATION_URL.",
-              fix().url(APP_ACTIONS_MIGRATION_URL).build(),
+              APP_ACTIONS_DEPRECATION_MESSAGE,
+              fix().url(APP_FUNCTIONS_URL).build(),
             )
           context.report(incident, targetSdkAtLeast(21))
         }
@@ -301,6 +303,17 @@ class DeprecationDetector : ResourceXmlDetector(), SourceCodeScanner {
   private fun JavaEvaluator.inheritsFromWatchFaceService(declaration: UClass) =
     inheritsFrom(declaration.javaPsi, CLASS_WATCHFACE_ANDROIDX, true) || inheritsFrom(declaration.javaPsi, CLASS_WATCHFACE_WSL, true)
 
+  override fun sameMessage(issue: Issue, new: String, old: String): Boolean {
+    if (
+      issue === ISSUE &&
+        stringsEquivalent(new, APP_ACTIONS_DEPRECATION_MESSAGE) &&
+        stringsEquivalent(old, LEGACY_APP_ACTIONS_DEPRECATION_MESSAGE)
+    ) {
+      return true
+    }
+    return super.sameMessage(issue, new, old)
+  }
+
   companion object {
     @Suppress("SpellCheckingInspection")
     private const val FIREBASE_JOB_DISPATCHER_CLASS = "com.firebase.jobdispatcher.FirebaseJobDispatcher"
@@ -316,7 +329,16 @@ class DeprecationDetector : ResourceXmlDetector(), SourceCodeScanner {
 
     private const val APP_ACTIONS = "com.google.android.actions"
 
-    private const val APP_ACTIONS_MIGRATION_URL = "https://developers.google.com/assistant/app/legacy/migration-guide"
+    private const val APP_FUNCTIONS_URL = "https://developer.android.com/ai/appfunctions"
+
+    private const val APP_ACTIONS_DEPRECATION_MESSAGE =
+      "App Actions via actions.xml is deprecated; use Android App Shortcuts for " +
+        "launcher shortcuts or Jetpack AppFunctions ($APP_FUNCTIONS_URL) for AI " +
+        "assistant integration."
+
+    private const val LEGACY_APP_ACTIONS_DEPRECATION_MESSAGE =
+      "App actions via actions.xml is deprecated; Please migrate to shortcuts.xml. " +
+        "See https://developers.google.com/assistant/app/legacy/migration-guide."
 
     private const val ATTR_USER_SHARED_ID = "sharedUserId"
     private const val ATTR_SHARED_USER_MAX_SDK_VERSION = "sharedUserMaxSdkVersion"

@@ -49,7 +49,6 @@ open class BuiltinIssueRegistry : IssueRegistry() {
           AccessibilityForceFocusDetector.ISSUE,
           AccessibilityViewScrollActionsDetector.ISSUE,
           AccessibilityWindowStateChangedDetector.ISSUE,
-          ActionsXmlDetector.ISSUE,
           ActivityIconColorDetector.ISSUE,
           AddJavascriptInterfaceDetector.ISSUE,
           AlarmDetector.EXACT_ALARM,
@@ -648,6 +647,9 @@ open class BuiltinIssueRegistry : IssueRegistry() {
 
       // Instant app support is no longer available (see bug 388263752)
       "InstantApps",
+
+      // Legacy App Actions via actions.xml is deprecated and no longer supported (see b/590491184)
+      "ValidActionsXml",
     )
 
   override fun getIssueCapacity(scope: EnumSet<Scope>): Int {

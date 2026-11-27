@@ -18,7 +18,6 @@ package com.android.tools.lint
 import com.android.SdkConstants
 import com.android.tools.lint.MultiProjectHtmlReporter.ProjectEntry
 import com.android.tools.lint.checks.AccessibilityDetector
-import com.android.tools.lint.checks.ActionsXmlDetector
 import com.android.tools.lint.checks.AlwaysShowActionDetector
 import com.android.tools.lint.checks.AndroidAutoDetector
 import com.android.tools.lint.checks.AndroidTvDetector
@@ -357,7 +356,6 @@ protected constructor(
         studioFixes =
           setOf(
             AccessibilityDetector.ISSUE,
-            ActionsXmlDetector.ISSUE,
             AlwaysShowActionDetector.ISSUE,
             AndroidAutoDetector.INVALID_USES_TAG_ISSUE,
             AndroidTvDetector.MISSING_BANNER,
