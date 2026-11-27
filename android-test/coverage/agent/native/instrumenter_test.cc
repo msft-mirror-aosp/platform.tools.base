@@ -83,6 +83,14 @@ constexpr int kConditionArgumentCountLine = 217;
 // line number.
 constexpr int kStaticCallTextLine = 231;
 constexpr int kStaticCallCountLine = 232;
+// The `if (` of namedArgumentsInCondition(), which has a line number but no
+// code in the class files.
+constexpr int kConditionIfLine = 214;
+// The copy on the first line of copyFirst(), and of suspendCopyFirst() and its
+// return on the next line.
+constexpr int kCopyFirstLine = 238;
+constexpr int kSuspendCopyFirstLine = 243;
+constexpr int kSuspendCopyReturnLine = 244;
 // Lines of InstrumenterTestApi21Target.java: the try-with-resources statement
 // of firstChar() and the line after it, and the statement of sum(), the read
 // and the closing brace of the block.
@@ -1044,14 +1052,75 @@ TEST(InstrumenterTest, IgnoredCodeBeforeTheFirstLineNumberHasNoLine) {
   EXPECT_EQ(InstructionsOnLine(*method, kStaticCallCountLine), 1u);
 }
 
-TEST(InstrumenterTest, LineWithOnlyACheckCastDoesNotBecomeTheFirstLine) {
-  // The report uses the first line of a method, for example for the state
-  // machine of a suspend function, so the cast on the first line of castFirst()
-  // isn't counted.
+TEST(InstrumenterTest, LineWithOnlyACheckCastCanBeTheFirstLine) {
+  // The build-time report starts a method at its first line with code, and in
+  // the class files the cast on the first line of castFirst() is code.
   const proto::MethodMetadata* method = InstrumentedMethod("castFirst");
   ASSERT_NE(method, nullptr);
-  EXPECT_EQ(InstructionsOnLine(*method, kFirstLineCastLine), 0u);
-  EXPECT_NE(BlockAt(*method, kFirstLineCastLine + 1), nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kFirstLineCastLine), 1u);
+  uint32_t instructions = 0;
+  const std::set<int32_t> lines = ReportedLines(*method, &instructions);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(*lines.begin(), kFirstLineCastLine);
+}
+
+TEST(InstrumenterTest, LineWithOnlyAMoveCanBeTheFirstLine) {
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("copyFirst", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kCopyFirstLine), 1u);
+  uint32_t instructions = 0;
+  const std::set<int32_t> lines = ReportedLines(*method, &instructions);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(*lines.begin(), kCopyFirstLine);
+}
+
+TEST(InstrumenterTest, SuspendFunctionKeepsItsFirstLine) {
+  // The report drops the branches of the state machine of a suspend function
+  // on its first line, so that line stays the first line with other code.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("suspendCopyFirst", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kSuspendCopyFirstLine), 0u);
+  uint32_t instructions = 0;
+  const std::set<int32_t> lines = ReportedLines(*method, &instructions);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(*lines.begin(), kSuspendCopyReturnLine);
+}
+
+TEST(InstrumenterTest, LineWithoutCodeInTheClassFilesCanBeTheFirstLine) {
+  // A known difference from the build-time report: in the class files, the
+  // `if (` of namedArgumentsInCondition() starts at the same offset as the call
+  // on the next line, so it has no code. d8 still keeps the line with a nop.
+  // TODO: Leave such lines out in the report, which has the class files.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("namedArgumentsInCondition", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  EXPECT_EQ(InstructionsOnLine(*method, kConditionIfLine), 1u);
+}
+
+TEST(InstrumenterTest, IsSuspendFunctionOrLambda) {
+  EXPECT_TRUE(Instrumenter::IsSuspendFunctionOrLambda(
+      "Lcom/example/Repository;", "load",
+      "(ILkotlin/coroutines/Continuation;)Ljava/lang/Object;"));
+  EXPECT_TRUE(Instrumenter::IsSuspendFunctionOrLambda(
+      "Lcom/example/Repository$load$1;", "invokeSuspend",
+      "(Ljava/lang/Object;)Ljava/lang/Object;"));
+  // invokeSuspend() of a class that isn't nested, another method of a suspend
+  // lambda, a Continuation that isn't the last parameter, and a method that
+  // takes a Continuation but returns nothing.
+  EXPECT_FALSE(Instrumenter::IsSuspendFunctionOrLambda(
+      "Lcom/example/Repository;", "invokeSuspend",
+      "(Ljava/lang/Object;)Ljava/lang/Object;"));
+  EXPECT_FALSE(Instrumenter::IsSuspendFunctionOrLambda(
+      "Lcom/example/Repository$load$1;", "invoke",
+      "(Ljava/lang/Object;)Ljava/lang/Object;"));
+  EXPECT_FALSE(Instrumenter::IsSuspendFunctionOrLambda(
+      "Lcom/example/Repository;", "load",
+      "(Lkotlin/coroutines/Continuation;I)Ljava/lang/Object;"));
+  EXPECT_FALSE(Instrumenter::IsSuspendFunctionOrLambda(
+      "Lcom/example/Repository;", "resume",
+      "(Lkotlin/coroutines/Continuation;)V"));
 }
 
 }  // namespace

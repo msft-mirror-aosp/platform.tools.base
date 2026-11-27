@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -59,6 +60,23 @@ bool Instrumenter::IsSyntheticOrCompilerGenerated(std::string_view class_name) {
          class_name.find("$Lambda$") != std::string_view::npos ||
          class_name.find("$sam$") != std::string_view::npos ||
          class_name.find("$inlined$") != std::string_view::npos;
+}
+
+bool Instrumenter::IsSuspendFunctionOrLambda(std::string_view class_name,
+                                             std::string_view method_name,
+                                             std::string_view signature) {
+  // Keep in sync with isSuspendFunction and isSuspendLambda in
+  // ReportAggregator.kt.
+  constexpr std::string_view kSuspendFunctionEnd =
+      "Lkotlin/coroutines/Continuation;)Ljava/lang/Object;";
+  if (signature.size() >= kSuspendFunctionEnd.size() &&
+      signature.substr(signature.size() - kSuspendFunctionEnd.size()) ==
+          kSuspendFunctionEnd) {
+    return true;
+  }
+  return method_name == "invokeSuspend" &&
+         signature == "(Ljava/lang/Object;)Ljava/lang/Object;" &&
+         class_name.find('$') != std::string_view::npos;
 }
 
 namespace {
@@ -821,8 +839,13 @@ bool Instrumenter::InstrumentMethod(
   // the line. d8 keeps such a line in debug builds, with a nop if needed, for
   // example for a named argument whose value is already in a register. Count it
   // as one instruction of each block that has it, unless the line has other
-  // code or it would become the first line of the method, which the report
-  // uses, for example for suspend functions.
+  // code or it would become the first line of a suspend function or lambda, on
+  // which the report drops the branches of the state machine. Elsewhere such a
+  // line can be the first line: in the class files it usually has code, where
+  // the build-time report starts the method.
+  const std::string signature = ir_method->decl->prototype->Signature();
+  const bool keeps_first_line =
+      IsSuspendFunctionOrLambda(filter_context.class_name, name, signature);
   int32_t first_line = std::numeric_limits<int32_t>::max();
   for (const auto& pb : pending_blocks) {
     if (pb.reported && !pb.line_counts.empty()) {
@@ -835,7 +858,8 @@ bool Instrumenter::InstrumentMethod(
     }
     std::vector<std::pair<int32_t, uint32_t>> added_lines;
     for (int32_t line : pb.uncounted_lines) {
-      if (lines_with_code.count(line) == 0 && line > first_line) {
+      if (lines_with_code.count(line) == 0 &&
+          (!keeps_first_line || line > first_line)) {
         added_lines.emplace_back(line, 1);
       }
     }
@@ -937,8 +961,7 @@ bool Instrumenter::InstrumentMethod(
 
   // Instrumentation succeeded. Commit metadata to the collector.
   auto* method_meta = MetadataCollector::Instance().AddMethod(
-      class_meta, ir_method->decl->name->c_str(),
-      ir_method->decl->prototype->Signature().c_str());
+      class_meta, ir_method->decl->name->c_str(), signature.c_str());
 
   for (const auto& pb : pending_blocks) {
     if (!pb.reported) {

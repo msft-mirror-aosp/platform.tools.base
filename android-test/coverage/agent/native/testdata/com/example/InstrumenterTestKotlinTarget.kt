@@ -231,6 +231,18 @@ class InstrumenterTestKotlinTarget {
       text,
       count = 1,
     )
+
+  // The first line only copies `value`, which d8 compiles to a move. The two
+  // functions differ only in `suspend`.
+  fun copyFirst(value: Int): Int {
+    val copy = value
+    return copy + 1
+  }
+
+  suspend fun suspendCopyFirst(value: Int): Int {
+    val copy = value
+    return copy + 1
+  }
 }
 
 fun describeStatic(text: String, count: Int): String = "$text $count"

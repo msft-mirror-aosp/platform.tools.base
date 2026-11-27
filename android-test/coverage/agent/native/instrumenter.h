@@ -87,6 +87,14 @@ class Instrumenter {
   // Returns true if the class is a compiler-generated synthetic class.
   static bool IsSyntheticOrCompilerGenerated(std::string_view class_name);
 
+  // Returns true if the report treats the method as a suspend function or a
+  // suspend lambda, whose state machine is on the first line of the method:
+  // its last parameter is a Continuation and it returns Object, or it is
+  // Object invokeSuspend(Object) of a nested class.
+  static bool IsSuspendFunctionOrLambda(std::string_view class_name,
+                                        std::string_view method_name,
+                                        std::string_view signature);
+
  private:
   // Helper to determine if a class should be instrumented.
   bool ShouldInstrument(jobject loader, const char* name, jclass klass) const;
