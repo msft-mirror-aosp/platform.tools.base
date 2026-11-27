@@ -67,67 +67,74 @@ object OverlapCheck : ComponentTreeCheck {
   override fun check(context: CheckContext): List<UiCheckIssue> {
     if (context.screenWidthPx <= 0 || context.screenHeightPx <= 0) return emptyList()
     val screenClip = ComponentBounds(0, 0, context.screenWidthPx, context.screenHeightPx)
-    val bottomBars = context.findBottomBars()
-    val issues = mutableListOf<UiCheckIssue>()
-    analyzeSiblings(context.roots, screenClip, bottomBars, context, issues)
-    return issues
+    return analyzeTree(context.roots, screenClip, context.findBottomBars(), context)
   }
 
   // --- Traversal & overlap check ---
 
   /**
-   * Recursively analyzes visible [siblings] intersecting [clip] in draw order to detect occluded text, matching
+   * Iteratively traverses visible sibling groups in draw order to return overlap issues, matching
    * `OverlapAnalyzer.findOverlapOfTextViewIssues`.
+   *
+   * @param bottomBars visible bottom-half bottom bars used to clip scrollable Compose viewports.
    */
-  private fun analyzeSiblings(
-    siblings: List<ComponentTreeNode>,
-    clip: ComponentBounds,
+  private fun analyzeTree(
+    roots: List<ComponentTreeNode>,
+    screenClip: ComponentBounds,
     bottomBars: List<ComponentBounds>,
     context: CheckContext,
-    issues: MutableList<UiCheckIssue>,
-  ) {
-    // 1. Collect visible siblings in back-to-front draw order, lifting semantics-free Compose layout containers.
-    val ordered = visibleInDrawOrder(siblings, clip, bottomBars, context)
+  ): List<UiCheckIssue> = buildList {
+    val pending = ArrayDeque<Pair<List<ComponentTreeNode>, ComponentBounds>>()
+    pending.addLast(roots to screenClip)
 
-    // 2. Precompute the opaque occluders each sibling contributes once so subtrees are never re-walked per text node.
-    val occludersPerSibling = ordered.map { (node, nodeClip) -> opaqueOccludersFor(node, nodeClip, bottomBars, context) }
+    while (pending.isNotEmpty()) {
+      val (siblings, clip) = pending.removeLast()
 
-    // 3. Compare each text target only against siblings drawn on top of it (j > i).
-    for (i in ordered.indices) {
-      val (target, targetClip) = ordered[i]
-      if (!target.isOverlapTarget()) continue
-      val targetBounds = target.effectiveOverlapBounds(targetClip)
-      if (targetBounds.area <= 0) continue
+      // 1. Collect visible siblings in back-to-front draw order, lifting semantics-free Compose layout containers.
+      val ordered = visibleInDrawOrder(siblings, clip, bottomBars, context)
 
-      for (j in (i + 1) until ordered.size) {
-        addCoveringIssues(target, targetBounds, occludersPerSibling[j], context, issues)
+      // 2. Precompute the opaque occluders each sibling contributes once so subtrees are never re-walked per text node.
+      val occludersPerSibling = ordered.map { (node, nodeClip) -> opaqueOccludersFor(node, nodeClip, bottomBars, context) }
+
+      // 3. Compare each text target only against siblings drawn on top of it (j > i).
+      for (i in ordered.indices) {
+        val (target, targetClip) = ordered[i]
+        if (!target.isOverlapTarget()) continue
+        val targetBounds = target.effectiveOverlapBounds(targetClip)
+        if (targetBounds.area <= 0) continue
+
+        for (j in (i + 1) until ordered.size) {
+          for ((occluder, occluderBounds) in occludersPerSibling[j]) {
+            coveringIssue(target, targetBounds, occluder, occluderBounds, context)?.let(::add)
+          }
+        }
       }
-    }
 
-    // 4. Recurse into each sibling's own children within its viewport clip.
-    for ((child, childParentClip) in ordered) {
-      val childClip = child.childViewportClip(childParentClip, bottomBars, context.screenHeightPx)
-      child.children?.let { analyzeSiblings(it, childClip, bottomBars, context, issues) }
+      // 4. Push non-empty children in reverse draw order so LIFO pops visit sibling subtrees in draw order.
+      for ((child, childParentClip) in ordered.asReversed()) {
+        val children = child.children?.takeIf { it.isNotEmpty() } ?: continue
+        val childClip = child.childViewportClip(childParentClip, bottomBars, context.screenHeightPx)
+        pending.addLast(children to childClip)
+      }
     }
   }
 
   /**
-   * Appends an overlap issue for every entry in [occluders] whose clipped bounds cover at least [OVERLAP_RATIO_THRESHOLD] of
-   * [targetBounds].
+   * Returns an overlap issue if [occluderBounds] covers at least [OVERLAP_RATIO_THRESHOLD] of [targetBounds], or null otherwise. Callers
+   * must ensure `targetBounds.area > 0`.
    */
-  private fun addCoveringIssues(
+  private fun coveringIssue(
     target: ComponentTreeNode,
     targetBounds: UiCheckBounds,
-    occluders: List<Pair<ComponentTreeNode, UiCheckBounds>>,
+    occluder: ComponentTreeNode,
+    occluderBounds: UiCheckBounds,
     context: CheckContext,
-    issues: MutableList<UiCheckIssue>,
-  ) {
-    for ((occluder, occluderBounds) in occluders) {
-      val intersection = targetBounds.intersectionArea(occluderBounds)
-      if (intersection <= 0) continue
-      if (intersection.toDouble() / targetBounds.area >= OVERLAP_RATIO_THRESHOLD) {
-        issues.add(createIssueData(target, occluder, context))
-      }
+  ): UiCheckIssue? {
+    val intersection = targetBounds.intersectionArea(occluderBounds)
+    return if (intersection.toDouble() / targetBounds.area >= OVERLAP_RATIO_THRESHOLD) {
+      createIssueData(target, occluder, context)
+    } else {
+      null
     }
   }
 
