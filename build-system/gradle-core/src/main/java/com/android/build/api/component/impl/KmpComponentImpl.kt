@@ -356,10 +356,18 @@ abstract class KmpComponentImpl<DslInfoT : KmpComponentDslInfo>(
 
     override val manifestFile = manifestFile
 
-    internal val extras: NamedDomainObjectContainer<FlatSourceDirectoriesImpl> by
+    private val extrasDelegate =
       lazy(LazyThreadSafetyMode.NONE) {
-        variantServices.domainObjectContainer(FlatSourceDirectoriesImpl::class.java, SourcesImpl.SourceProviderFactory(variantServices))
+        variantServices.domainObjectContainer(
+          FlatSourceDirectoriesImpl::class.java,
+          SourcesImpl.SourceProviderFactory(variantServices),
+        )
       }
+
+    internal val extras: NamedDomainObjectContainer<FlatSourceDirectoriesImpl> by extrasDelegate
+
+    override val extraSources: Collection<FlatSourceDirectoriesImpl>
+      get() = if (extrasDelegate.isInitialized()) extrasDelegate.value else emptyList()
 
     override fun getByName(name: String): SourceDirectories.Flat = extras.maybeCreate(name)
 
@@ -462,6 +470,8 @@ abstract class KmpComponentImpl<DslInfoT : KmpComponentDslInfo>(
             name = "Java resources",
             elements = sourceSet.resources.sourceDirectories.getDirectories(projectDir),
             filter = PatternSet().exclude("**/*.java", "**/*.kt"),
+            isUserAdded = false,
+            isGenerated = false,
           )
         }
       }

@@ -23,6 +23,7 @@ import com.android.build.api.variant.AndroidVersion
 import com.android.build.api.variant.Component
 import com.android.build.api.variant.InternalSources
 import com.android.build.api.variant.JavaCompilation
+import com.android.build.api.variant.SourceDirectories
 import com.android.build.api.variant.impl.FlatSourceDirectoriesImpl
 import com.android.build.api.variant.impl.LayeredSourceDirectoriesImpl
 import com.android.build.api.variant.impl.TestSuiteSourceContainer
@@ -226,6 +227,30 @@ class TestSuiteHostJarSources(val delegate: InternalSources, val sourceContainer
   override val resources: FlatSourceDirectoriesImpl?
     get() = (sourceContainer.source as? HostJarTestSuiteSourceSet)?.resources
 
+  override val baselineProfiles: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val keepRules: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val aidl: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val renderscript: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val shaders: LayeredSourceDirectoriesImpl?
+    get() = null
+
+  override val mlModels: LayeredSourceDirectoriesImpl?
+    get() = null
+
+  override val extraSources: Collection<FlatSourceDirectoriesImpl>
+    get() = emptyList()
+
+  override fun getByName(name: String): SourceDirectories.Flat =
+    throw UnsupportedOperationException("Custom source directories ($name) are not supported on test suites.")
+
   override val manifestFile: File
     get() = (sourceContainer.source as? HostJarTestSuiteSourceSet)?.manifestFileCandidate ?: delegate.manifestFile
 
@@ -247,4 +272,16 @@ class TestSuiteHostJarSources(val delegate: InternalSources, val sourceContainer
   override fun resources(action: (FlatSourceDirectoriesImpl) -> Unit) {
     resources?.let(action)
   }
+
+  override fun baselineProfiles(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun keepRules(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun aidl(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun renderscript(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun shaders(action: (LayeredSourceDirectoriesImpl) -> Unit) {}
+
+  override fun mlModels(action: (LayeredSourceDirectoriesImpl) -> Unit) {}
 }

@@ -29,6 +29,7 @@ import com.android.build.api.artifact.impl.InternalScopedArtifacts
 import com.android.build.api.dsl.Device
 import com.android.build.api.dsl.DeviceGroup
 import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.variant.InternalLibrarySources
 import com.android.build.api.variant.Packaging
 import com.android.build.api.variant.ScopedArtifacts
 import com.android.build.api.variant.impl.FlatSourceDirectoriesImpl
@@ -1850,12 +1851,21 @@ abstract class TaskManager(@JvmField protected val project: Project, @JvmField p
         if (creationConfig.componentType.isAar) {
           task.dependsOn(PrepareLintJarForPublish.NAME)
         }
-        listOfNotNull(
+        (listOfNotNull(
             creationConfig.sources.res,
             creationConfig.sources.java,
             creationConfig.sources.kotlin,
             creationConfig.sources.assets,
-          )
+            creationConfig.sources.resources,
+            creationConfig.sources.jniLibs,
+            creationConfig.sources.baselineProfiles,
+            creationConfig.sources.keepRules,
+            (creationConfig.sources as? InternalLibrarySources)?.aarKeepRules,
+            if (creationConfig.buildFeatures.aidl) creationConfig.sources.aidl else null,
+            if (creationConfig.buildFeatures.renderScript) creationConfig.sources.renderscript else null,
+            if (creationConfig.buildFeatures.shaders) creationConfig.sources.shaders else null,
+            if (creationConfig.buildFeatures.mlModelBinding) creationConfig.sources.mlModels else null,
+          ) + creationConfig.sources.extraSources)
           .forEach { code ->
             code.forAllSources { directoryEntry ->
               if (directoryEntry.isUserAdded && directoryEntry.isGenerated) {

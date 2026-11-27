@@ -149,10 +149,19 @@ open class SourcesImpl(
       }
     }
 
-  internal val extras: NamedDomainObjectContainer<FlatSourceDirectoriesImpl> by
-    lazy(LazyThreadSafetyMode.NONE) {
-      variantServices.domainObjectContainer(FlatSourceDirectoriesImpl::class.java, SourceProviderFactory(variantServices))
-    }
+  private var _extras: NamedDomainObjectContainer<FlatSourceDirectoriesImpl>? = null
+  internal val extras: NamedDomainObjectContainer<FlatSourceDirectoriesImpl>
+    get() =
+      _extras
+        ?: variantServices
+          .domainObjectContainer(
+            FlatSourceDirectoriesImpl::class.java,
+            SourceProviderFactory(variantServices),
+          )
+          .also { _extras = it }
+
+  override val extraSources: Collection<FlatSourceDirectoriesImpl>
+    get() = _extras ?: emptyList()
 
   override fun getByName(name: String): SourceDirectories.Flat = extras.maybeCreate(name)
 

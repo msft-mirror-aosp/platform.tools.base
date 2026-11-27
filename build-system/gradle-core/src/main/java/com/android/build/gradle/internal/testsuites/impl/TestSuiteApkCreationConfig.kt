@@ -23,6 +23,7 @@ import com.android.build.api.dsl.TestedExtension
 import com.android.build.api.variant.ApkPackaging
 import com.android.build.api.variant.ComponentIdentity
 import com.android.build.api.variant.InternalSources
+import com.android.build.api.variant.SourceDirectories
 import com.android.build.api.variant.impl.AndroidResourcesImpl
 import com.android.build.api.variant.impl.ApkPackagingImpl
 import com.android.build.api.variant.impl.FlatSourceDirectoriesImpl
@@ -246,6 +247,27 @@ class TestSuiteSources(val delegate: InternalSources, val sourceContainer: TestS
   override val resources: FlatSourceDirectoriesImpl?
     get() = (sourceContainer.source as? TestApkTestSuiteSourceSet)?.resources
 
+  override val baselineProfiles: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val aidl: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val renderscript: FlatSourceDirectoriesImpl?
+    get() = null
+
+  override val shaders: LayeredSourceDirectoriesImpl?
+    get() = null
+
+  override val mlModels: LayeredSourceDirectoriesImpl?
+    get() = null
+
+  override val extraSources: Collection<FlatSourceDirectoriesImpl>
+    get() = emptyList()
+
+  override fun getByName(name: String): SourceDirectories.Flat =
+    throw UnsupportedOperationException("Custom source directories ($name) are not supported on test suites.")
+
   override fun java(action: (FlatSourceDirectoriesImpl) -> Unit) {
     java?.let(action)
   }
@@ -269,6 +291,16 @@ class TestSuiteSources(val delegate: InternalSources, val sourceContainer: TestS
   override fun resources(action: (FlatSourceDirectoriesImpl) -> Unit) {
     resources?.let(action)
   }
+
+  override fun baselineProfiles(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun aidl(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun renderscript(action: (FlatSourceDirectoriesImpl) -> Unit) {}
+
+  override fun shaders(action: (LayeredSourceDirectoriesImpl) -> Unit) {}
+
+  override fun mlModels(action: (LayeredSourceDirectoriesImpl) -> Unit) {}
 }
 
 class TestSuitePathHelper(

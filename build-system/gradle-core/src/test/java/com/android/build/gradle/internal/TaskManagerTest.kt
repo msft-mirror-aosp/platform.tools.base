@@ -4,10 +4,12 @@ import com.android.build.api.artifact.ScopedArtifact
 import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.artifact.impl.InternalScopedArtifacts
 import com.android.build.api.component.impl.KmpHostTestImpl
+import com.android.build.api.variant.InternalLibrarySources
 import com.android.build.api.variant.InternalSources
 import com.android.build.api.variant.Packaging
 import com.android.build.api.variant.ScopedArtifacts
 import com.android.build.api.variant.impl.DirectoryEntry
+import com.android.build.api.variant.impl.FlatSourceDirectoriesImpl
 import com.android.build.api.variant.impl.LayeredSourceDirectoriesImpl
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.HostTestCreationConfig
@@ -360,6 +362,197 @@ class TaskManagerTest {
     verify(generatedAssetEntry).makeDependentOf(assetGenTask)
     verify(staticAssetEntry, never()).makeDependentOf(assetGenTask)
     verify(internalGeneratedEntry, never()).makeDependentOf(assetGenTask)
+  }
+
+  @Test
+  fun testCreateAnchorTasksRegistersRemainingGeneratedSourcesOnSourceGenTask() {
+    val (sourceGenAction, mockSources, _) =
+      runCreateAnchorTasksForSourceGen(
+        aidlEnabled = true,
+        renderScriptEnabled = true,
+        shadersEnabled = true,
+        mlModelBindingEnabled = true,
+      )
+
+    fun mockEntry(isUserAdded: Boolean, isGenerated: Boolean): DirectoryEntry =
+      mock<DirectoryEntry>(lenient = true).also {
+        whenever(it.isUserAdded).thenReturn(isUserAdded)
+        whenever(it.isGenerated).thenReturn(isGenerated)
+      }
+
+    fun mockFlatSources(vararg entries: DirectoryEntry): FlatSourceDirectoriesImpl =
+      mock<FlatSourceDirectoriesImpl>(lenient = true).also { dir ->
+        doAnswer { invocation ->
+            val action = invocation.getArgument<(DirectoryEntry) -> Unit>(0)
+            entries.forEach(action)
+            null
+          }
+          .whenever(dir)
+          .forAllSources(any())
+      }
+
+    fun mockLayeredSources(vararg entries: DirectoryEntry): LayeredSourceDirectoriesImpl =
+      mock<LayeredSourceDirectoriesImpl>(lenient = true).also { dir ->
+        doAnswer { invocation ->
+            val action = invocation.getArgument<(DirectoryEntry) -> Unit>(0)
+            entries.forEach(action)
+            null
+          }
+          .whenever(dir)
+          .forAllSources(any())
+      }
+
+    val generatedResources = mockEntry(isUserAdded = true, isGenerated = true)
+    val staticResources = mockEntry(isUserAdded = true, isGenerated = false)
+    val generatedJniLibs = mockEntry(isUserAdded = true, isGenerated = true)
+    val generatedBaselineProfiles = mockEntry(isUserAdded = true, isGenerated = true)
+    val generatedKeepRules = mockEntry(isUserAdded = true, isGenerated = true)
+    val generatedAidl = mockEntry(isUserAdded = true, isGenerated = true)
+    val generatedRenderscript = mockEntry(isUserAdded = true, isGenerated = true)
+    val generatedShaders = mockEntry(isUserAdded = true, isGenerated = true)
+    val generatedMlModels = mockEntry(isUserAdded = true, isGenerated = true)
+
+    val resourcesSources = mockFlatSources(generatedResources, staticResources)
+    val jniLibsSources = mockLayeredSources(generatedJniLibs)
+    val baselineProfilesSources = mockFlatSources(generatedBaselineProfiles)
+    val keepRulesSources = mockFlatSources(generatedKeepRules)
+    val aidlSources = mockFlatSources(generatedAidl)
+    val renderscriptSources = mockFlatSources(generatedRenderscript)
+    val shadersSources = mockLayeredSources(generatedShaders)
+    val mlModelsSources = mockLayeredSources(generatedMlModels)
+
+    whenever(mockSources.resources).thenReturn(resourcesSources)
+    whenever(mockSources.jniLibs).thenReturn(jniLibsSources)
+    whenever(mockSources.baselineProfiles).thenReturn(baselineProfilesSources)
+    whenever(mockSources.keepRules).thenReturn(keepRulesSources)
+    whenever(mockSources.aidl).thenReturn(aidlSources)
+    whenever(mockSources.renderscript).thenReturn(renderscriptSources)
+    whenever(mockSources.shaders).thenReturn(shadersSources)
+    whenever(mockSources.mlModels).thenReturn(mlModelsSources)
+
+    val sourceGenTask = mock<Task>()
+    sourceGenAction.execute(sourceGenTask)
+
+    verify(generatedResources).makeDependentOf(sourceGenTask)
+    verify(staticResources, never()).makeDependentOf(sourceGenTask)
+    verify(generatedJniLibs).makeDependentOf(sourceGenTask)
+    verify(generatedBaselineProfiles).makeDependentOf(sourceGenTask)
+    verify(generatedKeepRules).makeDependentOf(sourceGenTask)
+    verify(generatedAidl).makeDependentOf(sourceGenTask)
+    verify(generatedRenderscript).makeDependentOf(sourceGenTask)
+    verify(generatedShaders).makeDependentOf(sourceGenTask)
+    verify(generatedMlModels).makeDependentOf(sourceGenTask)
+  }
+
+  @Test
+  fun testCreateAnchorTasksSkipsDisabledFeatureSources() {
+    val (sourceGenAction, mockSources, _) =
+      runCreateAnchorTasksForSourceGen(
+        aidlEnabled = false,
+        renderScriptEnabled = false,
+        shadersEnabled = false,
+        mlModelBindingEnabled = false,
+      )
+
+    sourceGenAction.execute(mock())
+
+    verify(mockSources, never()).aidl
+    verify(mockSources, never()).renderscript
+    verify(mockSources, never()).shaders
+    verify(mockSources, never()).mlModels
+  }
+
+  @Test
+  fun testCreateAnchorTasksRegistersLibraryAndExtraGeneratedSources() {
+    val mockLibrarySources = mock<InternalLibrarySources>(lenient = true)
+    val (sourceGenAction, _, _) =
+      runCreateAnchorTasksForSourceGen(
+        aidlEnabled = false,
+        renderScriptEnabled = false,
+        shadersEnabled = false,
+        mlModelBindingEnabled = false,
+        mockSources = mockLibrarySources,
+      )
+
+    fun mockEntry(isUserAdded: Boolean, isGenerated: Boolean): DirectoryEntry =
+      mock<DirectoryEntry>(lenient = true).also {
+        whenever(it.isUserAdded).thenReturn(isUserAdded)
+        whenever(it.isGenerated).thenReturn(isGenerated)
+      }
+
+    fun mockFlatSources(vararg entries: DirectoryEntry): FlatSourceDirectoriesImpl =
+      mock<FlatSourceDirectoriesImpl>(lenient = true).also { dir ->
+        doAnswer { invocation ->
+            val action = invocation.getArgument<(DirectoryEntry) -> Unit>(0)
+            entries.forEach(action)
+            null
+          }
+          .whenever(dir)
+          .forAllSources(any())
+      }
+
+    val generatedAarKeepRules = mockEntry(isUserAdded = true, isGenerated = true)
+    val staticAarKeepRules = mockEntry(isUserAdded = true, isGenerated = false)
+    val generatedExtra = mockEntry(isUserAdded = true, isGenerated = true)
+    val staticExtra = mockEntry(isUserAdded = true, isGenerated = false)
+
+    val aarKeepRulesSources = mockFlatSources(generatedAarKeepRules, staticAarKeepRules)
+    val extraSourceDirs = mockFlatSources(generatedExtra, staticExtra)
+    whenever(mockLibrarySources.aarKeepRules).thenReturn(aarKeepRulesSources)
+    whenever(mockLibrarySources.extraSources).thenReturn(listOf(extraSourceDirs))
+
+    val sourceGenTask = mock<Task>()
+    sourceGenAction.execute(sourceGenTask)
+
+    verify(generatedAarKeepRules).makeDependentOf(sourceGenTask)
+    verify(staticAarKeepRules, never()).makeDependentOf(sourceGenTask)
+    verify(generatedExtra).makeDependentOf(sourceGenTask)
+    verify(staticExtra, never()).makeDependentOf(sourceGenTask)
+  }
+
+  private fun runCreateAnchorTasksForSourceGen(
+    aidlEnabled: Boolean,
+    renderScriptEnabled: Boolean,
+    shadersEnabled: Boolean,
+    mlModelBindingEnabled: Boolean,
+    mockSources: InternalSources = mock<InternalSources>(lenient = true),
+  ): Triple<Action<in Task>, InternalSources, ComponentCreationConfig> {
+    val mockProject = mock<Project>()
+    val mockTaskContainer = mock<TaskContainer>()
+    whenever(mockProject.tasks).thenReturn(mockTaskContainer)
+
+    val mockGlobalConfig = mock<GlobalTaskCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS, lenient = true)
+    val taskManager = TestTaskManager(mockProject, mockGlobalConfig)
+    val taskFactoryField = TaskManager::class.java.getDeclaredField("taskFactory")
+    taskFactoryField.isAccessible = true
+    val mockTaskFactory = mock<TaskFactory>()
+    taskFactoryField.set(taskManager, mockTaskFactory)
+
+    lenient().`when`(mockTaskFactory.register(any<TaskCreationAction<*>>())).thenReturn(mock())
+    val sourceGenActionCaptor = argumentCaptor<Action<in Task>>()
+    lenient().`when`(mockTaskFactory.register(eq("generateDebugSources"), sourceGenActionCaptor.capture())).thenReturn(mock())
+    lenient().`when`(mockTaskFactory.register(eq("generateDebugAssets"), any<Action<in Task>>())).thenReturn(mock())
+    lenient().`when`(mockTaskFactory.register(eq("compileDebugSources"), any<Action<in Task>>())).thenReturn(mock())
+
+    val mockGlobal = mock<GlobalTaskCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS, lenient = true)
+    doReturn(GlobalTaskNamesImpl).whenever(mockGlobal).taskNames
+
+    val componentCreationConfig = mock<ComponentCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS, lenient = true)
+    whenever(componentCreationConfig.name).thenReturn("debug")
+    whenever(componentCreationConfig.componentType).thenReturn(ComponentTypeImpl.BASE_APK)
+    doReturn(mockGlobal).whenever(componentCreationConfig).global
+    whenever(componentCreationConfig.computeTaskNameInternal("generate", "Sources")).thenReturn("generateDebugSources")
+    whenever(componentCreationConfig.computeTaskNameInternal("generate", "Assets")).thenReturn("generateDebugAssets")
+    whenever(componentCreationConfig.computeTaskNameInternal("compile", "Sources")).thenReturn("compileDebugSources")
+    whenever(componentCreationConfig.sources).thenReturn(mockSources)
+    whenever(componentCreationConfig.buildFeatures.aidl).thenReturn(aidlEnabled)
+    whenever(componentCreationConfig.buildFeatures.renderScript).thenReturn(renderScriptEnabled)
+    whenever(componentCreationConfig.buildFeatures.shaders).thenReturn(shadersEnabled)
+    whenever(componentCreationConfig.buildFeatures.mlModelBinding).thenReturn(mlModelBindingEnabled)
+
+    taskManager.testCreateAnchorTasks(componentCreationConfig)
+    assertThat(sourceGenActionCaptor.allValues).hasSize(1)
+    return Triple(sourceGenActionCaptor.firstValue, mockSources, componentCreationConfig)
   }
 
   private fun toProjectFile(path: String) = project.layout.projectDirectory.file(path).asFile.absolutePath

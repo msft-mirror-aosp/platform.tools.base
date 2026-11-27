@@ -70,8 +70,10 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test as GradleTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.withSettings
@@ -830,5 +832,51 @@ class TestSuiteImplTest {
         IssueReporter.Type.NAMESPACE_CONFLICT,
         "namespace and testNamespace have the same value (\"com.example.app\"), which is not allowed.",
       )
+  }
+
+  @Test
+  fun testTestSuiteHostJarSourcesDoesNotDelegateVariantSpecificSources() {
+    val delegate = mock(InternalSources::class.java)
+    val flatSource = mock(FlatSourceDirectoriesImpl::class.java)
+    val layeredSource = mock(LayeredSourceDirectoriesImpl::class.java)
+    `when`(delegate.baselineProfiles).thenReturn(flatSource)
+    `when`(delegate.keepRules).thenReturn(flatSource)
+    `when`(delegate.aidl).thenReturn(flatSource)
+    `when`(delegate.renderscript).thenReturn(flatSource)
+    `when`(delegate.shaders).thenReturn(layeredSource)
+    `when`(delegate.mlModels).thenReturn(layeredSource)
+    `when`(delegate.extraSources).thenReturn(listOf(flatSource))
+
+    val apkSourceContainer = mock(TestSuiteSourceContainer::class.java)
+    `when`(apkSourceContainer.source).thenReturn(mock(TestApkTestSuiteSourceSet::class.java))
+    val apkSuiteSources = TestSuiteSources(delegate, apkSourceContainer)
+
+    val hostJarSourceContainer = mock(TestSuiteSourceContainer::class.java)
+    `when`(hostJarSourceContainer.source).thenReturn(mock(HostJarTestSuiteSourceSet::class.java))
+    val hostJarSources = TestSuiteHostJarSources(delegate, hostJarSourceContainer)
+
+    for (suiteSources in listOf(apkSuiteSources, hostJarSources)) {
+      assertThat(suiteSources.baselineProfiles).isNull()
+      assertThat(suiteSources.aidl).isNull()
+      assertThat(suiteSources.renderscript).isNull()
+      assertThat(suiteSources.shaders).isNull()
+      assertThat(suiteSources.mlModels).isNull()
+      assertThat(suiteSources.extraSources).isEmpty()
+      assertThrows(UnsupportedOperationException::class.java) { suiteSources.getByName("custom") }
+      verify(delegate, never()).getByName(any())
+
+      var callbackInvoked = false
+      suiteSources.baselineProfiles { callbackInvoked = true }
+      suiteSources.aidl { callbackInvoked = true }
+      suiteSources.renderscript { callbackInvoked = true }
+      suiteSources.shaders { callbackInvoked = true }
+      suiteSources.mlModels { callbackInvoked = true }
+      assertThat(callbackInvoked).isFalse()
+    }
+
+    assertThat(hostJarSources.keepRules).isNull()
+    var hostJarKeepRulesCallbackInvoked = false
+    hostJarSources.keepRules { hostJarKeepRulesCallbackInvoked = true }
+    assertThat(hostJarKeepRulesCallbackInvoked).isFalse()
   }
 }

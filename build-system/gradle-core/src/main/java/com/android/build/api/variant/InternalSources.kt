@@ -85,4 +85,8 @@ interface InternalSources : Sources {
 
   /** DO NOT USE, this is public for model support only. */
   val variantSourceProvider: DefaultAndroidSourceSet?
+
+  /** Custom source directories registered via [Sources.getByName], or empty if none. */
+  val extraSources: Collection<FlatSourceDirectoriesImpl>
+    get() = emptyList()
 }

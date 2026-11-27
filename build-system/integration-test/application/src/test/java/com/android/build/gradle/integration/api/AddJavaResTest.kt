@@ -68,6 +68,11 @@ class AddJavaResTest(private val callbackType: Class<out PluginCallback>) {
     val result = builtProject.executor.run(":app:mergeDebugJavaResource")
     Truth.assertThat(result.didWorkTasks).contains(":app:writeDebugJavaResources")
 
+    if (callbackType == AddJavaResourcesWithSourceApiCallback::class.java) {
+      val sourceGenResult = builtProject.executor.run(":app:clean", ":app:generateDebugSources")
+      Truth.assertThat(sourceGenResult.didWorkTasks).contains(":app:writeDebugJavaResources")
+    }
+
     // additional checks when both APIs are used.
     if (callbackType == AddJavaResourcesWithBothApisCallback::class.java) {
       Truth.assertThat(result.didWorkTasks).contains(":app:writeDebugJavaResourcesWithArtifacts")
