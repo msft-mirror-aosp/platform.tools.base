@@ -41,8 +41,11 @@ import com.android.build.gradle.internal.computeAvdName
 import com.android.build.gradle.internal.coverage.CoverageClassListTask
 import com.android.build.gradle.internal.coverage.JacocoConfigurations
 import com.android.build.gradle.internal.coverage.NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX
+import com.android.build.gradle.internal.coverage.ON_DEVICE_COVERAGE_HITS_FILE
+import com.android.build.gradle.internal.coverage.ON_DEVICE_COVERAGE_METADATA_FILE
 import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction
 import com.android.build.gradle.internal.coverage.filterValidJacocoCoverageFiles
+import com.android.build.gradle.internal.coverage.findOnDeviceCoverageFiles
 import com.android.build.gradle.internal.coverage.getTestSuiteJacocoVersion
 import com.android.build.gradle.internal.dsl.ManagedVirtualDevice
 import com.android.build.gradle.internal.initialize
@@ -114,7 +117,6 @@ import org.gradle.api.file.FileCollection
 import org.gradle.api.file.FileSystemLocation
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.internal.tasks.testing.filter.DefaultTestFilter
-import org.gradle.api.logging.Logging
 import org.gradle.api.plugins.JavaBasePlugin
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
@@ -456,11 +458,14 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
               "${device.name}_$index",
               numShards = devicesAcquired,
               shardIndex = index,
+              apiLevel = { device.sdkVersion },
             )
           )
         }
       } else {
-        onlineDevices.add(DeviceTestTarget(onlineDeviceSerials.first(), { DslDeviceConfigProvider(device) }, device.name))
+        onlineDevices.add(
+          DeviceTestTarget(onlineDeviceSerials.first(), { DslDeviceConfigProvider(device) }, device.name, apiLevel = { device.sdkVersion })
+        )
       }
       provisionManagedDevicesAndExecute(iterator, onlineDevices, onDevicesReady)
     }
@@ -655,7 +660,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     var testFailure: VerificationException? = null
     var markdownReport: File? = null
     try {
-      super.executeTests()
+      runJUnitPlatformTests()
     } catch (e: VerificationException) {
       testFailure = e
     } finally {
@@ -734,31 +739,31 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       coverageMetadataFile.writeText(metadataContent)
 
       if (coverageEnabled.getOrElse(false)) {
-        val taskLogger = Logging.getLogger(TestSuiteTestTask::class.java)
         val coverageWarnings = LinkedHashSet(extractNonDebuggableCoverageWarnings(this.logFile.get().asFile))
         if (jacocoAntClasspath.isEmpty) {
-          coverageWarnings.forEach(taskLogger::warn)
-          taskLogger.warn(
+          coverageWarnings.forEach(logger::warn)
+          logger.warn(
             "Test suite '${testSuiteName.get()}' resolves to different JaCoCo versions on host and device. " +
               "Please ensure a single Jacoco version is configured."
           )
         } else {
           try {
             val coverageFiles = mutableListOf<File>()
+            val coverageRootDir = this.coverageDir.get().asFile
 
-            // JaCoCo's execution data of the host and device tests, or the .pb files of the on-device coverage agent.
+            // JaCoCo's execution data of the host and device tests, or complete (.pb metadata + hits) runs of the on-device coverage agent.
             val (pbFiles, rawJacocoFiles) =
-              this.coverageDir
-                .get()
-                .asFile
+              coverageRootDir
                 .walk()
                 .filter { it.isFile && (it.extension == "ec" || it.extension == "exec" || it.extension == "pb") }
                 .toList()
                 .partition { it.extension == "pb" }
-            coverageFiles.addAll(pbFiles)
+            val onDeviceRuns = if (pbFiles.isNotEmpty()) findOnDeviceCoverageFiles(listOf(coverageRootDir)) else emptyList()
+            onDeviceRuns.forEach { coverageFiles.addAll(listOf(it.metadata, it.hits)) }
+            val pairedPbFiles = onDeviceRuns.flatMapTo(mutableSetOf()) { listOf(it.metadata, it.hits) }
+            val hasIncompleteOnDevicePbFiles = pbFiles.any { it !in pairedPbFiles }
             coverageFiles.addAll(filterValidJacocoCoverageFiles(rawJacocoFiles, coverageWarnings::add))
-            coverageWarnings.forEach(taskLogger::warn)
-
+            coverageWarnings.forEach(logger::warn)
             val sourceFolders: List<File> =
               coverageSourceDirectories
                 .getOrElse(emptyList())
@@ -767,6 +772,13 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
                 .distinctBy { it.absolutePath }
 
             if (coverageFiles.isNotEmpty() && coverageReportDir.isPresent) {
+              if (hasIncompleteOnDevicePbFiles) {
+                logger.warn(
+                  "Incomplete on-device coverage data for test suite '${testSuiteName.get()}' (task '$path'): " +
+                    "expected both $ON_DEVICE_COVERAGE_METADATA_FILE and $ON_DEVICE_COVERAGE_HITS_FILE; " +
+                    "partial on-device coverage was skipped."
+                )
+              }
               // Execute using Worker API to isolate Jacoco classpath
               workerExecutor
                 .classLoaderIsolation { classpath -> classpath.classpath.from(jacocoAntClasspath.files) }
@@ -782,15 +794,54 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
                   it.rootProjectName.set(rootProjectName.get())
                   it.rootProjectDir.set(rootProjectDir)
                 }
+            } else if (coverageFiles.isEmpty() && coverageWarnings.none { it.startsWith(NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX) }) {
+              logger.warn(
+                buildNoCoverageWarning(
+                  effectiveEngineInputProperties,
+                  onlineDeviceApiLevels = { onlineDevices.map { it.apiLevel } },
+                  hasIncompleteOnDevicePbFiles = hasIncompleteOnDevicePbFiles,
+                )
+              )
             }
           } catch (e: Exception) {
-            val logger = Logging.getLogger(TestSuiteTestTask::class.java)
             logger.warn("Failed to generate code coverage report: ${e.message}", e)
           }
         }
       }
     }
     testFailure?.let { throw withMarkdownReportLine(it, markdownReport) }
+  }
+
+  internal open fun runJUnitPlatformTests() = super.executeTests()
+
+  internal fun buildNoCoverageWarning(
+    engineInputProperties: Map<String, String> = emptyMap(),
+    onlineDeviceApiLevels: () -> List<Int?> = { emptyList() },
+    hasIncompleteOnDevicePbFiles: Boolean = false,
+  ): String {
+    val prefix = "No code coverage data was collected for test suite '${testSuiteName.get()}' (task '$path')"
+    val onDeviceCoverage = engineInputProperties[COVERAGE_TYPE_KEY] == "ON_THE_FLY"
+    val effectiveMode = executionMode.orNull ?: engineInputProperties[AgpTestSuiteInputParameters.ANDROID_TEST_EXECUTION_MODE.propertyName]
+    val isOrchestrator = effectiveMode?.uppercase(Locale.US) in ORCHESTRATOR_EXECUTION_MODES
+    val clearPackageData =
+      parseInstrumentationArgs(engineInputProperties[INSTRUMENTATION_ARGS_KEY])["clearPackageData"].equals("true", ignoreCase = true)
+    val useTestStorage = engineInputProperties[USE_TEST_STORAGE_SERVICE_KEY].equals("true", ignoreCase = true)
+    val apis by lazy(onlineDeviceApiLevels)
+    val logWarn by lazy { logFile.orNull?.asFile?.let(::extractCoverageWarningFromEngineLog) }
+    return when {
+      isOrchestrator && clearPackageData && onDeviceCoverage ->
+        "$prefix: Android Test Orchestrator with 'clearPackageData=true' clears the app data directory where the on-device coverage agent writes coverage data."
+      isOrchestrator && clearPackageData && !useTestStorage ->
+        "$prefix: Android Test Orchestrator with 'clearPackageData=true' clears coverage data on the device unless 'useTestStorageService=true' is enabled."
+      onDeviceCoverage && apis.isNotEmpty() && apis.all { it != null && it < ON_DEVICE_COVERAGE_MIN_API_LEVEL } ->
+        "$prefix: On-device code coverage requires Android 9 (API $ON_DEVICE_COVERAGE_MIN_API_LEVEL) or higher, but target device runs API ${apis.filterNotNull().max()}."
+      hasIncompleteOnDevicePbFiles ->
+        "$prefix: Incomplete on-device coverage data (expected both $ON_DEVICE_COVERAGE_METADATA_FILE and $ON_DEVICE_COVERAGE_HITS_FILE); the test process may have crashed before dumping coverage."
+      logWarn != null -> "$prefix: $logWarn"
+      hasDeviceTests.getOrElse(false) ->
+        "$prefix. This can happen if no tests ran, the test process crashed before dumping coverage, 'clearPackageData' wiped coverage data on the device, or on-device coverage ran below API $ON_DEVICE_COVERAGE_MIN_API_LEVEL."
+      else -> "$prefix. Ensure that tests executed and the JaCoCo agent was able to write execution data."
+    }
   }
 
   private fun providerToPath(value: Provider<out FileSystemLocation>): String = value.get().asFile.absolutePath
@@ -1690,12 +1741,16 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     val deviceName: String? = null,
     val numShards: Int? = null,
     val shardIndex: Int? = null,
+    apiLevel: (() -> Int)? = null,
   ) {
     /**
      * Read on first use: only app bundle tests and multi-APK (e.g. ABI split) outputs need it, and reading it fails if a connected device
      * went offline.
      */
     val deviceConfigProvider: DeviceConfigProvider by lazy(deviceConfigProvider)
+
+    /** Device API level read lazily without invoking [deviceConfigProvider] (`am get-config`), or `null` if unavailable. */
+    val apiLevel: Int? by lazy { runCatching { apiLevel?.invoke() ?: this.deviceConfigProvider.apiLevel }.getOrNull()?.takeIf { it > 0 } }
   }
 
   /**
@@ -1786,7 +1841,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
     /** Returns the test targets for the [devices] connected through adb. */
     internal fun connectedDeviceTargets(devices: List<DeviceConnector>): List<DeviceTestTarget> = devices.map { device ->
-      DeviceTestTarget(device.serialNumber, { DeviceConfigProviderImpl(device) })
+      DeviceTestTarget(device.serialNumber, { DeviceConfigProviderImpl(device) }, apiLevel = { device.apiLevel })
     }
 
     /**
@@ -1947,6 +2002,34 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       task.rootProjectDir.disallowChanges()
       // Test suite tasks always write the new HTML report, so report.md only needs its own option.
       task.markdownReportEnabled.setDisallowChanges(services.projectOptions[BooleanOption.ENABLE_MARKDOWN_TEST_REPORT])
+    }
+
+    private const val ON_DEVICE_COVERAGE_MIN_API_LEVEL = 28
+    private const val MAX_ENGINE_LOG_WARNING_LENGTH = 500
+    private val ORCHESTRATOR_EXECUTION_MODES = setOf("ANDROIDX_TEST_ORCHESTRATOR", "ANDROID_TEST_ORCHESTRATOR")
+    private val SPECIFIC_COVERAGE_LOG_KEYWORDS = listOf("agent extraction", "teststorageservice")
+    private val NON_FATAL_COVERAGE_LOG_PREFIXES = listOf(NON_DEBUGGABLE_COVERAGE_WARNING_PREFIX, "Failed to remove the coverage class list")
+    private val CONTROL_CHAR_REGEX = Regex("""[\p{Cntrl}]+""")
+
+    internal fun extractCoverageWarningFromEngineLog(logFile: File): String? {
+      if (!logFile.isFile) return null
+      return logFile.useLines { lines ->
+        var fromCoverageLogger = false
+        for (raw in lines) {
+          val line = raw.trim()
+          val msg = (line.removePrefix("WARNING:").takeIf { it != line } ?: line.removePrefix("SEVERE:").takeIf { it != line })?.trim()
+          if (!msg.isNullOrEmpty()) {
+            val isCoverageError =
+              NON_FATAL_COVERAGE_LOG_PREFIXES.none { msg.startsWith(it) } &&
+                (fromCoverageLogger || SPECIFIC_COVERAGE_LOG_KEYWORDS.any { msg.contains(it, ignoreCase = true) })
+            fromCoverageLogger = false
+            if (isCoverageError) return@useLines msg.replace(CONTROL_CHAR_REGEX, " ").trim().take(MAX_ENGINE_LOG_WARNING_LENGTH)
+          } else {
+            fromCoverageLogger = line.contains("CoverageAgentExtractor") || line.contains("AndroidTestCoverageCollector")
+          }
+        }
+        null
+      }
     }
 
     internal fun containsInstrumentationArgKey(rawArgs: String, key: String): Boolean = parseInstrumentationArgs(rawArgs).containsKey(key)

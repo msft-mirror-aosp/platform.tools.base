@@ -19,6 +19,8 @@ package com.android.build.gradle.tasks
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.testsuites.TestEngineInputProperty
 import com.android.build.api.variant.impl.BuiltArtifactsImpl
+import com.android.build.gradle.internal.BuildToolsExecutableInput
+import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction
 import com.android.build.gradle.internal.dsl.ManagedDevices
 import com.android.build.gradle.internal.fixtures.ProjectFactory
 import com.android.build.gradle.internal.resolveTargetDevices
@@ -40,12 +42,18 @@ import java.util.concurrent.ExecutionException
 import java.util.regex.Pattern
 import kotlin.test.assertFailsWith
 import org.gradle.api.InvalidUserDataException
+import org.gradle.api.logging.Logger
 import org.gradle.api.tasks.VerificationException
 import org.gradle.process.CommandLineArgumentProvider
+import org.gradle.workers.WorkQueue
+import org.gradle.workers.WorkerExecutor
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class TestSuiteTestTaskTest {
@@ -145,6 +153,7 @@ class TestSuiteTestTaskTest {
   fun connectedDeviceTargets_offlineDevice_failsOnlyWhenItsConfigIsRead() {
     val onlineDevice = mock<DeviceConnector>()
     whenever(onlineDevice.serialNumber).thenReturn("emulator-5554")
+    whenever(onlineDevice.apiLevel).thenReturn(26)
     val offlineDevice = mock<DeviceConnector>()
     whenever(offlineDevice.serialNumber).thenReturn("emulator-5560")
     whenever(offlineDevice.deviceConfig).thenThrow(DeviceException("device offline"))
@@ -153,6 +162,7 @@ class TestSuiteTestTaskTest {
     val targets = TestSuiteTestTask.connectedDeviceTargets(listOf(onlineDevice, offlineDevice))
 
     assertThat(targets.map { it.serialNumber }).containsExactly("emulator-5554", "emulator-5560").inOrder()
+    assertThat(targets.map { it.apiLevel }).containsExactly(26, null).inOrder()
     assertFailsWith<DeviceException> { targets.last().deviceConfigProvider }
   }
 
@@ -639,6 +649,141 @@ class TestSuiteTestTaskTest {
     assertThat(enrichedProps["runner"]).isEqualTo("junit-jupiter")
     assertThat(enrichedProps["allowBackup"]).isEqualTo("true")
     assertThat(enrichedProps).doesNotContainKey("blankIgnored")
+  }
+
+  @Test
+  fun executeTests_coverageEnabledWithIncompleteOnDeviceFiles_cleansReportDirAndLogsWarning() {
+    val staleReportDir = folder.newFolder("staleReport").apply { resolve("report.xml").writeText("<report/>") }
+    val coverageDir = folder.newFolder("coverage").apply { resolve("stale.ec").writeText("stale") }
+    val task = createConfiguredCoverageTask("testDeviceSuiteDebugTest", coverageDir, staleReportDir)
+    task.onRun = { coverageDir.apply { mkdirs() }.resolve("coverage_hits.pb").writeText("partial") }
+
+    task.executeTests()
+
+    assertThat(staleReportDir.exists()).isFalse()
+    val captor = argumentCaptor<String>()
+    verify(task.testLogger).warn(captor.capture())
+    assertThat(captor.allValues.single())
+      .contains("No code coverage data was collected for test suite 'deviceSuite' (task ':testDeviceSuiteDebugTest'): Incomplete on-device")
+  }
+
+  @Test
+  fun executeTests_nonDebuggablePackageWarning_doesNotLogDuplicateEmptyCoverageWarning() {
+    val reportDir = folder.newFolder("report")
+    val coverageDir = folder.newFolder("coverage")
+    val task = createConfiguredCoverageTask("testNonDebuggableSuiteDebugTest", coverageDir, reportDir)
+    task.onRun = { coverageDir.apply { mkdirs() }.resolve("coverage.ec").writeText("run-as: package not debuggable: com.example.app\n") }
+
+    task.executeTests()
+
+    val captor = argumentCaptor<String>()
+    verify(task.testLogger).warn(captor.capture())
+    assertThat(captor.allValues).containsExactly("Cannot collect code coverage because tested package 'com.example.app' is not debuggable.")
+  }
+
+  @Test
+  fun executeTests_hybridSuiteWithIncompleteOnDevicePbFiles_warnsWhileSubmittingHostCoverage() {
+    val reportDir = folder.newFolder("hybridReport")
+    val coverageDir = folder.newFolder("hybridCoverage")
+    val task = createConfiguredCoverageTask("testHybridSuiteDebugTest", coverageDir, reportDir)
+    val workQueue = mock<WorkQueue>()
+    whenever(task.workerExecutor.classLoaderIsolation(any())).thenReturn(workQueue)
+    task.onRun = {
+      coverageDir.mkdirs()
+      coverageDir.resolve("testHybridSuiteDebugTest.exec").writeText("")
+      coverageDir.resolve("coverage_hits.pb").writeText("partial")
+    }
+
+    task.executeTests()
+
+    verify(workQueue).submit(any<Class<TestSuiteCoverageWorkAction>>(), any())
+    val captor = argumentCaptor<String>()
+    verify(task.testLogger).warn(captor.capture())
+    assertThat(captor.allValues.single()).contains("partial on-device coverage was skipped")
+  }
+
+  @Test
+  fun buildNoCoverageWarning_explainsConfigApiAndFallbackReasons() {
+    assertThat(TestSuiteTestTask.containsInstrumentationArgKey("""foo=bar\\,tests_regex=.*""", "tests_regex")).isTrue()
+    val task = ProjectFactory.project.tasks.register("testSuite", TestSuiteTestTask::class.java).get()
+    task.testSuiteName.set("s")
+    task.hasDeviceTests.set(true)
+    val otf = mapOf("com.android.agp.test.COVERAGE_TYPE" to "ON_THE_FLY")
+    val clear = mapOf("android-test.instrumentation-args" to "clearPackageData=false,clearPackageData=TRUE")
+    val failIfQueried: () -> List<Int?> = { error("API level should not be queried") }
+    assertThat(task.buildNoCoverageWarning(otf, { listOf(26) })).contains("runs API 26")
+    assertThat(task.buildNoCoverageWarning(otf, { listOf(26, 34) })).doesNotContain("runs API")
+    assertThat(task.buildNoCoverageWarning(otf, { listOf(26, null) })).doesNotContain("runs API")
+    assertThat(task.buildNoCoverageWarning(emptyMap(), failIfQueried)).contains("no tests ran")
+    task.executionMode.set("ANDROIDX_TEST_ORCHESTRATOR")
+    assertThat(task.buildNoCoverageWarning(otf + clear, failIfQueried)).contains("clears the app data directory")
+    assertThat(task.buildNoCoverageWarning(clear, failIfQueried)).contains("unless 'useTestStorageService=true' is enabled")
+    assertThat(task.buildNoCoverageWarning(clear + ("android-test.use-test-storage-service" to "true"), failIfQueried))
+      .contains("no tests ran")
+    task.hasDeviceTests.set(false)
+    assertThat(task.buildNoCoverageWarning(clear + ("android-test.use-test-storage-service" to "true"), failIfQueried))
+      .contains("JaCoCo agent")
+  }
+
+  @Test
+  fun extractCoverageWarningFromEngineLog_prioritizesCoverageErrors() {
+    val log = folder.newFile("engine.log")
+    log.writeText(
+      """
+      Nov 18, 2026 4:40:00 AM com.android.tools.androidtest.testengine.collector.AndroidAdditionalTestOutputCollector pullDirectory
+      WARNING: Failed to list /sdcard/Android/media/com.example.coverage/additional_test_output
+      Nov 18, 2026 4:40:01 AM com.android.tools.androidtest.testengine.collector.AndroidTestCoverageCollector removeClassList
+      WARNING: Failed to remove the coverage class list from device.
+      """
+        .trimIndent()
+    )
+    assertThat(TestSuiteTestTask.extractCoverageWarningFromEngineLog(log)).isNull()
+
+    log.writeText(
+      """
+      Nov 18, 2026 4:40:01 AM com.android.tools.androidtest.testengine.collector.CoverageAgentExtractor extractAgentIfNeeded
+      WARNING: Cannot collect code coverage because tested package 'com.example.app' is not debuggable.
+      Nov 18, 2026 4:40:02 AM com.android.tools.androidtest.testengine.collector.CoverageAgentExtractor extractAgentIfNeeded
+      SEVERE: Extraction Failed - ${"\u001B"}[31mCould not resolve data directory via run-as.
+      """
+        .trimIndent()
+    )
+    assertThat(TestSuiteTestTask.extractCoverageWarningFromEngineLog(log))
+      .isEqualTo("Extraction Failed -  [31mCould not resolve data directory via run-as.")
+    log.writeText("WARNING: useTestStorageService is requested but TestStorageService is not installed on device.")
+    assertThat(TestSuiteTestTask.extractCoverageWarningFromEngineLog(log)).contains("TestStorageService is not installed")
+  }
+
+  private fun createConfiguredCoverageTask(taskName: String, coverageDir: File, reportDir: File): NoOpTestSuiteTestTask {
+    val project = ProjectFactory.project
+    return project.tasks.register(taskName, NoOpTestSuiteTestTask::class.java).get().also { task ->
+      task.resultsDir.set(folder.newFolder())
+      task.reports.html.outputLocation.set(folder.newFolder())
+      task.coverageDir.set(coverageDir)
+      task.coverageReportDir.set(reportDir)
+      task.coverageEnabled.set(true)
+      task.jacocoAntClasspath.from(folder.newFile())
+      task.modulePath.set(":app")
+      task.testedVariantName.set("debug")
+      task.testSuiteName.set("deviceSuite")
+      task.testSuiteTarget.set("device")
+      task.engineInputPropertiesFiles.set(folder.newFile())
+      task.julConfigurationFile.set(folder.newFile())
+      task.logFile.set(folder.newFile())
+      task.streamingOutputFile.set(folder.newFile())
+      whenever(task.buildTools.adbExecutable()).thenReturn(project.layout.file(project.providers.provider { folder.newFile() }))
+    }
+  }
+
+  abstract class NoOpTestSuiteTestTask : TestSuiteTestTask() {
+    override val buildTools: BuildToolsExecutableInput = mock()
+    override val workerExecutor: WorkerExecutor = mock()
+    val testLogger: Logger = mock()
+    var onRun: () -> Unit = {}
+
+    override fun getLogger(): Logger = testLogger
+
+    override fun runJUnitPlatformTests() = onRun()
   }
 
   /** Finds no device, as when none is connected. */
