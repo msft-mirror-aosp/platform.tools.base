@@ -315,7 +315,7 @@ public class FrameworkResourceRepositoryTest {
   @Test
   public void testLoadingOverlayFromSourcesAndJar() throws Exception {
     Path frameworkResJar = getFrameworkResJar();
-    String overlay = "AvoidAppsInCutoutOverlay";
+    String overlay = "NoCutoutOverlay";
     for (Set<String> languages : Arrays.asList(ImmutableSet.<String>of(), ImmutableSet.of("fr", "de"), null)) {
       long loadTimeFromSources = 0;
       long loadTimeFromJar = 0;
