@@ -1,7 +1,7 @@
 #buildifier: disable=module-docstring
-BASE_VERSION = "32.6.0-alpha07"
-BUILD_VERSION = "9.6.0-alpha07"
-COMMANDLINE_TOOLS_VERSION = "25.0-alpha01"
+BASE_VERSION = "32.6.0-alpha08"
+BUILD_VERSION = "9.6.0-alpha08"
+COMMANDLINE_TOOLS_VERSION = "24.0"
 
 # This is used to define
 # - for Android Studio RC/Stable builds when IS_AGP_RELEASE_BRANCH
