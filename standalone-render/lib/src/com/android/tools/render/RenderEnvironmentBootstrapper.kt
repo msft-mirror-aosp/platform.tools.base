@@ -16,11 +16,14 @@
 
 package com.android.tools.render
 
+import com.android.SdkConstants
 import com.android.ide.common.rendering.api.ResourceNamespace
 import com.android.ide.common.rendering.api.SessionParams
 import com.android.ide.common.resources.configuration.FolderConfiguration
 import com.android.resources.ResourceType
 import com.android.sdklib.AndroidVersion
+import com.android.sdklib.AndroidVersionUtil
+import com.android.sdklib.SdkVersionInfo
 import com.android.tools.configurations.Configuration
 import com.android.tools.configurations.Wallpaper
 import com.android.tools.module.ModuleKey
@@ -41,9 +44,73 @@ import com.android.tools.sdk.AndroidPlatform
 import com.android.tools.sdk.AndroidSdkData
 import com.intellij.openapi.util.Disposer
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
+import java.util.Properties
 import java.util.TimeZone
 import java.util.logging.Logger
+
+private val logger = Logger.getLogger(RenderEnvironmentBootstrapper::class.java.name)
+
+/**
+ * Resolves the bundled Layoutlib [AndroidVersion] from `<layoutlibPath>/build.prop`, falling back to [SdkVersionInfo.HIGHEST_SUPPORTED_API]
+ * if missing or unreadable.
+ */
+internal fun resolveLayoutlibAndroidVersion(layoutlibPath: String): AndroidVersion {
+  val fallback = AndroidVersion(SdkVersionInfo.HIGHEST_SUPPORTED_API, null)
+  if (layoutlibPath.isBlank()) {
+    logger.fine("Layoutlib path is blank; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}")
+    return fallback
+  }
+
+  val buildPropPath =
+    try {
+      Path.of(layoutlibPath, SdkConstants.FN_BUILD_PROP)
+    } catch (e: InvalidPathException) {
+      logger.warning("Invalid layoutlib path '$layoutlibPath'; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}: ${e.message}")
+      return fallback
+    }
+
+  if (!Files.isRegularFile(buildPropPath)) {
+    logger.warning("Layoutlib build.prop not found at $buildPropPath; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}")
+    return fallback
+  }
+
+  val properties =
+    try {
+      Properties().apply { Files.newInputStream(buildPropPath).use { load(it) } }
+    } catch (e: IOException) {
+      logger.warning(
+        "Failed to read layoutlib build.prop at $buildPropPath; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}: ${e.message}"
+      )
+      return fallback
+    } catch (e: IllegalArgumentException) {
+      logger.warning(
+        "Malformed layoutlib build.prop at $buildPropPath; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}: ${e.message}"
+      )
+      return fallback
+    }
+
+  val propertyMap = properties.stringPropertyNames().associateWith { properties.getProperty(it).trim() }.filterValues { it.isNotEmpty() }
+  val resolved =
+    try {
+      AndroidVersionUtil.androidVersionFromDeviceProperties(propertyMap)?.takeIf { it.androidApiLevel.majorVersion > 0 }
+    } catch (e: IllegalArgumentException) {
+      logger.warning(
+        "Malformed layoutlib build.prop at $buildPropPath; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}: ${e.message}"
+      )
+      return fallback
+    }
+
+  if (resolved == null) {
+    logger.warning("Invalid or missing Android SDK version in $buildPropPath; falling back to API ${SdkVersionInfo.HIGHEST_SUPPORTED_API}")
+    return fallback
+  }
+
+  return resolved
+}
 
 /** Bootstraps the Layoutlib and IntelliJ environment required for standalone rendering. */
 class RenderEnvironmentBootstrapper
@@ -59,8 +126,6 @@ constructor(
   private val rClassJars: List<String> = emptyList(),
   private val manifest: RenderModelManifest? = null,
 ) {
-  private val logger = Logger.getLogger(RenderEnvironmentBootstrapper::class.java.name)
-
   /** Initializes the environment and returns a configured [Renderer]. */
   fun bootstrap(): Renderer {
     TimeZone.getDefault()
@@ -89,7 +154,7 @@ constructor(
         apkResourcesRepo
       }
 
-    val androidVersion = AndroidVersion(33)
+    val androidVersion = resolveLayoutlibAndroidVersion(layoutlibPath)
     val androidTarget = StandaloneAndroidTarget(androidVersion)
     val androidModuleInfo = StandaloneModuleInfo(namespace, androidVersion)
 
