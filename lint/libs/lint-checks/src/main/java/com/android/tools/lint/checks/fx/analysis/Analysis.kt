@@ -1243,15 +1243,7 @@ internal open class Analysis<FX : Any>(
       is Type.Sym.Invoke -> {
         val (recv, recvFx) = instType(rec, t.receiver)
         val (args, argsFx) = instTypes(rec, t.args)
-        val (ans, fx) = applyType(rec, recv to recvFx.subst!!, t.method, args to argsFx.subst!!, null)
-        Result(
-          ans,
-          Instantiation(
-            with(effectLattice) { recvFx.result join argsFx.result join fx.result },
-            with(possibilityLattice<ConstraintFailure<FX>>()) { recvFx.errors join argsFx.errors join fx.errors },
-            fx.subst,
-          ),
-        )
+        applyType(rec, recv to recvFx.subst!!, t.method, args to argsFx.subst!!, null)
       }
       is Type.Union -> t.cases.joinedOver(instantiationLattice) { instType(rec, it) }
       is Type.Application -> {

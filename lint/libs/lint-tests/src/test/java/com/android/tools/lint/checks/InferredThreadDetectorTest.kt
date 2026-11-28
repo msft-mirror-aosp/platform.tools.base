@@ -2465,6 +2465,63 @@ class InferredThreadDetectorTest : AbstractCheckTest() {
       .expectClean()
   }
 
+  fun `test wrapper using argument is not blamed for argument call`() {
+    // `wrap` invokes a method on, and passes, the result of `query(c)`. Neither should re-emit `query(c)`'s effect.
+    lint()
+      .files(
+        kotlin(
+            """
+            package test.pkg
+            import androidx.annotation.UiThread
+            import androidx.annotation.WorkerThread
+
+            interface Box { fun pure() }
+            interface Sink { fun accept(b: Box) }
+            interface Client { @WorkerThread fun make(): Box }
+            fun query(c: Client): Box = c.make()
+            fun wrap(s: Sink, b: Box) { b.pure(); s.accept(b) }
+            @UiThread fun test(s: Sink, c: Client) = wrap(s, query(c))
+            """
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/Box.kt:10: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+        @UiThread fun test(s: Sink, c: Client) = wrap(s, query(c))
+                                                         ~~~~~~~~
+        1 error
+        """
+          .trimIndent()
+      )
+  }
+
+  fun `test argument call does not fail annotated wrapper's constraint`() {
+    // `wrap` may run from any thread, where `b.pure()` is fine. What `make` requires is of `query(c)` alone, which `test` may call.
+    lint()
+      .files(
+        kotlin(
+            """
+            package test.pkg
+            import androidx.annotation.AnyThread
+            import androidx.annotation.UiThread
+
+            interface Box { fun pure() }
+            interface Client { @UiThread fun make(): Box }
+            fun query(c: Client): Box = c.make()
+            @AnyThread fun wrap(b: Box) = b.pure()
+            @UiThread fun test(c: Client) = wrap(query(c))
+            """
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expectClean()
+  }
+
   fun `test nested calls to the same method keep their arguments apart`() {
     lint()
       .files(
