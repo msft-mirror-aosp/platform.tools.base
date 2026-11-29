@@ -253,4 +253,14 @@ class InstrumenterTestTarget {
         }
         return result;
     }
+
+    // Like parseUnlessEmpty(), but the try block starts in the middle of a
+    // line, at the first call, so there's no line number at its start.
+    static int parseUnlessNull(String text) {
+        try {
+            return text == null ? 0 : Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
 }

@@ -826,6 +826,10 @@ bool Instrumenter::InstrumentMethod(
          instr = (instr == block.region.last) ? nullptr : instr->next) {
       instr_to_block_id[instr] = block_id;
     }
+    // The probe is right before the block when the block starts with the code
+    // that the probe goes before.
+    instr_to_block_id[load_id] = block_id;
+    instr_to_block_id[call_mark] = block_id;
   }
 
   // Nothing left to report: leave the method uninstrumented.
@@ -878,7 +882,7 @@ bool Instrumenter::InstrumentMethod(
 
   // Returns the block of `target`, if it has a probe. Slicer leaves a label out
   // of every block when a try block starts right after it, so this goes on to
-  // the first bytecode after such a label.
+  // the first bytecode after such a label, which can be the probe of the block.
   auto target_block_id =
       [&instr_to_block_id](
           lir::Instruction* target) -> std::optional<uint32_t> {

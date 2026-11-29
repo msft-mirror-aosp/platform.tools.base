@@ -261,6 +261,9 @@ struct TargetShapes {
   // The condition of parseUnlessEmpty() branches to a label right before the
   // start of a try block, and the line number of the code after it.
   bool try_block_with_line_at_target = false;
+  // The same in parseUnlessNull(), but with the call right after the start,
+  // so that the probe of the block goes before the block.
+  bool try_block_without_line_at_target = false;
   // The condition of describeUnlessLast() branches to a move, and then the
   // label of the return.
   bool only_a_move_at_target = false;
@@ -315,6 +318,13 @@ class TargetShapeRecorder : public IFilter {
       TargetShape().try_block_with_line_at_target =
           dynamic_cast<lir::TryBlockBegin*>(after_target) != nullptr &&
           dynamic_cast<lir::DbgInfoAnnotation*>(after_target->next) != nullptr;
+    } else if (name == "parseUnlessNull") {
+      lir::Instruction* after_target = target->next;
+      auto* call = dynamic_cast<lir::TryBlockBegin*>(after_target) != nullptr
+                       ? dynamic_cast<lir::Bytecode*>(after_target->next)
+                       : nullptr;
+      TargetShape().try_block_without_line_at_target =
+          call != nullptr && call->opcode == dex::OP_INVOKE_STATIC;
     } else if (name == "describeUnlessLast") {
       auto* move = dynamic_cast<lir::Bytecode*>(NextBytecodeOrLabel(target));
       TargetShape().only_a_move_at_target =
@@ -1193,6 +1203,24 @@ TEST(InstrumenterTest, BranchToTheStartOfATryBlockKeepsItsSuccessor) {
   const std::set<uint32_t> successors = Successors(*condition);
   EXPECT_EQ(successors.size(), 2u);
   EXPECT_EQ(successors.count(parse->block_id()), 1u);
+}
+
+TEST(InstrumenterTest,
+     BranchToTheStartOfATryBlockWithoutLineKeepsItsSuccessor) {
+  // In parseUnlessNull(), the try block starts at the call, so the probe of
+  // its block is right before the block. The blocks are the condition, the 0,
+  // the call and the return, all on the same line.
+  const proto::MethodMetadata* method = InstrumentedMethod("parseUnlessNull");
+  ASSERT_NE(method, nullptr);
+  ASSERT_TRUE(TargetShape().try_block_without_line_at_target)
+      << "the try block of parseUnlessNull() doesn't start with the call, "
+         "right at the target of its condition, anymore";
+  ASSERT_GE(method->blocks_size(), 3);
+  const proto::BlockMetadata& condition = method->blocks(0);
+  EXPECT_EQ(condition.branch_count(), 2u);
+  EXPECT_EQ(Successors(condition),
+            (std::set<uint32_t>{method->blocks(1).block_id(),
+                                method->blocks(2).block_id()}));
 }
 
 TEST(InstrumenterTest, BranchToCodeWithoutProbeDoesNotGetTheBlockAfterIt) {
