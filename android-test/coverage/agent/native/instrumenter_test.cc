@@ -71,6 +71,13 @@ constexpr int kTryWithResourcesReadLine = 212;
 // The cast of castLength(), and the cast on the first line of castFirst().
 constexpr int kCastLine = 224;
 constexpr int kFirstLineCastLine = 229;
+// The condition of parseUnlessEmpty(), and the call at the start of its try
+// block, where the condition branches to.
+constexpr int kTryTargetConditionLine = 236;
+constexpr int kTryTargetParseLine = 240;
+// The condition of describeUnlessLast(), and its return.
+constexpr int kMoveTargetConditionLine = 249;
+constexpr int kMoveTargetReturnLine = 254;
 // Lines of InstrumenterTestKotlinTarget.kt: the call in namedArguments() and
 // its named arguments, and the same in namedArgumentsInCondition().
 constexpr int kNamedArgumentsCallLine = 202;
@@ -248,6 +255,76 @@ class Api21ShapeRecorder : public IFilter {
 };
 
 REGISTER_NON_KOTLIN_FILTER(Api21ShapeRecorder)
+
+// What d8 generated in the other target classes, which their tests rely on.
+struct TargetShapes {
+  // The condition of parseUnlessEmpty() branches to a label right before the
+  // start of a try block, and the line number of the code after it.
+  bool try_block_with_line_at_target = false;
+  // The condition of describeUnlessLast() branches to a move, and then the
+  // label of the return.
+  bool only_a_move_at_target = false;
+};
+
+TargetShapes& TargetShape() {
+  static TargetShapes shapes;
+  return shapes;
+}
+
+// Returns the label that the first if-* instruction of `code_ir` branches to,
+// or nullptr.
+lir::Label* FirstIfTarget(const lir::CodeIr& code_ir) {
+  auto* branch = dynamic_cast<lir::Bytecode*>(FirstIf(code_ir));
+  if (branch == nullptr) {
+    return nullptr;
+  }
+  for (auto* operand : branch->operands) {
+    if (auto* code_loc = dynamic_cast<lir::CodeLocation*>(operand)) {
+      return code_loc->label;
+    }
+  }
+  return nullptr;
+}
+
+// Returns the first bytecode or label after `instr`, or nullptr.
+lir::Instruction* NextBytecodeOrLabel(lir::Instruction* instr) {
+  for (instr = instr->next; instr != nullptr; instr = instr->next) {
+    if (dynamic_cast<lir::Bytecode*>(instr) != nullptr ||
+        dynamic_cast<lir::Label*>(instr) != nullptr) {
+      return instr;
+    }
+  }
+  return nullptr;
+}
+
+// Records the TargetShapes, and filters nothing.
+class TargetShapeRecorder : public IFilter {
+ public:
+  void Filter(const FilterContext& context, ir::EncodedMethod* ir_method,
+              lir::CodeIr& code_ir, FilterOutput& output) override {
+    if (context.class_name != kTargetClass) {
+      return;
+    }
+    lir::Label* target = FirstIfTarget(code_ir);
+    if (target == nullptr) {
+      return;
+    }
+    std::string_view name = ir_method->decl->name->c_str();
+    if (name == "parseUnlessEmpty") {
+      lir::Instruction* after_target = target->next;
+      TargetShape().try_block_with_line_at_target =
+          dynamic_cast<lir::TryBlockBegin*>(after_target) != nullptr &&
+          dynamic_cast<lir::DbgInfoAnnotation*>(after_target->next) != nullptr;
+    } else if (name == "describeUnlessLast") {
+      auto* move = dynamic_cast<lir::Bytecode*>(NextBytecodeOrLabel(target));
+      TargetShape().only_a_move_at_target =
+          move != nullptr && move->opcode == dex::OP_MOVE_OBJECT &&
+          dynamic_cast<lir::Label*>(NextBytecodeOrLabel(move)) != nullptr;
+    }
+  }
+};
+
+REGISTER_FILTER(TargetShapeRecorder)
 
 // Instruments the target classes once and returns their metadata.
 const proto::CoverageMetadata& Metadata() {
@@ -1097,6 +1174,42 @@ TEST(InstrumenterTest, LineWithoutCodeInTheClassFilesCanBeTheFirstLine) {
       InstrumentedMethod("namedArgumentsInCondition", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
   EXPECT_EQ(InstructionsOnLine(*method, kConditionIfLine), 1u);
+}
+
+TEST(InstrumenterTest, BranchToTheStartOfATryBlockKeepsItsSuccessor) {
+  // Slicer leaves a label out of every block when a try block starts right
+  // after it, as at the target of the condition of parseUnlessEmpty().
+  const proto::MethodMetadata* method = InstrumentedMethod("parseUnlessEmpty");
+  ASSERT_NE(method, nullptr);
+  ASSERT_TRUE(TargetShape().try_block_with_line_at_target)
+      << "d8 doesn't start the try block of parseUnlessEmpty() at the target "
+         "of its condition anymore";
+  const proto::BlockMetadata* condition =
+      BlockAt(*method, kTryTargetConditionLine);
+  const proto::BlockMetadata* parse = BlockAt(*method, kTryTargetParseLine);
+  ASSERT_NE(condition, nullptr);
+  ASSERT_NE(parse, nullptr);
+  EXPECT_EQ(condition->branch_count(), 2u);
+  const std::set<uint32_t> successors = Successors(*condition);
+  EXPECT_EQ(successors.size(), 2u);
+  EXPECT_EQ(successors.count(parse->block_id()), 1u);
+}
+
+TEST(InstrumenterTest, BranchToCodeWithoutProbeDoesNotGetTheBlockAfterIt) {
+  // The else branch of describeUnlessLast() only copies a value, so its block
+  // has no probe, and the return after it isn't a successor of the condition.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("describeUnlessLast");
+  ASSERT_NE(method, nullptr);
+  ASSERT_TRUE(TargetShape().only_a_move_at_target)
+      << "the else branch of describeUnlessLast() isn't only a move anymore";
+  const proto::BlockMetadata* condition =
+      BlockAt(*method, kMoveTargetConditionLine);
+  const proto::BlockMetadata* result = BlockAt(*method, kMoveTargetReturnLine);
+  ASSERT_NE(condition, nullptr);
+  ASSERT_NE(result, nullptr);
+  EXPECT_EQ(condition->branch_count(), 2u);
+  EXPECT_EQ(Successors(*condition).count(result->block_id()), 0u);
 }
 
 TEST(InstrumenterTest, IsSuspendFunctionOrLambda) {

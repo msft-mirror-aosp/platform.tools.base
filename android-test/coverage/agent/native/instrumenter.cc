@@ -876,6 +876,24 @@ bool Instrumenter::InstrumentMethod(
     std::sort(pb.line_counts.begin(), added_end);
   }
 
+  // Returns the block of `target`, if it has a probe. Slicer leaves a label out
+  // of every block when a try block starts right after it, so this goes on to
+  // the first bytecode after such a label.
+  auto target_block_id =
+      [&instr_to_block_id](
+          lir::Instruction* target) -> std::optional<uint32_t> {
+    for (auto* instr = target; instr != nullptr; instr = instr->next) {
+      auto it = instr_to_block_id.find(instr);
+      if (it != instr_to_block_id.end()) {
+        return it->second;
+      }
+      if (dynamic_cast<lir::Bytecode*>(instr) != nullptr) {
+        return std::nullopt;
+      }
+    }
+    return std::nullopt;
+  };
+
   // Pass 2: Resolve successor block IDs for each pending block in the control flow graph
   for (size_t i = 0; i < pending_blocks.size(); ++i) {
     auto& pb = pending_blocks[i];
@@ -893,9 +911,8 @@ bool Instrumenter::InstrumentMethod(
       // A filter replaced this block's branches: the successors are exactly
       // the blocks containing the replacement targets.
       for (auto* target : *pb.replaced_branch_targets) {
-        auto it = instr_to_block_id.find(target);
-        if (it != instr_to_block_id.end()) {
-          successor_ids.push_back(it->second);
+        if (std::optional<uint32_t> id = target_block_id(target)) {
+          successor_ids.push_back(*id);
         }
       }
     } else if (auto* last_bytecode =
@@ -906,9 +923,8 @@ bool Instrumenter::InstrumentMethod(
         for (auto* operand : last_bytecode->operands) {
           if (auto* code_loc = dynamic_cast<lir::CodeLocation*>(operand)) {
             if (auto* label = code_loc->label) {
-              auto it = instr_to_block_id.find(label);
-              if (it != instr_to_block_id.end()) {
-                successor_ids.push_back(it->second);
+              if (std::optional<uint32_t> id = target_block_id(label)) {
+                successor_ids.push_back(*id);
               }
             }
           }
@@ -925,16 +941,15 @@ bool Instrumenter::InstrumentMethod(
               if (auto* payload = label->next) {
                 if (auto* packed_payload = dynamic_cast<lir::PackedSwitchPayload*>(payload)) {
                   for (auto* target : packed_payload->targets) {
-                    auto it = instr_to_block_id.find(target);
-                    if (it != instr_to_block_id.end()) {
-                      successor_ids.push_back(it->second);
+                    if (std::optional<uint32_t> id = target_block_id(target)) {
+                      successor_ids.push_back(*id);
                     }
                   }
                 } else if (auto* sparse_payload = dynamic_cast<lir::SparseSwitchPayload*>(payload)) {
                   for (const auto& switch_case : sparse_payload->switch_cases) {
-                    auto it = instr_to_block_id.find(switch_case.target);
-                    if (it != instr_to_block_id.end()) {
-                      successor_ids.push_back(it->second);
+                    if (std::optional<uint32_t> id =
+                            target_block_id(switch_case.target)) {
+                      successor_ids.push_back(*id);
                     }
                   }
                 }

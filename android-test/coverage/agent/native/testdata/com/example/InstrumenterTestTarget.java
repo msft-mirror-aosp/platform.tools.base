@@ -229,4 +229,28 @@ class InstrumenterTestTarget {
         String text = (String) value;
         return text.length();
     }
+
+    // The branch of the condition goes to the try block, which starts right
+    // after the label of the branch.
+    static int parseUnlessEmpty(String text) {
+        if (text.isEmpty()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    // The else branch only copies a value, so its block has no probe.
+    static Object describeUnlessLast(boolean last, Object value, Object other) {
+        Object result;
+        if (last) {
+            result = value.toString();
+        } else {
+            result = other;
+        }
+        return result;
+    }
 }
