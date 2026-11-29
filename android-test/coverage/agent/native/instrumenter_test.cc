@@ -98,6 +98,11 @@ constexpr int kConditionIfLine = 214;
 constexpr int kCopyFirstLine = 238;
 constexpr int kSuspendCopyFirstLine = 243;
 constexpr int kSuspendCopyReturnLine = 244;
+// The call that the if of callsInCondition() checks, and its arguments, which
+// are calls too.
+constexpr int kCallsConditionCallLine = 251;
+constexpr int kCallsConditionTextLine = 252;
+constexpr int kCallsConditionCountLine = 253;
 // Lines of InstrumenterTestApi21Target.java: the try-with-resources statement
 // of firstChar() and the line after it, and the statement of sum(), the read
 // and the closing brace of the block.
@@ -1125,6 +1130,23 @@ TEST(InstrumenterTest, LinesWithOnlyANopGoBeforeTheBranchOfTheirBlock) {
   EXPECT_EQ(block->branch_count(), 2u);
   EXPECT_EQ(block->lines(block->lines_size() - 1).line_number(),
             kConditionCallLine);
+}
+
+TEST(InstrumenterTest, LineOfTheBranchIsTheLastLineOfItsBlock) {
+  // In callsInCondition(), the arguments are code on later lines, which comes
+  // before the call and the if on the line of the call.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("callsInCondition", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  const proto::BlockMetadata* block = BlockAt(*method, kCallsConditionCallLine);
+  ASSERT_NE(block, nullptr);
+  ASSERT_EQ(BlockAt(*method, kCallsConditionTextLine), block);
+  ASSERT_EQ(BlockAt(*method, kCallsConditionCountLine), block);
+  ASSERT_EQ(InstructionsOnLine(*method, kCallsConditionCountLine), 2u)
+      << "the last argument of callsInCondition() isn't a call anymore";
+  EXPECT_EQ(block->branch_count(), 2u);
+  EXPECT_EQ(block->lines(block->lines_size() - 1).line_number(),
+            kCallsConditionCallLine);
 }
 
 TEST(InstrumenterTest, IgnoredCodeBeforeTheFirstLineNumberHasNoLine) {

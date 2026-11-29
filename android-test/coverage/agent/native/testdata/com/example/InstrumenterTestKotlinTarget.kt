@@ -243,6 +243,20 @@ class InstrumenterTestKotlinTarget {
     val copy = value
     return copy + 1
   }
+
+  // The same as namedArgumentsInCondition(), but the arguments are calls, so
+  // their lines have code before the check, which is on the line of the call.
+  fun callsInCondition(text: String): Int {
+    if (
+      matches(
+        text = describe(text, 1),
+        count = text.length,
+      )
+    ) {
+      return 1
+    }
+    return 0
+  }
 }
 
 fun describeStatic(text: String, count: Int): String = "$text $count"

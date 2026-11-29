@@ -860,6 +860,23 @@ bool Instrumenter::InstrumentMethod(
     if (!pb.reported || pb.line_counts.empty()) {
       continue;
     }
+    // The report draws the branches of a block on its last line, so make that
+    // the line of the branch instruction, where the build-time report draws
+    // them. Code on later lines can come before the branch, such as the
+    // arguments of the call that an if checks.
+    if (pb.branch_count > 1) {
+      auto branch_line = instr_to_line.find(pb.original_block->region.last);
+      if (branch_line != instr_to_line.end()) {
+        auto entry =
+            std::find_if(pb.line_counts.begin(), pb.line_counts.end(),
+                         [&](const std::pair<int32_t, uint32_t>& line_count) {
+                           return line_count.first == branch_line->second;
+                         });
+        if (entry != pb.line_counts.end()) {
+          std::rotate(entry, entry + 1, pb.line_counts.end());
+        }
+      }
+    }
     std::vector<std::pair<int32_t, uint32_t>> added_lines;
     for (int32_t line : pb.uncounted_lines) {
       if (lines_with_code.count(line) == 0 &&
