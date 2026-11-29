@@ -191,6 +191,25 @@ class XMLTransformerTest {
     assertThat(testSuiteFileBuilder.lineCoverageBuilders[10]).isNotNull()
   }
 
+  @Test
+  fun `transform keeps the coverage of a line that is only a brace`() {
+    // Line 20 of the report is only the closing brace of a method, which holds its return.
+    val sourceFile = File(sourceRoot, "com/example/app/MyActivity.kt")
+    sourceFile.writeText((1..25).joinToString("\n") { line -> if (line == 20) "  }" else "  call()" })
+    val xml = createXmlFile("unit_test_report.xml", getXmlContent("my-module", "debug", "UnitTest", sourceRoot.absolutePath))
+
+    XMLTransformer.transform(xml, projectBaseDir, CoverageReportBuilder("Test Project", "now"), sourceFileReportsBuilder)
+
+    val lineCoverageBuilders =
+      sourceFileReportsBuilder.sourceFileBuilders[relativeSourceFilePath]!!
+        .variantFileCoverageBuilders["debug"]!!
+        .testSuiteFileCoverageBuilders["UnitTest"]!!
+        .lineCoverageBuilders
+    assertThat(lineCoverageBuilders.keys).containsExactly(15, 20)
+    assertThat(lineCoverageBuilders[20]!!.instructionCoverageInfo.covered).isEqualTo(15)
+    assertThat(lineCoverageBuilders[20]!!.branchCoverageInfo.total).isEqualTo(2)
+  }
+
   private fun createXmlFile(name: String, content: String): File {
     return tempFolder.newFile(name).apply { writeText(content) }
   }
