@@ -52,7 +52,7 @@ class BootModeTest {
   @Test
   fun arguments() {
     assertThat(QuickBoot.arguments()).isEmpty()
-    assertThat(ColdBoot.arguments()).containsExactly("-no-snapstorage")
+    assertThat(ColdBoot.arguments()).containsExactly("-no-snapshot-load")
     assertThat(BootSnapshot("snap2").arguments()).containsExactly("-snapshot", "snap2", "-no-snapshot-save")
   }
 

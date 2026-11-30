@@ -64,7 +64,7 @@ data object ColdBoot : BootMode() {
       ConfigKey.FORCE_FAST_BOOT_MODE to "no",
     )
 
-  override fun arguments(): List<String> = listOf("-no-snapstorage")
+  override fun arguments(): List<String> = listOf("-no-snapshot-load")
 }
 
 data class BootSnapshot(val snapshot: String) : BootMode() {
