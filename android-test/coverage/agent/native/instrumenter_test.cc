@@ -81,6 +81,9 @@ constexpr int kTryTargetParseLine = 240;
 // The condition of describeUnlessLast(), and its return.
 constexpr int kMoveTargetConditionLine = 249;
 constexpr int kMoveTargetReturnLine = 254;
+// The code of the first case of sizeIndex(), and its break.
+constexpr int kBreakCaseLine = 273;
+constexpr int kBreakLine = 274;
 // Lines of InstrumenterTestKotlinTarget.kt: the call in namedArguments() and
 // its named arguments, and the same in namedArgumentsInCondition().
 constexpr int kNamedArgumentsCallLine = 202;
@@ -1352,6 +1355,20 @@ TEST(InstrumenterTest, ReceiverAloneCanBeTheFirstLine) {
   const std::set<int32_t> lines = ReportedLines(*method, &instructions);
   ASSERT_FALSE(lines.empty());
   EXPECT_EQ(*lines.begin(), kReceiverLine);
+}
+
+TEST(InstrumenterTest, BreakIntoTheCodeAfterTheSwitchCountsItsLine) {
+  // d8 puts the first case of sizeIndex() right before the code after the
+  // switch, so it drops the goto of the case's break and keeps its line with a
+  // nop. The class file has the goto, so the build-time report shows the line.
+  const proto::MethodMetadata* method = InstrumentedMethod("sizeIndex");
+  ASSERT_NE(method, nullptr);
+  ASSERT_EQ(OpcodesOnLine(kTargetClass, "sizeIndex", kBreakLine),
+            std::vector<dex::Opcode>{dex::OP_NOP})
+      << "d8 gives the first break of sizeIndex() other code than a nop now";
+  EXPECT_EQ(InstructionsOnLine(*method, kBreakLine), 1u);
+  // It's covered when the case runs.
+  EXPECT_EQ(BlockAt(*method, kBreakLine), BlockAt(*method, kBreakCaseLine));
 }
 
 TEST(InstrumenterTest, BranchToTheStartOfATryBlockKeepsItsSuccessor) {

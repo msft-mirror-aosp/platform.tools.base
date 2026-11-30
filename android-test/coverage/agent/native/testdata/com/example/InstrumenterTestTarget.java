@@ -263,4 +263,19 @@ class InstrumenterTestTarget {
             return -1;
         }
     }
+
+    // A switch on a String without default, whose breaks go to the code after
+    // the switch.
+    static int sizeIndex(String name) {
+        int index = 0;
+        switch (name) {
+            case "small":
+                index = 1;
+                break;
+            case "medium":
+                index = 2;
+                break;
+        }
+        return index;
+    }
 }
