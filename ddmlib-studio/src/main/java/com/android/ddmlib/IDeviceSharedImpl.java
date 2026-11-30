@@ -27,13 +27,10 @@ import com.android.sdklib.AndroidVersionUtil;
 import com.google.common.collect.Lists;
 
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
@@ -46,16 +43,9 @@ public class IDeviceSharedImpl {
     private AndroidVersion mVersion;
     private String mName;
 
-    /** Flag indicating whether the device has the screen recorder binary. */
-    private Boolean mHasScreenRecorder;
-
-    private static final long LS_TIMEOUT_SEC = 2;
     private static final char DEVICE_NAME_SEPARATOR = '-';
 
     private static final Pattern PACKAGE_NAME_REGEX = Pattern.compile("[a-zA-Z0-9._]+");
-
-    /** Path to the screen recorder binary on the device. */
-    private static final String SCREEN_RECORDER_DEVICE_PATH = "/system/bin/screenrecord";
 
     private static final String LOG_TAG = "Device";
 
@@ -149,40 +139,10 @@ public class IDeviceSharedImpl {
 
     public boolean supportsFeature(@NonNull IDevice.Feature feature, Set<String> adbFeatures) {
         switch (feature) {
-            case SCREEN_RECORD:
-                if (supportsFeature(IDevice.HardwareFeature.WATCH)
-                        && !getVersion().isAtLeast(30)) {
-                    // physical watches before API 30, do not support screen recording.
-                    return false;
-                }
-                if (!getVersion().isAtLeast(19)) {
-                    return false;
-                }
-                if (mHasScreenRecorder == null) {
-                    mHasScreenRecorder = hasBinary(SCREEN_RECORDER_DEVICE_PATH);
-                }
-                return mHasScreenRecorder;
-            case PROCSTATS:
-                return getVersion().isAtLeast(19);
             case ABB_EXEC:
                 return adbFeatures.contains("abb_exec");
             case REAL_PKG_NAME:
                 return getVersion().isAtLeast(AndroidVersion.VersionCodes.Q, "R");
-            case SKIP_VERIFICATION:
-                if (getVersion().isAtLeast(AndroidVersion.VersionCodes.R)) {
-                    return true;
-                } else if (getVersion().isAtLeast(AndroidVersion.VersionCodes.Q, "R")) {
-                    String sdkVersionString = iDevice.getProperty("ro.build.version.preview_sdk");
-                    if (sdkVersionString != null) {
-                        try {
-                            // Only supported on R DP2+.
-                            return Integer.parseInt(sdkVersionString) > 1;
-                        } catch (NumberFormatException e) {
-                            // do nothing and fall through
-                        }
-                    }
-                }
-                return false;
             case SHELL_V2:
                 return adbFeatures.contains("shell_v2");
             default:
@@ -228,18 +188,6 @@ public class IDeviceSharedImpl {
         }
     }
 
-    @NonNull
-    public Map<String, ServiceInfo> services() {
-        ServiceReceiver receiver = new ServiceReceiver();
-        try {
-            iDevice.executeShellCommand("service list", receiver);
-        } catch (Exception e) {
-            Log.e(LOG_TAG, new RuntimeException("Error obtaining services: ", e));
-            return new HashMap<>();
-        }
-        return receiver.getRunningServices();
-    }
-
     public void forceStop(String applicationName) {
         if (!isValidPackageName(applicationName)) {
             Log.w(LOG_TAG, "forceStop: refusing invalid package name: " + applicationName);
@@ -259,25 +207,6 @@ public class IDeviceSharedImpl {
 
     private static boolean isValidPackageName(String applicationName) {
         return applicationName != null && PACKAGE_NAME_REGEX.matcher(applicationName).matches();
-    }
-
-    private boolean hasBinary(String path) {
-        CountDownLatch latch = new CountDownLatch(1);
-        CollectingOutputReceiver receiver = new CollectingOutputReceiver(latch);
-        try {
-            iDevice.executeShellCommand("ls " + path, receiver, LS_TIMEOUT_SEC, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            return false;
-        }
-
-        try {
-            latch.await(LS_TIMEOUT_SEC, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            return false;
-        }
-
-        String value = receiver.getOutput().trim();
-        return !value.endsWith("No such file or directory");
     }
 
     @Nullable

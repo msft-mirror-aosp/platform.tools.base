@@ -84,11 +84,8 @@ public interface IDevice extends IShellEnabledDevice, IUserDataMap {
 
     /** Device level software features. */
     enum Feature {
-        SCREEN_RECORD, // screen recorder available?
-        PROCSTATS, // procstats service (dumpsys procstats) available
         ABB_EXEC, // Android Binder Bridge available
         REAL_PKG_NAME, // Reports the real package name, instead of inferring from client description
-        SKIP_VERIFICATION, // Skips verification on installation.
         SHELL_V2, // Supports modern `adb shell` features like exit status propagation.
     }
 
@@ -260,11 +257,6 @@ public interface IDevice extends IShellEnabledDevice, IUserDataMap {
 
     /** Returns whether this device supports the given hardware feature. */
     boolean supportsFeature(@NonNull HardwareFeature feature);
-
-    /** Returns a map of running services (key is service name) to [ServiceInfo] (value). */
-    default Map<String, ServiceInfo> services() {
-        throw new UnsupportedOperationException();
-    }
 
     /**
      * Returns if the device is ready.
@@ -692,11 +684,6 @@ public interface IDevice extends IShellEnabledDevice, IUserDataMap {
             @Nullable InputStream is)
             throws TimeoutException, AdbCommandRejectedException, ShellCommandUnresponsiveException,
                     IOException {
-        throw new UnsupportedOperationException();
-    }
-
-    default SimpleConnectedSocket rawExec2(String executable, String[] parameters)
-            throws AdbCommandRejectedException, TimeoutException, IOException {
         throw new UnsupportedOperationException();
     }
 

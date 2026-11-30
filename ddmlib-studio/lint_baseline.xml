@@ -35,39 +35,6 @@
     </issue>
 
     <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="        builder.append(String.format(&quot;Total tests %d, &quot;, getNumTests()));"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/android/ddmlib/testrunner/TestRunResult.java"
-            line="299"
-            column="24"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="                builder.append(String.format(&quot;%s %d, &quot;, status.toString().toLowerCase(), count));"
-        errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/android/ddmlib/testrunner/TestRunResult.java"
-            line="305"
-            column="32"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `toLowerCase(Locale)` instead. For strings meant to be internal use `Locale.ROOT`, otherwise `Locale.getDefault()`."
-        errorLine1="                builder.append(String.format(&quot;%s %d, &quot;, status.toString().toLowerCase(), count));"
-        errorLine2="                                                                          ~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/android/ddmlib/testrunner/TestRunResult.java"
-            line="305"
-            column="75"/>
-    </issue>
-
-    <issue
         id="VisibleForTests"
         message="This method should only be accessed from tests or within private scope"
         errorLine1="        Log.setLevel(sLogLevel);"

@@ -19,7 +19,6 @@ import com.android.ddmlib.AdbHelper
 import com.android.ddmlib.Client
 import com.android.ddmlib.IDevice
 import com.android.ddmlib.IShellOutputReceiver
-import com.android.ddmlib.ServiceInfo
 import com.android.sdklib.AndroidVersion
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.InputStream
@@ -100,10 +99,6 @@ internal class FakeIDevice(private val serialNumber: String) : IDevice {
   }
 
   override fun supportsFeature(feature: IDevice.HardwareFeature): Boolean {
-    TODO("Not yet implemented")
-  }
-
-  override fun services(): MutableMap<String, ServiceInfo>? {
     TODO("Not yet implemented")
   }
 

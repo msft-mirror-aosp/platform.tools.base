@@ -57,8 +57,6 @@ import com.android.ddmlib.IShellOutputReceiver
 import com.android.ddmlib.IUserDataMap
 import com.android.ddmlib.Log
 import com.android.ddmlib.ProfileableClient
-import com.android.ddmlib.ServiceInfo
-import com.android.ddmlib.SimpleConnectedSocket
 import com.android.ddmlib.SyncException
 import com.android.ddmlib.SyncService
 import com.android.ddmlib.idevicemanager.IDeviceManagerListener
@@ -366,8 +364,6 @@ internal class AdblibIDeviceWrapper(
 
   override fun supportsFeature(feature: IDevice.HardwareFeature): Boolean =
     logUsage(IDeviceUsageTracker.Method.SUPPORTS_FEATURE_1) { iDeviceSharedImpl.supportsFeature(feature) }
-
-  override fun services(): MutableMap<String, ServiceInfo> = logUsage(IDeviceUsageTracker.Method.SERVICES) { iDeviceSharedImpl.services() }
 
   override fun toString(): String {
     return serialNumber
@@ -680,21 +676,6 @@ internal class AdblibIDeviceWrapper(
       executeShellCommand("cmd " + parameters.joinToString(" "), receiver, maxTimeToOutputResponse, maxTimeUnits, inputStream)
     }
   }
-
-  override fun rawExec2(executable: String, parameters: Array<out String>): SimpleConnectedSocket =
-    logUsage(IDeviceUsageTracker.Method.RAW_EXEC2) {
-      runBlockingLegacy(timeout = INFINITE_DURATION) {
-        mapToDdmlibException {
-          val command = StringBuilder(executable)
-          for (parameter in parameters) {
-            command.append(" ")
-            command.append(parameter)
-          }
-          val channel = connectedDevice.session.deviceServices.rawExec(DeviceSelector.fromSerialNumber(serialNumber), command.toString())
-          AdblibChannelWrapper(channel)
-        }
-      }
-    }
 
   override fun <T : Any> computeUserDataIfAbsent(key: IUserDataMap.Key<T>, mappingFunction: Function<IUserDataMap.Key<T>, T>): T {
     return mUserDataMap.computeUserDataIfAbsent(key, mappingFunction)

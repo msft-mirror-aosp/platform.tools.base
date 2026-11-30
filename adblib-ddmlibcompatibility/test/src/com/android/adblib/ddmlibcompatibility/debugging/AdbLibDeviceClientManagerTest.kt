@@ -30,27 +30,20 @@ import com.android.adblib.tools.debugging.ddmsProtocolKind
 import com.android.ddmlib.AndroidDebugBridge
 import com.android.ddmlib.AndroidDebugBridge.IDeviceChangeListener
 import com.android.ddmlib.Client
-import com.android.ddmlib.DebugViewDumpHandler
 import com.android.ddmlib.IDevice
 import com.android.ddmlib.clientmanager.DeviceClientManager
 import com.android.ddmlib.clientmanager.DeviceClientManagerListener
 import com.android.fakeadbserver.DeviceState
 import com.android.sdklib.AndroidApiLevel
-import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Rule
@@ -459,130 +452,6 @@ class AdbLibDeviceClientManagerTest {
   }
 
   @Test
-  fun testListViewRootsWorks() = runBlockingWithTimeout {
-    // Prepare
-    val clientManager = AdbLibClientManager(fakeAdb.adbSession)
-    val listener = TestDeviceClientManagerListener()
-    val deviceSerial = "1234"
-    val deviceState = connectTestDevice(deviceSerial)
-    val fakeIDevice = FakeIDevice(deviceSerial)
-    val deviceClientManager = clientManager.createDeviceClientManager(bridge, fakeIDevice, listener)
-
-    // Act
-    val clientState = deviceState.startClient(10, 0, "foo.bar", false)
-    listOf("view1", "view2").forEach { clientState.viewsState.addViewRoot(it) }
-    yieldUntil {
-      // Wait for both processes to show up and for both the JDWP proxy
-      // and process properties to be initialized.
-      deviceClientManager.clients.size == 1 &&
-        deviceClientManager.clients.all { it.debuggerListenPort > 0 && it.clientData.vmIdentifier != null }
-    }
-    val client = deviceClientManager.clients.first { it.clientData.pid == 10 }
-    val handler = ListViewRootsHandler()
-    val viewRoots = handler.getWindows(client)
-
-    // Assert
-    Assert.assertEquals(2, viewRoots.size)
-    Assert.assertEquals("view1", viewRoots[0])
-    Assert.assertEquals("view2", viewRoots[1])
-  }
-
-  @Test
-  fun testCaptureViewWorks() = runBlockingWithTimeout {
-    // Prepare
-    val clientManager = AdbLibClientManager(fakeAdb.adbSession)
-    val listener = TestDeviceClientManagerListener()
-    val deviceSerial = "1234"
-    val deviceState = connectTestDevice(deviceSerial)
-    val fakeIDevice = FakeIDevice(deviceSerial)
-    val deviceClientManager = clientManager.createDeviceClientManager(bridge, fakeIDevice, listener)
-
-    // Act
-    val clientState = deviceState.startClient(10, 0, "foo.bar", false)
-
-    val data1 = createFakeViewData("view1", 100)
-    val data2 = createFakeViewData("view2", 255)
-    clientState.viewsState.addViewCapture("rootView", "view1", data1)
-    clientState.viewsState.addViewCapture("rootView", "view2", data2)
-    yieldUntil {
-      // Wait for both processes to show up and for both the JDWP proxy
-      // and process properties to be initialized.
-      deviceClientManager.clients.size == 1 &&
-        deviceClientManager.clients.all { it.debuggerListenPort > 0 && it.clientData.vmIdentifier != null }
-    }
-    val client = deviceClientManager.clients.first { it.clientData.pid == 10 }
-
-    val buffer1 = ByteBufferDebugViewHandler().run { client.captureView("rootView", "view1", this) }
-
-    val buffer2 = ByteBufferDebugViewHandler().run { client.captureView("rootView", "view2", this) }
-
-    // Assert
-    assertEqualsByteBuffer(data1, buffer1)
-    assertEqualsByteBuffer(data2, buffer2)
-  }
-
-  @Test
-  fun testCaptureViewTimesOutOnInvalidArgs() = runBlockingWithTimeout {
-    // Prepare
-    val clientManager = AdbLibClientManager(fakeAdb.adbSession)
-    val listener = TestDeviceClientManagerListener()
-    val deviceSerial = "1234"
-    val deviceState = connectTestDevice(deviceSerial)
-    val fakeIDevice = FakeIDevice(deviceSerial)
-    val deviceClientManager = clientManager.createDeviceClientManager(bridge, fakeIDevice, listener)
-    val clientState = deviceState.startClient(10, 0, "foo.bar", false)
-    yieldUntil {
-      // Wait for both processes to show up and for both the JDWP proxy
-      // and process properties to be initialized.
-      deviceClientManager.clients.size == 1 &&
-        deviceClientManager.clients.all { it.debuggerListenPort > 0 && it.clientData.vmIdentifier != null }
-    }
-    val client = deviceClientManager.clients.first { it.clientData.pid == 10 }
-
-    // Act: The ddmlib "ViewHandler" APIs do not allow propagating errors to the caller,
-    // but we can observe the side effect of the call never terminating.
-    exceptionRule.expect(TimeoutCancellationException::class.java)
-    withTimeout(1_000) { ByteBufferDebugViewHandler().run { client.captureView("rootView", "view1", this) } }
-
-    // Assert
-    Assert.fail("Should not reach")
-  }
-
-  @Test
-  fun testDumpViewHierarchyWorks() = runBlockingWithTimeout {
-    // Prepare
-    val clientManager = AdbLibClientManager(fakeAdb.adbSession)
-    val listener = TestDeviceClientManagerListener()
-    val deviceSerial = "1234"
-    val deviceState = connectTestDevice(deviceSerial)
-    val fakeIDevice = FakeIDevice(deviceSerial)
-    val deviceClientManager = clientManager.createDeviceClientManager(bridge, fakeIDevice, listener)
-
-    // Act
-    val clientState = deviceState.startClient(10, 0, "foo.bar", false)
-
-    val data1 = createFakeViewData("view1", 100)
-    val data2 = createFakeViewData("view2", 255)
-    clientState.viewsState.addViewHierarchy("view1", skipChildren = false, includeProperties = true, useV2 = true, data = data1)
-    clientState.viewsState.addViewHierarchy("view2", skipChildren = false, includeProperties = false, useV2 = true, data = data2)
-    yieldUntil {
-      // Wait for both processes to show up and for both the JDWP proxy
-      // and process properties to be initialized.
-      deviceClientManager.clients.size == 1 &&
-        deviceClientManager.clients.all { it.debuggerListenPort > 0 && it.clientData.vmIdentifier != null }
-    }
-    val client = deviceClientManager.clients.first { it.clientData.pid == 10 }
-
-    val buffer1 = ByteBufferDebugViewHandler().run { client.dumpViewHierarchy("view1", false, true, true, this) }
-
-    val buffer2 = ByteBufferDebugViewHandler().run { client.dumpViewHierarchy("view2", false, false, true, this) }
-
-    // Assert
-    assertEqualsByteBuffer(data1, buffer1)
-    assertEqualsByteBuffer(data2, buffer2)
-  }
-
-  @Test
   fun testExecuteGarbageCollectorWorks() = runBlockingWithTimeout {
     // Prepare
     val clientManager = AdbLibClientManager(fakeAdb.adbSession)
@@ -717,55 +586,6 @@ class AdbLibDeviceClientManagerTest {
   private fun collectJobs(job: Job, jobs: MutableList<Job>) {
     jobs.add(job)
     job.children.forEach { collectJobs(it, jobs) }
-  }
-
-  private class ListViewRootsHandler : DebugViewDumpHandler() {
-
-    private val viewRootsState = MutableStateFlow<List<String>?>(null)
-
-    override fun handleViewDebugResult(data: ByteBuffer) {
-      val viewRoots = mutableListOf<String>()
-      val nWindows = data.int
-      repeat(nWindows) {
-        val len = data.int
-        viewRoots.add(getString(data, len))
-      }
-      viewRootsState.value = viewRoots
-    }
-
-    suspend fun getWindows(client: Client): List<String> {
-      client.listViewRoots(this)
-      return viewRootsState.filterNotNull().first()
-    }
-  }
-
-  private class ByteBufferDebugViewHandler : DebugViewDumpHandler() {
-    private val resultState = MutableStateFlow<ByteBuffer?>(null)
-
-    override fun handleViewDebugResult(data: ByteBuffer) {
-      resultState.value = data
-    }
-
-    suspend fun run(block: DebugViewDumpHandler.() -> Unit): ByteBuffer {
-      this.block()
-      return resultState.filterNotNull().first()
-    }
-  }
-
-  private fun createFakeViewData(view: String, size: Int): ByteBuffer {
-    val result = ByteBuffer.allocate(4 + 2 * view.length + size)
-    result.putInt(view.length)
-    view.forEach { result.putChar(it) }
-    repeat(size) { result.put(5) }
-    result.flip()
-    return result
-  }
-
-  private fun assertEqualsByteBuffer(expected: ByteBuffer, value: ByteBuffer) {
-    Assert.assertEquals(expected.remaining(), value.remaining())
-    for (index in 0 until expected.remaining()) {
-      Assert.assertEquals("Bytes at offset $index should be equal", expected.get(index), value.get(index))
-    }
   }
 
   private class AndroidDebugBridgeListener(private val ddmlibListener: IDeviceChangeListener) : DeviceClientManagerListener {

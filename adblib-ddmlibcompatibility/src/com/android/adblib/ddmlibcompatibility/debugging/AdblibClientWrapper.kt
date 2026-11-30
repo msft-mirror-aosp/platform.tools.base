@@ -30,7 +30,6 @@ import com.android.adblib.tools.debugging.JdwpProcessProperties
 import com.android.adblib.tools.debugging.JdwpProxySocketServerStatus
 import com.android.adblib.tools.debugging.OptionalValue
 import com.android.adblib.tools.debugging.ProfilerStatus
-import com.android.adblib.tools.debugging.SharedJdwpSession
 import com.android.adblib.tools.debugging.allocationTracker
 import com.android.adblib.tools.debugging.alsoIfValue
 import com.android.adblib.tools.debugging.executeGarbageCollector
@@ -44,8 +43,6 @@ import com.android.adblib.tools.debugging.propertiesFlow
 import com.android.adblib.tools.debugging.proxyStatus
 import com.android.adblib.tools.debugging.sendVmExit
 import com.android.adblib.tools.debugging.toByteArray
-import com.android.adblib.tools.debugging.toByteBuffer
-import com.android.adblib.tools.debugging.viewHierarchy
 import com.android.adblib.utils.createChildScope
 import com.android.adblib.withErrorTimeout
 import com.android.adblib.withPrefix
@@ -54,7 +51,6 @@ import com.android.ddmlib.Client
 import com.android.ddmlib.ClientData
 import com.android.ddmlib.ClientData.MethodProfilingStatus
 import com.android.ddmlib.DdmPreferences
-import com.android.ddmlib.DebugViewDumpHandler
 import com.android.ddmlib.IDevice
 import com.google.common.annotations.VisibleForTesting
 import java.time.Duration
@@ -425,53 +421,6 @@ internal class AdblibClientWrapper(private val trackerHost: ProcessTrackerHost, 
     logger.verbose { "'notifyVmMirrorExited' invoked, doing nothing" }
   }
 
-  override fun listViewRoots(replyHandler: DebugViewDumpHandler) {
-    launchLegacyWithJdwpSession("listViewRoots") {
-      jdwpProcess.viewHierarchy.listViewRoots { payload, payloadLength ->
-        // Note: At this point, the ddms chunk payload points directly
-        // to the socket of the underlying JDWP session.
-        // We clone it into an in-memory ByteBuffer (which is wasteful)
-        // only because the ddmlib API requires it.
-        replyHandler.handleChunkData(payload.toByteBuffer(payloadLength))
-      }
-    }
-  }
-
-  override fun captureView(viewRoot: String, view: String, replyHandler: DebugViewDumpHandler) {
-    launchLegacyWithJdwpSession("captureView($viewRoot, $view)") {
-      jdwpProcess.viewHierarchy.captureView(viewRoot, view) { payload, payloadLength ->
-        // Note: At this point, the ddms chunk payload points directly
-        // to the socket of the underlying JDWP session.
-        // We clone it into an in-memory ByteBuffer (which is wasteful)
-        // only because the ddmlib API requires it.
-        replyHandler.handleChunkData(payload.toByteBuffer(payloadLength))
-      }
-    }
-  }
-
-  override fun dumpViewHierarchy(
-    viewRoot: String,
-    skipChildren: Boolean,
-    includeProperties: Boolean,
-    useV2: Boolean,
-    handler: DebugViewDumpHandler,
-  ) {
-    launchLegacyWithJdwpSession("dumpViewHierarchy($viewRoot, $skipChildren, $includeProperties, $useV2)") {
-      jdwpProcess.viewHierarchy.dumpViewHierarchy(
-        viewRoot = viewRoot,
-        skipChildren = skipChildren,
-        includeProperties = includeProperties,
-        useV2 = useV2,
-      ) { payload, payloadLength ->
-        // Note: At this point, the ddms chunk payload points directly
-        // to the socket of the underlying JDWP session.
-        // We clone it into an in-memory ByteBuffer (which is wasteful)
-        // only because the ddmlib API requires it.
-        handler.handleChunkData(payload.toByteBuffer(payloadLength))
-      }
-    }
-  }
-
   override fun dumpDisplayList(viewRoot: String, view: String) {
     legacyNotImplemented("dumpDisplayList")
   }
@@ -526,10 +475,6 @@ internal class AdblibClientWrapper(private val trackerHost: ProcessTrackerHost, 
   @VisibleForTesting
   suspend fun awaitLegacyOperations() {
     legacyOperationsScope.coroutineContext.job.children.toList().joinAll()
-  }
-
-  private fun launchLegacyWithJdwpSession(operation: String, block: suspend SharedJdwpSession.() -> Unit) {
-    launchLegacy(operation) { jdwpProcess.withJdwpSession { block() } }
   }
 
   private fun legacyNotImplemented(@Suppress("SameParameterValue") operation: String) {

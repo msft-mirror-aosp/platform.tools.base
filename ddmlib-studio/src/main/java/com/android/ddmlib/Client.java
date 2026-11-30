@@ -177,32 +177,6 @@ public interface Client {
      * @deprecated see <a href="https://source.android.com/docs/core/runtime/art-ti">ARTTI</a>
      */
     @Deprecated
-    void listViewRoots(DebugViewDumpHandler replyHandler) throws IOException;
-
-    /**
-     * @deprecated see <a href="https://source.android.com/docs/core/runtime/art-ti">ARTTI</a>
-     */
-    @Deprecated
-    void captureView(
-            @NonNull String viewRoot, @NonNull String view, @NonNull DebugViewDumpHandler handler)
-            throws IOException;
-
-    /**
-     * @deprecated see <a href="https://source.android.com/docs/core/runtime/art-ti">ARTTI</a>
-     */
-    @Deprecated
-    void dumpViewHierarchy(
-            @NonNull String viewRoot,
-            boolean skipChildren,
-            boolean includeProperties,
-            boolean useV2,
-            @NonNull DebugViewDumpHandler handler)
-            throws IOException;
-
-    /**
-     * @deprecated see <a href="https://source.android.com/docs/core/runtime/art-ti">ARTTI</a>
-     */
-    @Deprecated
     void dumpDisplayList(@NonNull String viewRoot, @NonNull String view) throws IOException;
 }
 
