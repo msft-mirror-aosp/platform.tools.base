@@ -1292,7 +1292,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:pom:2.4.10",
     "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:pom:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:pom:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:pom:2.5.20-dev-4715",
+    "org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:pom:2.5.20-dev-6696",
     "org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.2.10",  # Needed for TemplateTest#testNewComposeWearActivityWithTileAndComplication
     "org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.3.10",
     "org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.3.20",
@@ -1310,7 +1310,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:pom:2.4.10",
     "org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:pom:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:pom:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:pom:2.5.20-dev-4715",
+    "org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:pom:2.5.20-dev-6696",
     "org.jetbrains.kotlin:jvm-abi-gen:2.4.0",  # Studio build
     "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:1.8.10",  # Dependency of architecture-samples
     "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:1.9.22",
@@ -1323,7 +1323,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:2.4.10",
     "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:2.5.20-dev-4715",
+    "org.jetbrains.kotlin.kapt:org.jetbrains.kotlin.kapt.gradle.plugin:pom:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.3.72",
     "org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.4.32",
     "org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.5.21",
@@ -1356,7 +1356,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin:kotlin-build-tools-compat:2.4.10",
     "org.jetbrains.kotlin:kotlin-build-tools-compat:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-build-tools-compat:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin:kotlin-build-tools-compat:2.5.20-dev-4715",
+    "org.jetbrains.kotlin:kotlin-build-tools-compat:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-build-tools-impl:2.0.21",  # Kotlin templates
     "org.jetbrains.kotlin:kotlin-build-tools-impl:2.1.0",
     "org.jetbrains.kotlin:kotlin-build-tools-impl:2.1.20",
@@ -1368,7 +1368,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin:kotlin-build-tools-impl:2.4.10",
     "org.jetbrains.kotlin:kotlin-build-tools-impl:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-build-tools-impl:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin:kotlin-build-tools-impl:2.5.20-dev-4715",
+    "org.jetbrains.kotlin:kotlin-build-tools-impl:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-compiler:1.7.20",
     "org.jetbrains.kotlin:kotlin-compiler:1.8.10",
     "org.jetbrains.kotlin:kotlin-compiler:1.9.22",
@@ -1416,7 +1416,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin:kotlin-gradle-plugin:2.3.20",
     "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.20-dev-4715",
+    "org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-gradle-plugin:jar:gradle70:1.7.10",
     "org.jetbrains.kotlin:kotlin-gradle-plugin:jar:gradle70:1.7.20",
     "org.jetbrains.kotlin:kotlin-gradle-plugin:jar:gradle71:1.7.20",
@@ -1528,7 +1528,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin:kotlin-stdlib:2.4.10",
     "org.jetbrains.kotlin:kotlin-stdlib:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-stdlib:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin:kotlin-stdlib:2.5.20-dev-4715",
+    "org.jetbrains.kotlin:kotlin-stdlib:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-stdlib-common:1.9.22",
     "org.jetbrains.kotlin:kotlin-stdlib-common:1.9.23",
     "org.jetbrains.kotlin:kotlin-stdlib-common:1.9.24",
@@ -1543,7 +1543,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin:kotlin-stdlib-common:pom:2.4.10",
     "org.jetbrains.kotlin:kotlin-stdlib-common:pom:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-stdlib-common:pom:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin:kotlin-stdlib-common:pom:2.5.20-dev-4715",
+    "org.jetbrains.kotlin:kotlin-stdlib-common:pom:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.4.32",
     "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.20",
     "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.0",
@@ -1574,7 +1574,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.10",
     "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.20-dev-4715",
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.5.20-dev-6696",
     "org.jetbrains.kotlin:kotlin-stdlib-js:2.2.10",  # Minimum KGP version in AGP
     "org.jetbrains.kotlin:kotlin-stdlib-js:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin:kotlin-stdlib-js:2.5.0-RC2",
@@ -1609,7 +1609,7 @@ _CLASS_JARS = [
     "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:pom:2.3.20",
     "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:pom:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:pom:2.5.0-RC2",  # Used by AGP tests
-    "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:pom:2.5.20-dev-4715",
+    "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin:pom:2.5.20-dev-6696",
     "org.jetbrains.kotlin.plugin.parcelize:org.jetbrains.kotlin.plugin.parcelize.gradle.plugin:pom:2.4.20",  # Default KGP version in AGP
     "org.jetbrains.kotlin.plugin.parcelize:org.jetbrains.kotlin.plugin.parcelize.gradle.plugin:pom:2.5.0-RC2",  # Used by com.android.tools.idea.benchmarks.tests.JetNewsBenchmarkTest
     "org.jetbrains.kotlin.plugin.serialization:org.jetbrains.kotlin.plugin.serialization.gradle.plugin:pom:2.2.10",
