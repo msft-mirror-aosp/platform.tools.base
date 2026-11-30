@@ -19,6 +19,9 @@
 #include "tools/base/android-test/coverage/agent/native/parameter_shifter.h"
 #include "tools/base/android-test/coverage/agent/native/register_scanner.h"
 
+#include <unordered_set>
+#include <vector>
+
 #include <gtest/gtest.h>
 #include "slicer/code_ir.h"
 #include "slicer/dex_ir.h"
@@ -303,6 +306,73 @@ TEST(ConstructorAnalyzerTest, RejectsConstructorThatDoesNotEndWithReturnVoid) {
 
   EXPECT_EQ(ConstructorAnalyzer::FindDefaultArgumentsDelegation(code_ir),
             nullptr);
+}
+
+TEST(ParameterShifterTest, ReportsTheCopyBacksAtTheStartOfAMethod) {
+  // The method has `this`, two ints and the marker.
+  DefaultArgumentsConstructor method;
+  method.code.registers = 5;
+  method.code.ins_count = 4;
+  lir::CodeIr code_ir(&method.method, nullptr);
+  lir::Bytecode return_void;
+  return_void.opcode = dex::OP_RETURN_VOID;
+  code_ir.instructions.push_back(&return_void);
+  std::unordered_set<lir::Instruction*> copy_backs;
+
+  ASSERT_TRUE(ParameterShifter::ShiftParameters(
+      &method.method, code_ir, /*super_calls=*/{}, &copy_backs));
+
+  // A move for each parameter, before everything else.
+  std::vector<lir::Instruction*> moves;
+  for (auto* instr : code_ir.instructions) {
+    if (dynamic_cast<lir::Bytecode*>(instr) == nullptr ||
+        instr == &return_void) {
+      break;
+    }
+    moves.push_back(instr);
+  }
+  EXPECT_EQ(moves.size(), 4u);
+  EXPECT_EQ(copy_backs,
+            std::unordered_set<lir::Instruction*>(moves.begin(), moves.end()));
+}
+
+TEST(ParameterShifterTest, ReportsTheCopyBacksAfterEachSuperCall) {
+  DefaultArgumentsConstructor constructor;
+  constructor.code.registers = 5;
+  constructor.code.ins_count = 4;
+  lir::CodeIr code_ir(&constructor.method, nullptr);
+  lir::Bytecode super_call;
+  super_call.opcode = dex::OP_INVOKE_DIRECT;
+  lir::Bytecode other_super_call;
+  other_super_call.opcode = dex::OP_INVOKE_DIRECT;
+  lir::Bytecode return_void;
+  return_void.opcode = dex::OP_RETURN_VOID;
+  code_ir.instructions.push_back(&super_call);
+  code_ir.instructions.push_back(&other_super_call);
+  code_ir.instructions.push_back(&return_void);
+  std::unordered_set<lir::Instruction*> copy_backs;
+
+  ASSERT_TRUE(ParameterShifter::ShiftParameters(
+      &constructor.method, code_ir, {&super_call, &other_super_call},
+      &copy_backs));
+
+  // A move for each parameter right after each call, and none before them.
+  std::vector<lir::Instruction*> moves;
+  std::vector<int> moves_after_each_call;
+  for (auto* instr : code_ir.instructions) {
+    if (instr == &super_call || instr == &other_super_call) {
+      moves_after_each_call.push_back(0);
+    } else if (instr == &return_void) {
+      break;
+    } else if (dynamic_cast<lir::Bytecode*>(instr) != nullptr) {
+      ASSERT_FALSE(moves_after_each_call.empty());
+      ++moves_after_each_call.back();
+      moves.push_back(instr);
+    }
+  }
+  EXPECT_EQ(moves_after_each_call, (std::vector<int>{4, 4}));
+  EXPECT_EQ(copy_backs,
+            std::unordered_set<lir::Instruction*>(moves.begin(), moves.end()));
 }
 
 TEST(InstrumenterTest, MatchesClassesWithTheInclusionPrefix) {
