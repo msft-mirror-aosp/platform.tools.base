@@ -191,6 +191,8 @@ class ReportAggregatorTest {
 
     // BUT the instructions coverage of the class must contain BOTH methods (5 + 10 = 15 instructions covered)
     assertThat(cls.instructions.covered).isEqualTo(15)
+    // And so must its lines: line 10 of method1 and line 11 of the lambda.
+    assertThat(cls.lines.missed to cls.lines.covered).isEqualTo(0 to 2)
   }
 
   @Test
@@ -247,6 +249,110 @@ class ReportAggregatorTest {
     assertThat(src.branches.missed).isEqualTo(1)
     assertThat(report.branches.covered).isEqualTo(1)
     assertThat(report.branches.missed).isEqualTo(1)
+  }
+
+  @Test
+  fun testLineCountersCountOwnInstructions() {
+    // Line 10 has code of both methods of MyClass, but only the code of `covered` ran, and line 11 has code of `missed` and of another
+    // class of the file, whose code ran. As in the build-time report, both lines are missed in `missed` in either order of the methods,
+    // MyClass counts line 10 once and line 11 as missed, and the file counts both as covered.
+    fun method(name: String, blockId: Int, vararg lines: Int) =
+      MethodMetadata.newBuilder()
+        .setName(name)
+        .addBlocks(
+          BlockMetadata.newBuilder().setBlockId(blockId).apply {
+            for (line in lines) {
+              addLines(LineMetadata.newBuilder().setLineNumber(line).setInstructionCount(2))
+            }
+          }
+        )
+    val covered = method("covered", 0, 10)
+    val missed = method("missed", 1, 10, 11)
+    val inner =
+      ClassMetadata.newBuilder().setClassName("com/example/MyClass\$Inner").setSourceFile("MyClass.kt").addMethods(method("inner", 2, 11))
+    for (methods in listOf(listOf(covered, missed), listOf(missed, covered))) {
+      val metadata =
+        CoverageMetadata.newBuilder()
+          .addClasses(inner)
+          .addClasses(
+            ClassMetadata.newBuilder().setClassName("com/example/MyClass").setSourceFile("MyClass.kt").apply {
+              methods.forEach { addMethods(it) }
+            }
+          )
+          .build()
+      val hits = BitSet()
+      hits.set(0)
+      hits.set(2)
+
+      val report = ReportAggregator().aggregate(CoverageData(metadata, hits), "test")
+
+      val pkg = report.packages["com/example"]!!
+      val cls = pkg.classes["com/example/MyClass"]!!
+      assertThat(cls.methods.associate { it.name to (it.lines.missed to it.lines.covered) })
+        .containsExactly("covered", 0 to 1, "missed", 2 to 0)
+      assertThat(cls.lines.missed to cls.lines.covered).isEqualTo(1 to 1)
+      val src = pkg.sourceFiles["MyClass.kt"]!!
+      assertThat(src.lines.missed to src.lines.covered).isEqualTo(0 to 2)
+    }
+  }
+
+  @Test
+  fun testClassListedTwiceCountsEachLineOnce() {
+    // The metadata can list a class twice, for example when two class loaders load it. Line 10 ran in one copy and not in the other. As
+    // the file does, the class counts it once, as covered.
+    fun copy(blockId: Int) =
+      ClassMetadata.newBuilder()
+        .setClassName("com/example/MyClass")
+        .setSourceFile("MyClass.kt")
+        .addMethods(
+          MethodMetadata.newBuilder()
+            .setName("method")
+            .addBlocks(
+              BlockMetadata.newBuilder().setBlockId(blockId).addLines(LineMetadata.newBuilder().setLineNumber(10).setInstructionCount(2))
+            )
+        )
+    val metadata = CoverageMetadata.newBuilder().addClasses(copy(0)).addClasses(copy(1)).build()
+    val hits = BitSet()
+    hits.set(0)
+
+    val report = ReportAggregator().aggregate(CoverageData(metadata, hits), "test")
+
+    val pkg = report.packages["com/example"]!!
+    val cls = pkg.classes["com/example/MyClass"]!!
+    assertThat(cls.lines.missed to cls.lines.covered).isEqualTo(0 to 1)
+    val src = pkg.sourceFiles["MyClass.kt"]!!
+    assertThat(src.lines.missed to src.lines.covered).isEqualTo(0 to 1)
+  }
+
+  @Test
+  fun testLineOfAMethodIsCoveredWhenAnyOfItsCodeThereRan() {
+    // As in the build-time report, a partly covered line counts as covered.
+    val metadata =
+      CoverageMetadata.newBuilder()
+        .addClasses(
+          ClassMetadata.newBuilder()
+            .setClassName("com/example/MyClass")
+            .setSourceFile("MyClass.kt")
+            .addMethods(
+              MethodMetadata.newBuilder()
+                .setName("method1")
+                .addBlocks(
+                  BlockMetadata.newBuilder().setBlockId(0).addLines(LineMetadata.newBuilder().setLineNumber(12).setInstructionCount(2))
+                )
+                .addBlocks(
+                  BlockMetadata.newBuilder().setBlockId(1).addLines(LineMetadata.newBuilder().setLineNumber(12).setInstructionCount(3))
+                )
+            )
+        )
+        .build()
+    val hits = BitSet()
+    hits.set(0)
+
+    val report = ReportAggregator().aggregate(CoverageData(metadata, hits), "test")
+
+    val cls = report.packages["com/example"]!!.classes["com/example/MyClass"]!!
+    assertThat(cls.methods.single().lines.missed to cls.methods.single().lines.covered).isEqualTo(0 to 1)
+    assertThat(cls.lines.missed to cls.lines.covered).isEqualTo(0 to 1)
   }
 
   @Test
@@ -334,6 +440,11 @@ class ReportAggregatorTest {
     assertThat(src.branches.missed).isEqualTo(1)
     assertThat(report.branches.covered).isEqualTo(1)
     assertThat(report.branches.missed).isEqualTo(1)
+
+    // So do the lines of the method and of the class.
+    val cls = pkg.classes["com/example/MyClass"]!!
+    assertThat(cls.methods.single().lines.missed to cls.methods.single().lines.covered).isEqualTo(0 to 1)
+    assertThat(cls.lines.missed to cls.lines.covered).isEqualTo(0 to 1)
   }
 
   @Test
@@ -413,6 +524,11 @@ class ReportAggregatorTest {
     assertThat(src.instructions.covered).isEqualTo(5)
     assertThat(src.branches.covered).isEqualTo(1)
     assertThat(src.branches.missed).isEqualTo(1)
+
+    // - So must the lines of the method and of the class.
+    val cls = pkg.classes["com/example/MyClass"]!!
+    assertThat(cls.methods.single().lines.missed to cls.methods.single().lines.covered).isEqualTo(0 to 1)
+    assertThat(cls.lines.missed to cls.lines.covered).isEqualTo(0 to 1)
   }
 
   @Test
