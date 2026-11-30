@@ -1473,6 +1473,31 @@ class ArtifactsImplTest {
     }
   }
 
+  @Test
+  fun testGetTransformationTaskProvidersAndAppendTo() {
+    abstract class TransformTask : DefaultTask() {
+      @get:InputFile abstract val inputFile: RegularFileProperty
+      @get:OutputFile abstract val outputFile: RegularFileProperty
+    }
+
+    val initialProducer = project.tasks.register("initialProducer", AgpFileTask::class.java)
+    val transformer1 = project.tasks.register("transformer1", TransformTask::class.java)
+    val transformer2 = project.tasks.register("transformer2", TransformTask::class.java)
+
+    artifacts.setInitialProvider(initialProducer, AgpFileTask::outputFile).on(TEST_TRANSFORMABLE_FILE)
+    artifacts.use(transformer1).wiredWithFiles(TransformTask::inputFile, TransformTask::outputFile).toTransform(TEST_TRANSFORMABLE_FILE)
+    artifacts.use(transformer2).wiredWithFiles(TransformTask::inputFile, TransformTask::outputFile).toTransform(TEST_TRANSFORMABLE_FILE)
+
+    val singleContainer = artifacts.getArtifactContainer(TEST_TRANSFORMABLE_FILE)
+    Truth.assertThat(singleContainer.getInitialTaskProviders()).containsExactly(initialProducer)
+    Truth.assertThat(singleContainer.getTransformationTaskProviders()).containsExactly(transformer1, transformer2).inOrder()
+
+    artifacts.appendTo(TEST_FILES, TEST_TRANSFORMABLE_FILE)
+    val multipleContainer = artifacts.getArtifactContainer(TEST_FILES)
+    Truth.assertThat(multipleContainer.getInitialTaskProviders()).containsExactly(initialProducer)
+    Truth.assertThat(multipleContainer.getTransformationTaskProviders()).containsExactly(transformer1, transformer2).inOrder()
+  }
+
   abstract class AgpFileTask : DefaultTask() {
     @get:OutputFile abstract val outputFile: RegularFileProperty
   }

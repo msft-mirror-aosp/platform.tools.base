@@ -157,8 +157,6 @@ constructor(
     testTaskConfigurationActions.forEach { action -> testTask.configure { task -> action(task) } }
   }
 
-  override fun finalizeAndLock() {}
-
   override val hostTestName: String
     get() = HostTestBuilder.UNIT_TEST_TYPE
 

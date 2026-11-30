@@ -72,7 +72,7 @@ internal abstract class ArtifactContainer<FileTypeT, StoredT, AdapterT>(private 
 
   internal fun getInitialTaskProviders(): List<TaskProvider<*>> = initialTaskProviders.toList()
 
-  internal fun getTransformationTaskProviders(): List<TaskProvider<*>> = initialTaskProviders.toList()
+  internal fun getTransformationTaskProviders(): List<TaskProvider<*>> = transformationTaskProviders.toList()
 
   /**
    * Returns a protected (no changes allowed) version of the current artifact providers.

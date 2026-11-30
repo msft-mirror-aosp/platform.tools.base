@@ -182,6 +182,7 @@ constructor(
     lazy(LazyThreadSafetyMode.NONE) { OptimizationCreationConfigImpl(this, dslInfo.optimizationDslInfo, null, null, internalServices) }
 
   override fun finalizeAndLock() {
+    super.finalizeAndLock()
     dexing.finalizeAndLock()
   }
 
