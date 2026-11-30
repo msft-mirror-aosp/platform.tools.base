@@ -81,6 +81,7 @@ public class MavenRepository {
     private static final List<String> API_MODULES =
             ImmutableList.of(
                     "com.android.tools.build:gradle-api",
+                    "com.android.tools.build:gradle-common-api",
                     "com.android.tools.build:gradle-settings-api");
 
     private static final List<String> DEPS_WITHOUT_GRADLE_MODULE =

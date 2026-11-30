@@ -1,0 +1,85 @@
+// Signature format: 4.0
+package com.android.build.api.dsl {
+
+  public interface Execution {
+    method @InaccessibleFromKotlin public String? getDefaultProfile();
+    method @InaccessibleFromKotlin public org.gradle.api.NamedDomainObjectContainer<com.android.build.api.dsl.ExecutionProfile> getProfiles();
+    method public void profiles(kotlin.jvm.functions.Function1<? super org.gradle.api.NamedDomainObjectContainer<com.android.build.api.dsl.ExecutionProfile>,kotlin.Unit> action);
+    method @InaccessibleFromKotlin public void setDefaultProfile(String?);
+    property public abstract String? defaultProfile;
+    property public abstract org.gradle.api.NamedDomainObjectContainer<com.android.build.api.dsl.ExecutionProfile> profiles;
+  }
+
+  public interface ExecutionProfile extends org.gradle.api.Named {
+    method @InaccessibleFromKotlin public com.android.build.api.dsl.ToolOptions getR8();
+    method public void r8(kotlin.jvm.functions.Function1<? super com.android.build.api.dsl.ToolOptions,kotlin.Unit> action);
+    property public abstract com.android.build.api.dsl.ToolOptions r8;
+  }
+
+  public interface SettingsExtension {
+    method public void compileSdk(kotlin.jvm.functions.Function1<? super com.android.build.api.dsl.CompileSdkSpec,kotlin.Unit> action);
+    method public void compileSdkAddon(String vendor, String name, int version);
+    method public void execution(kotlin.jvm.functions.Function1<? super com.android.build.api.dsl.Execution,kotlin.Unit> action);
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public String? getAddOnName();
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public String? getAddOnVendor();
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public Integer? getAddOnVersion();
+    method @InaccessibleFromKotlin public String getBuildToolsVersion();
+    method @InaccessibleFromKotlin public Integer? getCompileSdk();
+    method @InaccessibleFromKotlin public Integer? getCompileSdkExtension();
+    method @InaccessibleFromKotlin public String? getCompileSdkPreview();
+    method @InaccessibleFromKotlin public com.android.build.api.dsl.Execution getExecution();
+    method @InaccessibleFromKotlin public Integer? getMinSdk();
+    method @InaccessibleFromKotlin public String? getMinSdkPreview();
+    method @InaccessibleFromKotlin public String? getNdkPath();
+    method @InaccessibleFromKotlin public String getNdkVersion();
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public Integer? getTargetSdk();
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public String? getTargetSdkPreview();
+    method public void minSdk(kotlin.jvm.functions.Function1<? super com.android.build.api.dsl.MinSdkSpec,kotlin.Unit> action);
+    method @InaccessibleFromKotlin public void setBuildToolsVersion(String);
+    method @InaccessibleFromKotlin public void setCompileSdk(Integer?);
+    method @InaccessibleFromKotlin public void setCompileSdkExtension(Integer?);
+    method @InaccessibleFromKotlin public void setCompileSdkPreview(String?);
+    method @InaccessibleFromKotlin public void setMinSdk(Integer?);
+    method @InaccessibleFromKotlin public void setMinSdkPreview(String?);
+    method @InaccessibleFromKotlin public void setNdkPath(String?);
+    method @InaccessibleFromKotlin public void setNdkVersion(String);
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public void setTargetSdk(Integer?);
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public void setTargetSdkPreview(String?);
+    method public void targetSdk(kotlin.jvm.functions.Function1<? super com.android.build.api.dsl.TargetSdkSpec,kotlin.Unit> action);
+    property @org.gradle.api.Incubating public abstract String? addOnName;
+    property @org.gradle.api.Incubating public abstract String? addOnVendor;
+    property @org.gradle.api.Incubating public abstract Integer? addOnVersion;
+    property public abstract String buildToolsVersion;
+    property public abstract Integer? compileSdk;
+    property public abstract Integer? compileSdkExtension;
+    property public abstract String? compileSdkPreview;
+    property public abstract com.android.build.api.dsl.Execution execution;
+    property public abstract Integer? minSdk;
+    property public abstract String? minSdkPreview;
+    property public abstract String? ndkPath;
+    property public abstract String ndkVersion;
+    property @org.gradle.api.Incubating public abstract Integer? targetSdk;
+    property @org.gradle.api.Incubating public abstract String? targetSdkPreview;
+  }
+
+  public interface ToolOptions {
+    method @InaccessibleFromKotlin public java.util.List<java.lang.String> getJvmOptions();
+    method @InaccessibleFromKotlin public boolean getRunInSeparateProcess();
+    method @InaccessibleFromKotlin public void setRunInSeparateProcess(boolean);
+    property public abstract java.util.List<java.lang.String> jvmOptions;
+    property public abstract boolean runInSeparateProcess;
+  }
+
+}
+
+package com.android.build.gradle {
+
+  public final class SettingsPlugin implements org.gradle.api.Plugin<org.gradle.api.initialization.Settings> {
+    ctor public SettingsPlugin();
+    method public void apply(org.gradle.api.initialization.Settings settings);
+    method @InaccessibleFromKotlin public com.android.build.api.dsl.SettingsExtension getAndroid();
+    property public com.android.build.api.dsl.SettingsExtension android;
+  }
+
+}
+

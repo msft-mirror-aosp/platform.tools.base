@@ -1,0 +1,9 @@
+// Baseline format: 1.0
+AddedAbstractMethod: com.android.build.api.dsl.Lint#getToolchain():
+    Binary breaking change: Added method com.android.build.api.dsl.Lint.getToolchain()
+AddedAbstractMethod: com.android.build.api.dsl.Lint#toolchain(kotlin.jvm.functions.Function1<? super org.gradle.jvm.toolchain.JavaToolchainSpec,kotlin.Unit>):
+    Binary breaking change: Added method com.android.build.api.dsl.Lint.toolchain(kotlin.jvm.functions.Function1<? super org.gradle.jvm.toolchain.JavaToolchainSpec,kotlin.Unit>)
+
+
+AddedAbstractProperty: com.android.build.api.dsl.Lint#toolchain:
+    Source breaking change: Added property com.android.build.api.dsl.Lint#toolchain
