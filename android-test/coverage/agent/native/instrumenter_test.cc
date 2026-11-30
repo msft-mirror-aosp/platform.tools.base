@@ -84,6 +84,9 @@ constexpr int kMoveTargetReturnLine = 254;
 // The code of the first case of sizeIndex(), and its break.
 constexpr int kBreakCaseLine = 273;
 constexpr int kBreakLine = 274;
+// The switches of sharedCases() and sizeIndex().
+constexpr int kSharedCasesSwitchLine = 64;
+constexpr int kSizeIndexSwitchLine = 271;
 // Lines of InstrumenterTestKotlinTarget.kt: the call in namedArguments() and
 // its named arguments, and the same in namedArgumentsInCondition().
 constexpr int kNamedArgumentsCallLine = 202;
@@ -281,6 +284,10 @@ struct TargetShapes {
   // The condition of describeUnlessLast() branches to a move, and then the
   // label of the return.
   bool only_a_move_at_target = false;
+  // What follows the last switch of sizeIndex() and of sharedCases(), as
+  // AfterLastSwitch() describes it.
+  std::string after_switch_of_size_index;
+  std::string after_switch_of_shared_cases;
 };
 
 TargetShapes& TargetShape() {
@@ -314,6 +321,38 @@ lir::Instruction* NextBytecodeOrLabel(lir::Instruction* instr) {
   return nullptr;
 }
 
+// Describes the nodes from the last switch of `code_ir` to the next bytecode:
+// "label " for each label and "line " for each line number, then "goto" or
+// "other" for the bytecode.
+std::string AfterLastSwitch(const lir::CodeIr& code_ir) {
+  lir::Instruction* last_switch = nullptr;
+  for (auto* instr : code_ir.instructions) {
+    auto* bytecode = dynamic_cast<lir::Bytecode*>(instr);
+    if (bytecode != nullptr && (bytecode->opcode == dex::OP_PACKED_SWITCH ||
+                                bytecode->opcode == dex::OP_SPARSE_SWITCH)) {
+      last_switch = bytecode;
+    }
+  }
+  std::string shape;
+  for (auto* node = last_switch == nullptr ? nullptr : last_switch->next;
+       node != nullptr; node = node->next) {
+    if (auto* bytecode = dynamic_cast<lir::Bytecode*>(node)) {
+      const bool is_goto = bytecode->opcode == dex::OP_GOTO ||
+                           bytecode->opcode == dex::OP_GOTO_16 ||
+                           bytecode->opcode == dex::OP_GOTO_32;
+      return shape + (is_goto ? "goto" : "other");
+    }
+    auto* annotation = dynamic_cast<lir::DbgInfoAnnotation*>(node);
+    if (dynamic_cast<lir::Label*>(node) != nullptr) {
+      shape += "label ";
+    } else if (annotation != nullptr &&
+               annotation->dbg_opcode == dex::DBG_ADVANCE_LINE) {
+      shape += "line ";
+    }
+  }
+  return shape;
+}
+
 // Records the TargetShapes, and filters nothing.
 class TargetShapeRecorder : public IFilter {
  public:
@@ -322,11 +361,16 @@ class TargetShapeRecorder : public IFilter {
     if (context.class_name != kTargetClass) {
       return;
     }
+    std::string_view name = ir_method->decl->name->c_str();
+    if (name == "sizeIndex") {
+      TargetShape().after_switch_of_size_index = AfterLastSwitch(code_ir);
+    } else if (name == "sharedCases") {
+      TargetShape().after_switch_of_shared_cases = AfterLastSwitch(code_ir);
+    }
     lir::Label* target = FirstIfTarget(code_ir);
     if (target == nullptr) {
       return;
     }
-    std::string_view name = ir_method->decl->name->c_str();
     if (name == "parseUnlessEmpty") {
       lir::Instruction* after_target = target->next;
       TargetShape().try_block_with_line_at_target =
@@ -1369,6 +1413,51 @@ TEST(InstrumenterTest, BreakIntoTheCodeAfterTheSwitchCountsItsLine) {
   EXPECT_EQ(InstructionsOnLine(*method, kBreakLine), 1u);
   // It's covered when the case runs.
   EXPECT_EQ(BlockAt(*method, kBreakLine), BlockAt(*method, kBreakCaseLine));
+}
+
+TEST(InstrumenterTest, GotoToTheDefaultOfASwitchIsNotCounted) {
+  // d8 goes from the second switch of sizeIndex() to the code after it, its
+  // default, with a goto on the line of the switch. The class file has no such
+  // instruction.
+  const proto::MethodMetadata* method = InstrumentedMethod("sizeIndex");
+  ASSERT_NE(method, nullptr);
+  ASSERT_EQ(TargetShape().after_switch_of_size_index, "goto")
+      << "d8 doesn't put a goto right after the second switch of sizeIndex() "
+         "anymore";
+  std::set<uint32_t> reported;
+  const proto::BlockMetadata* switch_block = nullptr;
+  for (const auto& block : method->blocks()) {
+    reported.insert(block.block_id());
+    if (block.branch_count() == 3) {
+      switch_block = &block;
+    }
+  }
+  ASSERT_NE(switch_block, nullptr);
+  // The block of the goto is still probed, so the switch keeps its branch to
+  // the default, but it isn't reported.
+  const std::set<uint32_t> successors = Successors(*switch_block);
+  EXPECT_EQ(successors.size(), 3u);
+  int unreported = 0;
+  for (uint32_t successor : successors) {
+    unreported += reported.count(successor) == 0;
+  }
+  EXPECT_EQ(unreported, 1);
+  // The line keeps the second switch and the code of the first one that the
+  // String switch filter keeps.
+  EXPECT_EQ(InstructionsOnLine(*method, kSizeIndexSwitchLine), 3u);
+}
+
+TEST(InstrumenterTest, GotoThatACaseGoesToIsCounted) {
+  // Case 3 of sharedCases() goes to its default, and d8 sends it to the goto
+  // after the switch too. The filter keeps a goto that a case goes to, since
+  // it can be the code of the case, such as its break, so the goto is
+  // counted, with the switch, although here it's d8's.
+  const proto::MethodMetadata* method = InstrumentedMethod("sharedCases");
+  ASSERT_NE(method, nullptr);
+  ASSERT_EQ(TargetShape().after_switch_of_shared_cases, "label goto")
+      << "d8 doesn't send a case of sharedCases() to the goto after its "
+         "switch anymore";
+  EXPECT_EQ(InstructionsOnLine(*method, kSharedCasesSwitchLine), 2u);
 }
 
 TEST(InstrumenterTest, BranchToTheStartOfATryBlockKeepsItsSuccessor) {
