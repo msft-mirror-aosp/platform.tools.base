@@ -21,6 +21,7 @@ import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.dsl.Lint
 import com.android.build.api.dsl.SettingsExtension
 import com.android.build.api.extension.impl.DslLifecycleComponentsOperationsRegistrar
+import com.android.build.api.variant.LintLifecycleExtension
 import com.android.build.gradle.LintLifecycleExtensionImpl
 import com.android.build.gradle.internal.SdkComponentsBuildService
 import com.android.build.gradle.internal.configurationCacheActive
@@ -107,6 +108,11 @@ abstract class LintPlugin : Plugin<Project> {
   private lateinit var projectServices: ProjectServices
   private lateinit var dslServices: DslServicesImpl
   private var lintOptions: Lint? = null
+  private var dslOperationsRegistrar: DslLifecycleComponentsOperationsRegistrar<Lint>? = null
+
+  internal fun executeDslFinalizationBlocks() {
+    dslOperationsRegistrar?.executeDslFinalizationBlocks()
+  }
 
   @get:Inject abstract val listenerRegistry: BuildEventsListenerRegistry
 
@@ -771,7 +777,13 @@ abstract class LintPlugin : Plugin<Project> {
     // create the old lintOptions DSL that just delegates to the new one anyway.
     project.extensions.create("lintOptions", decoratedLintOptionsClass, dslServices, lintOptions)
     val dslOperationsRegistrar = DslLifecycleComponentsOperationsRegistrar<Lint>(lintOptions)
-    project.extensions.create("lintLifecycle", LintLifecycleExtensionImpl::class.java, dslOperationsRegistrar)
+    this.dslOperationsRegistrar = dslOperationsRegistrar
+    project.extensions.create(
+      LintLifecycleExtension::class.java,
+      "lintLifecycle",
+      LintLifecycleExtensionImpl::class.java,
+      dslOperationsRegistrar,
+    )
     return dslOperationsRegistrar
   }
 

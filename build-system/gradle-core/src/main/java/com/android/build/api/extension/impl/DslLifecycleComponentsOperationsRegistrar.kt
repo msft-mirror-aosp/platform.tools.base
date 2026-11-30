@@ -41,7 +41,8 @@ open class DslLifecycleComponentsOperationsRegistrar<T : Any>(private val extens
 
   @Synchronized
   fun executeDslFinalizationBlocks() {
-    finalizationOperationsExecuted.set(true)
-    dslFinalizationOperations.forEach { it.execute(extension) }
+    if (finalizationOperationsExecuted.compareAndSet(false, true)) {
+      dslFinalizationOperations.forEach { it.execute(extension) }
+    }
   }
 }

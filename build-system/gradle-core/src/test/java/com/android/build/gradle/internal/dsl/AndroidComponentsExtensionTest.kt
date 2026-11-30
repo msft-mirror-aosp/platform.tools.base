@@ -477,6 +477,28 @@ class AndroidComponentsExtensionTest {
   }
 
   @Test
+  fun testDslFinalizationBlocksExecuteOnlyOnce() {
+    val extension = mock<ApplicationExtension>()
+    val variantApiOperationsRegistrar =
+      VariantApiOperationsRegistrar<ApplicationExtension, ApplicationVariantBuilder, ApplicationVariant>(extension)
+    val appExtension =
+      ApplicationAndroidComponentsExtensionImpl(
+        dslServices,
+        mock<SdkComponents>(),
+        mock<ManagedDeviceRegistry>(),
+        variantApiOperationsRegistrar,
+        extension,
+      )
+
+    var callCount = 0
+    appExtension.finalizeDsl { callCount++ }
+
+    variantApiOperationsRegistrar.executeDslFinalizationBlocks()
+    variantApiOperationsRegistrar.executeDslFinalizationBlocks()
+    assertThat(callCount).isEqualTo(1)
+  }
+
+  @Test
   fun testFinalizationBlockAlreadyExecuted() {
     val extension = mock<ApplicationExtension>()
     val variantApiOperationsRegistrar =
