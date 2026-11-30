@@ -207,6 +207,7 @@ cc_test(
         "synchronized_filter_test.cc",
         "synthetic_class_filter_test.cc",
         "synthetic_method_filter_test.cc",
+        "tagging_manager_test.cc",
         "try_with_resources_filter_test.cc",
     ],
     linkstatic = 1,
