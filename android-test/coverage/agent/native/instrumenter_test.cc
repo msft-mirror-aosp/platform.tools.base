@@ -17,8 +17,11 @@
 #include "tools/base/android-test/coverage/agent/native/instrumenter.h"
 
 #include <cstdint>
+#include <map>
 #include <set>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -103,6 +106,9 @@ constexpr int kSuspendCopyReturnLine = 244;
 constexpr int kCallsConditionCallLine = 251;
 constexpr int kCallsConditionTextLine = 252;
 constexpr int kCallsConditionCountLine = 253;
+// The receiver alone on the first line of nonNullNames(), whose function body
+// is an expression.
+constexpr int kReceiverLine = 263;
 // Lines of InstrumenterTestApi21Target.java: the try-with-resources statement
 // of firstChar() and the line after it, and the statement of sum(), the read
 // and the closing brace of the block.
@@ -341,6 +347,64 @@ class TargetShapeRecorder : public IFilter {
 
 REGISTER_FILTER(TargetShapeRecorder)
 
+// The opcodes of each line of a method of the target classes, as the filters
+// see them, and how many methods of its class have its name. As in the
+// instrumenter, the code before the first line number gets the start line of
+// the debug information. The tests of lines with only nops, moves or
+// check-casts rely on what d8 gives those lines.
+struct LineOpcodes {
+  int methods = 0;
+  std::map<int32_t, std::vector<dex::Opcode>> lines;
+};
+
+// Returns the LineOpcodes of the methods of the target classes, by class and
+// method name.
+std::map<std::pair<std::string, std::string>, LineOpcodes>& MethodLines() {
+  static auto* methods =
+      new std::map<std::pair<std::string, std::string>, LineOpcodes>();
+  return *methods;
+}
+
+// Records the MethodLines, and filters nothing.
+class LineOpcodeRecorder : public IFilter {
+ public:
+  void Filter(const FilterContext& context, ir::EncodedMethod* ir_method,
+              lir::CodeIr& code_ir, FilterOutput& output) override {
+    if (context.class_name != kTargetClass &&
+        context.class_name != kKotlinTargetClass) {
+      return;
+    }
+    // Slicer annotates the start line of the debug information before d8's
+    // code. The moves that copy the parameters back come before it, except in
+    // constructors, where they follow the super() call.
+    std::map<int32_t, std::vector<dex::Opcode>> lines;
+    bool has_line = false;
+    int32_t line = -1;
+    for (auto* instr : code_ir.instructions) {
+      if (auto* annotation = dynamic_cast<lir::DbgInfoAnnotation*>(instr)) {
+        if (annotation->dbg_opcode == dex::DBG_ADVANCE_LINE &&
+            !annotation->operands.empty()) {
+          if (auto* number =
+                  dynamic_cast<lir::LineNumber*>(annotation->operands[0])) {
+            line = static_cast<int32_t>(number->line);
+            has_line = true;
+          }
+        }
+      } else if (auto* bytecode = dynamic_cast<lir::Bytecode*>(instr)) {
+        if (has_line) {
+          lines[line].push_back(bytecode->opcode);
+        }
+      }
+    }
+    LineOpcodes& method = MethodLines()[{std::string(context.class_name),
+                                         ir_method->decl->name->c_str()}];
+    ++method.methods;
+    method.lines = std::move(lines);
+  }
+};
+
+REGISTER_FILTER(LineOpcodeRecorder)
+
 // Instruments the target classes once and returns their metadata.
 const proto::CoverageMetadata& Metadata() {
   static const proto::CoverageMetadata* const metadata = [] {
@@ -522,6 +586,25 @@ uint32_t InstructionsOnLine(const proto::MethodMetadata& method, int32_t line) {
     }
   }
   return instructions;
+}
+
+// Returns the opcodes of `line` of the only method named `name` of
+// `class_name`.
+std::vector<dex::Opcode> OpcodesOnLine(std::string_view class_name,
+                                       std::string_view name, int32_t line) {
+  Metadata();
+  const auto method =
+      MethodLines().find({std::string(class_name), std::string(name)});
+  const int methods =
+      method == MethodLines().end() ? 0 : method->second.methods;
+  if (methods != 1) {
+    ADD_FAILURE() << class_name << " has " << methods << " methods named "
+                  << name;
+    return {};
+  }
+  const auto opcodes = method->second.lines.find(line);
+  return opcodes == method->second.lines.end() ? std::vector<dex::Opcode>()
+                                               : opcodes->second;
 }
 
 TEST(InstrumenterTest, InlinedCodeIsNotReported) {
@@ -1098,6 +1181,9 @@ TEST(InstrumenterTest, LineWithOnlyACheckCastCountsAsOneInstruction) {
   // build-time report shows it.
   const proto::MethodMetadata* method = InstrumentedMethod("castLength");
   ASSERT_NE(method, nullptr);
+  ASSERT_EQ(OpcodesOnLine(kTargetClass, "castLength", kCastLine),
+            (std::vector<dex::Opcode>{dex::OP_MOVE_OBJECT, dex::OP_CHECK_CAST}))
+      << "d8 gives the cast of castLength() other code now";
   EXPECT_EQ(InstructionsOnLine(*method, kCastLine), 1u);
 }
 
@@ -1105,6 +1191,11 @@ TEST(InstrumenterTest, LinesWithOnlyANopCountAsOneInstruction) {
   const proto::MethodMetadata* method =
       InstrumentedMethod("namedArguments", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
+  for (int32_t line : {kNamedArgumentTextLine, kNamedArgumentCountLine}) {
+    ASSERT_EQ(OpcodesOnLine(kKotlinTargetClass, "namedArguments", line),
+              std::vector<dex::Opcode>{dex::OP_NOP})
+        << "d8 gives line " << line << " other code than a nop now";
+  }
   EXPECT_EQ(InstructionsOnLine(*method, kNamedArgumentTextLine), 1u);
   EXPECT_EQ(InstructionsOnLine(*method, kNamedArgumentCountLine), 1u);
   // They're covered when the call runs.
@@ -1122,6 +1213,13 @@ TEST(InstrumenterTest, LinesWithOnlyANopGoBeforeTheBranchOfTheirBlock) {
   const proto::MethodMetadata* method =
       InstrumentedMethod("namedArgumentsInCondition", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
+  for (int32_t line :
+       {kConditionArgumentTextLine, kConditionArgumentCountLine}) {
+    ASSERT_EQ(
+        OpcodesOnLine(kKotlinTargetClass, "namedArgumentsInCondition", line),
+        std::vector<dex::Opcode>{dex::OP_NOP})
+        << "d8 gives line " << line << " other code than a nop now";
+  }
   EXPECT_EQ(InstructionsOnLine(*method, kConditionArgumentTextLine), 1u);
   EXPECT_EQ(InstructionsOnLine(*method, kConditionArgumentCountLine), 1u);
   const proto::BlockMetadata* block = BlockAt(*method, kConditionCallLine);
@@ -1157,6 +1255,16 @@ TEST(InstrumenterTest, IgnoredCodeBeforeTheFirstLineNumberHasNoLine) {
   const proto::MethodMetadata* method =
       InstrumentedMethod("describeOnce", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
+  ASSERT_EQ(
+      OpcodesOnLine(kKotlinTargetClass, "describeOnce", kStaticCallTextLine),
+      (std::vector<dex::Opcode>{dex::OP_CONST_STRING, dex::OP_INVOKE_STATIC,
+                                dex::OP_NOP}))
+      << "the check of describeOnce() isn't on the line of the first argument "
+         "anymore, or d8 gives that line other code now";
+  ASSERT_EQ(
+      OpcodesOnLine(kKotlinTargetClass, "describeOnce", kStaticCallCountLine),
+      std::vector<dex::Opcode>{dex::OP_NOP})
+      << "d8 gives the second argument of describeOnce() other code now";
   EXPECT_EQ(InstructionsOnLine(*method, kStaticCallTextLine), 1u);
   EXPECT_EQ(InstructionsOnLine(*method, kStaticCallCountLine), 1u);
 }
@@ -1166,6 +1274,9 @@ TEST(InstrumenterTest, LineWithOnlyACheckCastCanBeTheFirstLine) {
   // the class files the cast on the first line of castFirst() is code.
   const proto::MethodMetadata* method = InstrumentedMethod("castFirst");
   ASSERT_NE(method, nullptr);
+  ASSERT_EQ(OpcodesOnLine(kTargetClass, "castFirst", kFirstLineCastLine),
+            (std::vector<dex::Opcode>{dex::OP_MOVE_OBJECT, dex::OP_CHECK_CAST}))
+      << "d8 gives the cast of castFirst() other code now";
   EXPECT_EQ(InstructionsOnLine(*method, kFirstLineCastLine), 1u);
   uint32_t instructions = 0;
   const std::set<int32_t> lines = ReportedLines(*method, &instructions);
@@ -1177,6 +1288,9 @@ TEST(InstrumenterTest, LineWithOnlyAMoveCanBeTheFirstLine) {
   const proto::MethodMetadata* method =
       InstrumentedMethod("copyFirst", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
+  ASSERT_EQ(OpcodesOnLine(kKotlinTargetClass, "copyFirst", kCopyFirstLine),
+            std::vector<dex::Opcode>{dex::OP_MOVE})
+      << "d8 gives the copy of copyFirst() other code now";
   EXPECT_EQ(InstructionsOnLine(*method, kCopyFirstLine), 1u);
   uint32_t instructions = 0;
   const std::set<int32_t> lines = ReportedLines(*method, &instructions);
@@ -1190,6 +1304,10 @@ TEST(InstrumenterTest, SuspendFunctionKeepsItsFirstLine) {
   const proto::MethodMetadata* method =
       InstrumentedMethod("suspendCopyFirst", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
+  ASSERT_EQ(OpcodesOnLine(kKotlinTargetClass, "suspendCopyFirst",
+                          kSuspendCopyFirstLine),
+            std::vector<dex::Opcode>{dex::OP_MOVE})
+      << "d8 gives the copy of suspendCopyFirst() other code now";
   EXPECT_EQ(InstructionsOnLine(*method, kSuspendCopyFirstLine), 0u);
   uint32_t instructions = 0;
   const std::set<int32_t> lines = ReportedLines(*method, &instructions);
@@ -1205,7 +1323,35 @@ TEST(InstrumenterTest, LineWithoutCodeInTheClassFilesCanBeTheFirstLine) {
   const proto::MethodMetadata* method =
       InstrumentedMethod("namedArgumentsInCondition", kKotlinTargetClass);
   ASSERT_NE(method, nullptr);
+  ASSERT_EQ(OpcodesOnLine(kKotlinTargetClass, "namedArgumentsInCondition",
+                          kConditionIfLine),
+            (std::vector<dex::Opcode>{dex::OP_CONST_STRING,
+                                      dex::OP_INVOKE_STATIC, dex::OP_NOP}))
+      << "the `if (` of namedArgumentsInCondition() isn't its first line with "
+         "only its check and a nop anymore";
   EXPECT_EQ(InstructionsOnLine(*method, kConditionIfLine), 1u);
+}
+
+TEST(InstrumenterTest, ReceiverAloneCanBeTheFirstLine) {
+  // The receiver of the call in nonNullNames() is alone on the first line. The
+  // class file loads it there, so the build-time report starts the method
+  // there, and d8 only copies and casts it there. The check that the parameter
+  // isn't null comes before the first line number, so it gets that line too,
+  // but it is ignored.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("nonNullNames", kKotlinTargetClass);
+  ASSERT_NE(method, nullptr);
+  ASSERT_EQ(
+      OpcodesOnLine(kKotlinTargetClass, "nonNullNames", kReceiverLine),
+      (std::vector<dex::Opcode>{dex::OP_CONST_STRING, dex::OP_INVOKE_STATIC,
+                                dex::OP_MOVE_OBJECT, dex::OP_CHECK_CAST}))
+      << "the first line of nonNullNames() doesn't have only its check, a "
+         "copy and a cast anymore";
+  EXPECT_EQ(InstructionsOnLine(*method, kReceiverLine), 1u);
+  uint32_t instructions = 0;
+  const std::set<int32_t> lines = ReportedLines(*method, &instructions);
+  ASSERT_FALSE(lines.empty());
+  EXPECT_EQ(*lines.begin(), kReceiverLine);
 }
 
 TEST(InstrumenterTest, BranchToTheStartOfATryBlockKeepsItsSuccessor) {

@@ -257,6 +257,11 @@ class InstrumenterTestKotlinTarget {
     }
     return 0
   }
+
+  // The receiver of the call is alone on the first line.
+  fun nonNullNames(names: List<String?>): List<String> =
+    names // This comment keeps ktfmt from joining the lines.
+      .filterNotNull()
 }
 
 fun describeStatic(text: String, count: Int): String = "$text $count"
