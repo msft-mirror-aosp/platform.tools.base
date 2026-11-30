@@ -104,6 +104,66 @@ class NamedDomainObjectContainerProxyTest {
           .trimIndent()
       )
   }
+
+  @Test
+  fun registerWithoutAction() {
+    dslRecorder.runNestedBlock("root", listOf(), ObjectWithContainer::class.java) { container.register("foo") }
+
+    val groovy = GroovyBuildWriter()
+    dslRecorder.writeContent(groovy)
+    Truth.assertThat(groovy.toString())
+      .isEqualTo(
+        """
+        root {
+          container.register('foo')
+        }
+
+        """
+          .trimIndent()
+      )
+  }
+
+  @Test
+  fun registerAndConfigure() {
+    dslRecorder.runNestedBlock("root", listOf(), ObjectWithContainer::class.java) { container.register("foo") { it.foo = 1 } }
+
+    val groovy = GroovyBuildWriter()
+    dslRecorder.writeContent(groovy)
+    Truth.assertThat(groovy.toString())
+      .isEqualTo(
+        """
+        root {
+          container.register('foo') {
+            foo = 1
+          }
+        }
+
+        """
+          .trimIndent()
+      )
+  }
+
+  @Test
+  fun registerAndConfigureChained() {
+    dslRecorder.runNestedBlock("root", listOf(), EnclosingObject::class.java) {
+      objectWithContainer.container.register("foo") { it.foo = 1 }
+    }
+
+    val groovy = GroovyBuildWriter()
+    dslRecorder.writeContent(groovy)
+    Truth.assertThat(groovy.toString())
+      .isEqualTo(
+        """
+        root {
+          objectWithContainer.container.register('foo') {
+            foo = 1
+          }
+        }
+
+        """
+          .trimIndent()
+      )
+  }
 }
 
 interface DataObject {

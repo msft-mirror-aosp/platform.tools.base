@@ -204,14 +204,30 @@ class NamedDomainObjectContainerProxy<T : Any>(
   }
 
   override fun register(name: String): NamedDomainObjectProvider<T> {
-    throw RuntimeException("Not Supported")
+    dslRecorder.call(name = "register", args = listOf(name), isVarArgs = false)
+
+    // the returned object should not be used so we use a custom proxy for this that will
+    // prevent usage
+    @Suppress("UNCHECKED_CAST")
+    return UnusableObjectProxy.createProxy(NamedDomainObjectProvider::class.java) as NamedDomainObjectProvider<T>
   }
 
   override val size: Int
     get() = throw RuntimeException("Not Supported")
 
   override fun register(name: String, configurationAction: Action<in T>): NamedDomainObjectProvider<T> {
-    throw RuntimeException("Not Supported")
+    dslRecorder.runNestedBlock(
+      name = "register",
+      parameters = listOf(name),
+      instanceProvider = { DslProxy.createProxy(theInterface, it) },
+    ) {
+      configurationAction.execute(this)
+    }
+
+    // the returned object should not be used so we use a custom proxy for this that will
+    // prevent usage
+    @Suppress("UNCHECKED_CAST")
+    return UnusableObjectProxy.createProxy(NamedDomainObjectProvider::class.java) as NamedDomainObjectProvider<T>
   }
 
   override fun <S : T> named(name: String, type: Class<S>, configurationAction: Action<in S>): NamedDomainObjectProvider<S> {
