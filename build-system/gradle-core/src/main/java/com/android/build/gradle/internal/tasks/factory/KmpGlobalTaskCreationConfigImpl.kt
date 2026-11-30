@@ -39,6 +39,7 @@ import com.android.build.gradle.internal.dependency.VariantDependencies
 import com.android.build.gradle.internal.dsl.KotlinMultiplatformAndroidLibraryExtensionImpl
 import com.android.build.gradle.internal.instrumentation.ASM_API_VERSION
 import com.android.build.gradle.internal.lint.getLocalCustomLintChecks
+import com.android.build.gradle.internal.plugins.LINT_PLUGIN_ID
 import com.android.build.gradle.internal.publishing.AarOrJarTypeToConsume
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.publishing.getAarOrJarTypeToConsume
@@ -72,6 +73,12 @@ internal class KmpGlobalTaskCreationConfigImpl(
   override val services: BaseServices,
   override val settingsOptions: SettingsOptions,
 ) : GlobalTaskCreationConfig, BootClasspathConfig by bootClasspathConfig {
+
+  private var lintExtension: Lint? = null
+
+  init {
+    project.pluginManager.withPlugin(LINT_PLUGIN_ID) { lintExtension = project.extensions.findByType(Lint::class.java) }
+  }
 
   override val compileSdkHashString: String by lazy { compileSdkVersionProvider.invoke() }
   override val buildToolsRevision: Revision by lazy { buildToolsVersionProvider.invoke() }
@@ -165,7 +172,14 @@ internal class KmpGlobalTaskCreationConfigImpl(
 
   override val testCoverage = extension.testCoverage
 
-  override val lintOptions: Lint = extension.lint
+  val lintOptionsOrNull: Lint?
+    get() = lintExtension
+
+  override val lintOptions: Lint
+    get() =
+      checkNotNull(lintExtension) {
+        "Lint options are only available in KMP when '$LINT_PLUGIN_ID' is applied."
+      }
 
   override val localCustomLintChecks: FileCollection by lazy(LazyThreadSafetyMode.NONE) { getLocalCustomLintChecks(lintChecks) }
 

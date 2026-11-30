@@ -20,6 +20,7 @@ import com.android.SdkConstants
 import com.android.build.api.dsl.DeprecatedKotlinMultiplatformAndroidLibraryTarget
 import com.android.build.api.dsl.KotlinMultiplatformAndroidCompilation
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+import com.android.build.api.dsl.Lint
 import com.android.build.api.variant.impl.KmpAndroidCompilationType
 import com.android.build.api.variant.impl.KmpVariantImpl
 import com.android.build.api.variant.impl.KotlinMultiplatformAndroidLibraryTargetImpl
@@ -33,6 +34,7 @@ import com.android.build.gradle.internal.ide.kmp.KotlinAndroidSourceSetMarker
 import com.android.build.gradle.internal.ide.kmp.KotlinAndroidSourceSetMarker.Companion.android
 import com.android.build.gradle.internal.ide.kmp.KotlinIdeImportConfigurator
 import com.android.build.gradle.internal.plugins.KotlinMultiplatformAndroidPlugin
+import com.android.build.gradle.internal.plugins.LINT_PLUGIN_ID
 import com.android.build.gradle.internal.services.DslServices
 import com.android.build.gradle.internal.utils.KOTLIN_MPP_PLUGIN_ID
 import com.android.build.gradle.internal.utils.getKotlinPluginVersionFromPlugin
@@ -87,7 +89,12 @@ internal class KotlinMultiplatformAndroidHandlerImpl(
             )
           }
         },
+        { project.extensions.findByType(Lint::class.java) },
       )
+
+    project.pluginManager.withPlugin(LINT_PLUGIN_ID) {
+      project.extensions.findByType(Lint::class.java)?.let { lintExtension -> androidExtension.applyPendingLintActions(lintExtension) }
+    }
 
     project.pluginManager.withPlugin(KOTLIN_MPP_PLUGIN_ID) {
       val kotlinPluginVersion =

@@ -162,12 +162,20 @@ interface KotlinMultiplatformAndroidLibraryExtension {
   /**
    * Specifies options for the lint tool.
    *
+   * Prefer configuring lint using the top-level `lint {}` block provided by the `com.android.lint` plugin instead. Getters on this block
+   * return only values configured through `kotlin.android.lint` itself and do not reflect values set via top-level `lint {}` or
+   * `settings.lint {}`.
+   *
    * For more information about the properties you can configure in this block, see [Lint].
    */
   val lint: Lint
 
   /**
    * Specifies options for the lint tool.
+   *
+   * Prefer configuring lint using the top-level `lint {}` block provided by the `com.android.lint` plugin instead. Getters on this block
+   * return only values configured through `kotlin.android.lint` itself and do not reflect values set via top-level `lint {}` or
+   * `settings.lint {}`.
    *
    * For more information about the properties you can configure in this block, see [Lint].
    */

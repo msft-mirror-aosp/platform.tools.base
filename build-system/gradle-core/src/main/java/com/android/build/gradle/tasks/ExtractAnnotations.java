@@ -27,6 +27,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import com.android.SdkConstants;
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
+import com.android.build.api.dsl.Lint;
 import com.android.build.gradle.internal.component.ComponentCreationConfig;
 import com.android.build.gradle.internal.component.NestedComponentCreationConfig;
 import com.android.build.gradle.internal.component.VariantCreationConfig;
@@ -36,6 +37,8 @@ import com.android.build.gradle.internal.lint.UastInputs;
 import com.android.build.gradle.internal.scope.InternalArtifactType;
 import com.android.build.gradle.internal.tasks.BuildAnalyzer;
 import com.android.build.gradle.internal.tasks.NonIncrementalTask;
+import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig;
+import com.android.build.gradle.internal.tasks.factory.KmpGlobalTaskCreationConfigImpl;
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction;
 import com.android.build.gradle.internal.utils.AndroidXDependency;
 import com.android.build.gradle.internal.utils.HasConfigurableValuesKt;
@@ -378,15 +381,19 @@ public abstract class ExtractAnnotations extends NonIncrementalTask {
                             .getServices()
                             .fileCollection(creationConfig.getGlobal().getFilteredBootClasspath()));
 
+            GlobalTaskCreationConfig globalConfig = creationConfig.getGlobal();
+            @Nullable
+            Lint lintOptions =
+                    globalConfig instanceof KmpGlobalTaskCreationConfigImpl
+                            ? ((KmpGlobalTaskCreationConfigImpl) globalConfig)
+                                    .getLintOptionsOrNull()
+                            : globalConfig.getLintOptions();
             task.getLintTool()
                     .initialize(
                             creationConfig.getServices(),
                             task,
-                            creationConfig.getGlobal().getLintOptions(),
-                            creationConfig
-                                    .getGlobal()
-                                    .getCompileOptions()
-                                    .getTargetCompatibility());
+                            lintOptions,
+                            globalConfig.getCompileOptions().getTargetCompatibility());
 
             ConfigurableFileCollection files = creationConfig.getServices().fileCollection();
             creationConfig

@@ -72,11 +72,14 @@ import com.android.build.gradle.internal.dsl.KotlinMultiplatformAndroidLibraryEx
 import com.android.build.gradle.internal.dsl.MinSdkVersionImpl
 import com.android.build.gradle.internal.dsl.ModulePropertyKey
 import com.android.build.gradle.internal.dsl.SdkComponentsImpl
+import com.android.build.gradle.internal.errors.DeprecationReporter
 import com.android.build.gradle.internal.getManagedDeviceAvdFolder
 import com.android.build.gradle.internal.ide.dependencies.LibraryDependencyCacheBuildService
 import com.android.build.gradle.internal.ide.dependencies.MavenCoordinatesCacheBuildService
 import com.android.build.gradle.internal.ide.kmp.KotlinMultiplatformAndroidDependencySelectionModelBuilder
 import com.android.build.gradle.internal.ide.v2.GlobalSyncService
+import com.android.build.gradle.internal.lint.LINT_BASELINE_ANDROID_FILE_NAME
+import com.android.build.gradle.internal.lint.LINT_BASELINE_JVM_FILE_NAME
 import com.android.build.gradle.internal.lint.LintFixBuildService
 import com.android.build.gradle.internal.lint.maybeCreateLintChecksClasspath
 import com.android.build.gradle.internal.manifest.LazyManifestParser
@@ -132,6 +135,8 @@ import org.gradle.api.provider.Provider
 import org.gradle.build.event.BuildEventsListenerRegistry
 import org.gradle.tooling.provider.model.ToolingModelBuilderRegistry
 import org.jetbrains.kotlin.gradle.ExternalKotlinTargetApi
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 import org.jetbrains.kotlin.gradle.plugin.mpp.external.publishSources
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 import org.jetbrains.kotlin.gradle.testing.internal.KotlinTestsRegistry
@@ -324,6 +329,38 @@ constructor(
   private fun afterEvaluate(project: Project) {
     kmpVariantApiOperationsRegistrar.executeDslFinalizationBlocks()
     androidExtension.lock()
+    // Keep the deprecated nested lint proxy writable during lintLifecycle.finalizeDsl, then lock it
+    // before onVariants and task creation.
+    project.plugins.findPlugin(LintPlugin::class.java)?.executeDslFinalizationBlocks()
+    androidExtension.lockLint()
+
+    val hasSharedExplicitBaseline =
+      if (project.plugins.hasPlugin(LINT_PLUGIN_ID)) {
+        val explicitBaseline = global.lintOptions.baseline
+        val kotlinExtension = project.extensions.findByName("kotlin") as? KotlinMultiplatformExtension
+        val hasJvmTarget =
+          kotlinExtension?.targets?.any { it.platformType == KotlinPlatformType.jvm && it.name != ANDROID_TARGET_NAME } == true
+        if (explicitBaseline != null && hasJvmTarget) {
+          val nestedBaselineNote =
+            if (androidExtension.deprecatedLintBaselineSet) {
+              "`kotlin.$ANDROID_EXTENSION_ON_KOTLIN_EXTENSION_NAME.lint.baseline` now forwards to the shared top-level `lint.baseline`. "
+            } else {
+              ""
+            }
+          dslServices.issueReporter.reportWarning(
+            IssueReporter.Type.GENERIC,
+            "${nestedBaselineNote}Configuring an explicit `lint.baseline` in a Kotlin Multiplatform project with both Android and JVM targets " +
+              "causes Android and JVM `:updateLintBaseline` tasks to share the same baseline file (${explicitBaseline.path}), which can overwrite each other. " +
+              "Remove the explicit `lint.baseline` and set `${BooleanOption.LINT_DEFAULT_BASELINE_CONVENTION.propertyName}=true` " +
+              "to use separate target-specific baselines (`$LINT_BASELINE_ANDROID_FILE_NAME` and `$LINT_BASELINE_JVM_FILE_NAME`).",
+          )
+          true
+        } else {
+          false
+        }
+      } else {
+        false
+      }
 
     val dependencyConfigurator =
       DependencyConfigurator(project = project, projectServices = projectServices)
@@ -357,6 +394,23 @@ constructor(
         ?: mainVariant
     )
 
+    if (androidExtension.deprecatedLintAccessed) {
+      val deprecatedLintDslElement = "kotlin.$ANDROID_EXTENSION_ON_KOTLIN_EXTENSION_NAME.lint"
+      if (project.plugins.hasPlugin(LINT_PLUGIN_ID)) {
+        dslServices.deprecationReporter.reportDeprecatedUsage(
+          newDslElement = "lint",
+          oldDslElement = deprecatedLintDslElement,
+          deprecationTarget = DeprecationReporter.DeprecationTarget.VERSION_10_0,
+        )
+      } else {
+        dslServices.issueReporter.reportWarning(
+          IssueReporter.Type.GENERIC,
+          "The '$LINT_PLUGIN_ID' plugin is not applied, so lint configuration in '$deprecatedLintDslElement' has no effect and no lint tasks will be registered. " +
+            "Apply the '$LINT_PLUGIN_ID' plugin and move your lint configuration to the top-level 'lint {}' block.",
+        )
+      }
+    }
+
     listOfNotNull(mainVariant, unitTest, androidTest).forEach {
       it.syncAndroidAndKmpClasspathAndSources()
       it.addKotlinSourcesToCompilation()
@@ -369,6 +423,13 @@ constructor(
     }
 
     taskManager.createTasks(project, mainVariant, unitTest, androidTest)
+
+    if (hasSharedExplicitBaseline && project.tasks.names.contains("updateLintBaselineAndroidMain")) {
+      project.tasks.named("updateLintBaselineAndroidMain").configure {
+        // Serialize concurrent writes/file locks when both targets share an explicit lint.baseline.
+        @Suppress("GradlePerformance") it.mustRunAfter("updateLintBaselineJvm")
+      }
+    }
 
     dependencyConfigurator.configureVariantTransforms(
       variants = listOf(mainVariant),

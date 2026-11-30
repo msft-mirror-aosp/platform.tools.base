@@ -25,6 +25,7 @@ import com.android.build.api.dsl.KotlinMultiplatformAndroidDeviceTest
 import com.android.build.api.dsl.KotlinMultiplatformAndroidHostTest
 import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryExtension
 import com.android.build.api.dsl.LibraryAndroidResources
+import com.android.build.api.dsl.Lint
 import com.android.build.api.dsl.MinSdkSpec
 import com.android.build.api.dsl.MinSdkVersion
 import com.android.build.api.dsl.TestCoverage
@@ -44,6 +45,7 @@ constructor(
   private val dslServices: DslServices,
   objectFactory: ObjectFactory,
   private val compilationEnabledCallback: (KotlinMultiplatformAndroidCompilationBuilderImpl) -> Unit,
+  private val lintProvider: () -> Lint?,
 ) : KotlinMultiplatformAndroidLibraryExtension, Lockable {
 
   @WithLazyInitialization
@@ -141,6 +143,42 @@ constructor(
 
   override fun testCoverage(action: TestCoverage.() -> Unit) {
     action.invoke(testCoverage)
+  }
+
+  internal var deprecatedLintAccessed: Boolean = false
+    private set
+
+  internal val deprecatedLintBaselineSet: Boolean
+    get() = kmpForwardingLint?.baseline != null
+
+  private var lintLocked = false
+  private var kmpForwardingLint: KmpForwardingLint? = null
+
+  private fun getOrCreateKmpForwardingLint(): KmpForwardingLint =
+    kmpForwardingLint
+      ?: dslServices.newInstance(KmpForwardingLint::class.java, dslServices, lintProvider).also {
+        if (lintLocked) it.lock()
+        kmpForwardingLint = it
+      }
+
+  override val lint: Lint
+    get() {
+      deprecatedLintAccessed = true
+      return getOrCreateKmpForwardingLint()
+    }
+
+  override fun lint(action: Lint.() -> Unit) {
+    deprecatedLintAccessed = true
+    action.invoke(getOrCreateKmpForwardingLint())
+  }
+
+  internal fun applyPendingLintActions(lintExtension: Lint) {
+    kmpForwardingLint?.applyPendingActions(lintExtension)
+  }
+
+  internal fun lockLint() {
+    lintLocked = true
+    kmpForwardingLint?.lock()
   }
 
   internal var androidTestOnJvmOptions: KotlinMultiplatformAndroidHostTestImpl? = null

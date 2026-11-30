@@ -16,6 +16,7 @@
 
 package com.android.build.gradle.integration.lint
 
+import com.android.Version
 import com.android.build.gradle.integration.common.fixture.GradleBuildResult
 import com.android.build.gradle.integration.common.fixture.GradleTaskExecutor
 import com.android.build.gradle.integration.common.fixture.GradleTestProjectBuilder
@@ -50,6 +51,12 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
+      lint {
+          enable += "ByteOrderMark"
+          textReport = true
+          abortOnError = false
+      }
+
       kotlin {
           android {
               compilations.configureEach {
@@ -58,12 +65,6 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
                           jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
                       }
                   }
-              }
-
-              lint {
-                  enable += "ByteOrderMark"
-                  textReport = true
-                  abortOnError = false
               }
           }
       }
@@ -111,12 +112,8 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
-      kotlin {
-          android {
-              lint {
-                  checkTestSources = true
-              }
-          }
+      lint {
+          checkTestSources = true
       }
       """
         .trimIndent(),
@@ -621,24 +618,19 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   }
 
   @Test
-  fun `test updating lint baselines on project with jvm and android targets`() {
+  fun `test explicit lint baseline warns and serializes updateLintBaseline with jvm and android targets`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
       kotlin {
           jvm()
-          android {
-              lint {
-                  baseline = file("android-lint-baseline.xml")
-              }
-          }
       }
       lint {
           enable += "ByteOrderMark"
           textReport = true
           abortOnError = false
-          baseline = file("jvm-lint-baseline.xml")
+          baseline = file("custom-lint-baseline.xml")
       }
       """
         .trimIndent(),
@@ -662,17 +654,17 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
         .trimIndent(),
     )
 
-    val jvmBaselineFile = File(project.getSubproject("kmpFirstLib").projectDir, "jvm-lint-baseline.xml")
-    val androidBaselineFile = File(project.getSubproject("kmpFirstLib").projectDir, "android-lint-baseline.xml")
-    PathSubject.assertThat(jvmBaselineFile).doesNotExist()
-    PathSubject.assertThat(androidBaselineFile).doesNotExist()
+    val baselineFile = File(project.getSubproject("kmpFirstLib").projectDir, "custom-lint-baseline.xml")
+    PathSubject.assertThat(baselineFile).doesNotExist()
 
-    getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:updateLintBaseline")
-
-    PathSubject.assertThat(jvmBaselineFile).contains("ByteOrderMark")
-    PathSubject.assertThat(jvmBaselineFile).doesNotContain("NewApi")
-    PathSubject.assertThat(androidBaselineFile).contains("NewApi")
-    PathSubject.assertThat(androidBaselineFile).doesNotContain("ByteOrderMark")
+    val updateResult = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:updateLintBaseline")
+    updateResult.assertOutputContains(
+      "Configuring an explicit `lint.baseline` in a Kotlin Multiplatform project with both Android and JVM targets " +
+        "causes Android and JVM `:updateLintBaseline` tasks to share the same baseline file (${baselineFile.path}), which can overwrite each other. " +
+        "Remove the explicit `lint.baseline` and set `android.experimental.lint.defaultBaselineConvention=true` " +
+        "to use separate target-specific baselines (`lint-baseline-android.xml` and `lint-baseline-jvm.xml`)."
+    )
+    PathSubject.assertThat(baselineFile).exists()
   }
 
   @Test
@@ -683,10 +675,6 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
       """
       kotlin {
           jvm()
-          android {
-              lint {
-              }
-          }
       }
       lint {
           enable += "ByteOrderMark"
@@ -750,10 +738,6 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
       """
       kotlin {
           jvm()
-          android {
-              lint {
-              }
-          }
       }
       lint {
           enable += "ByteOrderMark"
@@ -848,10 +832,6 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
       """
       kotlin {
           jvm()
-          android {
-              lint {
-              }
-          }
       }
       lint {
           enable += "ByteOrderMark"
@@ -996,7 +976,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     val lintTasksWithPlugin = extractLintTaskNames(getExecutor().run("kmpFirstLib:tasks"))
     Truth.assertThat(lintTasksWithPlugin).containsExactly("lint", "lintAndroidMain", "lintFix", "lintVital", "updateLintBaseline")
 
-    TestFileUtils.searchAndReplace(project.getSubproject("kmpFirstLib").ktsBuildFile, "id(\"com.android.lint\")", "")
+    removeLintPluginFromKmpFirstLib()
     val lintTasksWithoutPlugin = extractLintTaskNames(getExecutor().run("kmpFirstLib:tasks"))
     Truth.assertThat(lintTasksWithoutPlugin).isEmpty()
   }
@@ -1011,11 +991,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
         "lintAnalyzeAndroidHostTest",
       )
 
-    TestFileUtils.searchAndReplace(
-      project.getSubproject("kmpFirstLib").ktsBuildFile,
-      "id(\"com.android.lint\")",
-      "",
-    )
+    removeLintPluginFromKmpFirstLib()
     Truth.assertThat(getKmpTestLintTaskNames()).isEmpty()
   }
 
@@ -1143,12 +1119,8 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
-      kotlin {
-          android {
-              lint {
-                  targetSdk = 31
-              }
-          }
+      lint {
+          targetSdk = 31
       }
       """
         .trimIndent(),
@@ -1174,12 +1146,8 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
-      kotlin {
-          android {
-              lint {
-                  targetSdkPreview = "$previewCodename"
-              }
-          }
+      lint {
+          targetSdkPreview = "$previewCodename"
       }
       """
         .trimIndent(),
@@ -1196,6 +1164,431 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+  }
+
+  @Test
+  fun `test top-level lint disable and abortOnError configure KMP Android lint`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      lint {
+          abortOnError = true
+      }
+      """
+        .trimIndent(),
+    )
+    val failureResult = getExecutor().expectFailure().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+    val kmpFirstLib = project.getSubproject("kmpFirstLib")
+    val sourceFile =
+      FileUtils.join(kmpFirstLib.projectDir, "src", "androidMain", "kotlin", "com", "example", "kmpfirstlib", "KmpAndroidFirstLibClass.kt")
+    val reportFile = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.txt")
+    val intermediateReportFile =
+      File(
+        kmpFirstLib.buildDir,
+        "intermediates/lint_intermediate_text_report/androidMain/lintReportAndroidMain/lint-results-androidMain.txt",
+      )
+    val expectedLintError =
+      """
+      For more details, see https://developer.android.com/studio/write/lint#snapshot
+
+      Lint found 2 errors. First failure:
+
+      ${sourceFile.absolutePath}:34: Error: Call requires API level 26, or core library desugaring (current min is 22): java.time.LocalDate#getMonth [NewApi]
+          val date = LocalDate.now().month.name
+                                     ~~~~~
+
+      The full lint text report is located at:
+        ${intermediateReportFile.absolutePath}
+      """
+        .trimIndent()
+    failureResult.assertErrorContains(expectedLintError.lines().joinToString("\n") { "  $it" })
+
+    TestFileUtils.appendToFile(
+      kmpFirstLib.ktsBuildFile,
+      """
+      lint {
+          disable += "NewApi"
+      }
+      """
+        .trimIndent(),
+    )
+    val passResult = getExecutor().run(":kmpFirstLib:lintAndroidMain")
+    passResult.assertOutputDoesNotContain("kotlin.android.lint")
+
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+  }
+
+  @Test
+  fun `test lintLifecycle finalizeDsl configures KMP Android lint when lint plugin applied after KMP Android library plugin`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    verifyLintLifecycleFinalizeDslAndTaskRegistration()
+  }
+
+  @Test
+  fun `test lintLifecycle finalizeDsl configures KMP Android lint when lint plugin applied before KMP Android library plugin`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    replaceRegex(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      Regex("""id\("com\.android\.kotlin\.multiplatform\.library"\)\r?\n(\s*)id\("com\.android\.lint"\)"""),
+      "id(\"com.android.lint\")\n\$1id(\"com.android.kotlin.multiplatform.library\")",
+    )
+    verifyLintLifecycleFinalizeDslAndTaskRegistration()
+  }
+
+  private fun verifyLintLifecycleFinalizeDslAndTaskRegistration() {
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    addCustomSplashScreenToKmpFirstLib()
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      lintLifecycle {
+          finalizeDsl { lint ->
+              lint.disable += "NewApi"
+              lint.targetSdk = 31
+              lint.ignoreTestSources = true
+          }
+      }
+      """
+        .trimIndent(),
+    )
+
+    val result = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lint")
+    result.assertTask(":kmpFirstLib:lintAndroidMain").didWork()
+
+    val lintModelFile =
+      File(project.getSubproject("kmpFirstLib").buildDir, "intermediates/incremental/lintAnalyzeAndroidMain/androidMain.xml")
+    PathSubject.assertThat(lintModelFile).exists()
+    PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
+
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+    PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+
+    // Verifies finalizeDsl ran before KMP test lint task registration (ignoreTestSources = true).
+    Truth.assertThat(getKmpTestLintTaskNames()).isEmpty()
+  }
+
+  @Test
+  fun `test settings lint flows into KMP Android lint`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    val existingSettings = project.settingsFile.readText()
+    project.settingsFile.writeText(
+      """
+      pluginManagement {
+          apply from: "../commonLocalRepo.gradle", to: pluginManagement
+      }
+      plugins {
+          id("com.android.settings") version "${Version.ANDROID_GRADLE_PLUGIN_VERSION}"
+      }
+      android {
+          lint {
+              disable.add("NewApi")
+              targetSdk = 36
+          }
+      }
+      $existingSettings
+      """
+        .trimIndent()
+    )
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    addCustomSplashScreenToKmpFirstLib()
+
+    getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+
+    val lintModelFile =
+      File(project.getSubproject("kmpFirstLib").buildDir, "intermediates/incremental/lintAnalyzeAndroidMain/androidMain.xml")
+    PathSubject.assertThat(lintModelFile).exists()
+    // API 36+ serializes with major.minor format ("36.0") in AndroidVersion / LintModel XML.
+    PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="36.0"""")
+
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+    PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+  }
+
+  @Test
+  fun `test deprecated nested kotlin android lint forwards with warning when lint plugin applied`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    addCustomSplashScreenToKmpFirstLib()
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      kotlin {
+          android {
+              lint {
+                  disable += "NewApi"
+                  targetSdk = 31
+              }
+          }
+      }
+      """
+        .trimIndent(),
+    )
+
+    val result = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+    result.assertOutputContains(
+      """
+      DSL element 'kotlin.android.lint' is obsolete and has been replaced with 'lint'.
+      It will be removed in version 10.0 of the Android Gradle plugin.
+      """
+        .trimIndent()
+    )
+
+    val lintModelFile =
+      File(project.getSubproject("kmpFirstLib").buildDir, "intermediates/incremental/lintAnalyzeAndroidMain/androidMain.xml")
+    PathSubject.assertThat(lintModelFile).exists()
+    PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
+
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+    PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+  }
+
+  @Test
+  fun `test deprecated nested kotlin android lint replays when lint plugin applied later`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    removeLintPluginFromKmpFirstLib()
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    addCustomSplashScreenToKmpFirstLib()
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      kotlin {
+          android {
+              lint {
+                  disable += "NewApi"
+                  targetSdk = 31
+                  textReport = true
+                  abortOnError = false
+              }
+          }
+      }
+      apply(plugin = "com.android.lint")
+      """
+        .trimIndent(),
+    )
+
+    val result = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+    result.assertOutputContains(
+      """
+      DSL element 'kotlin.android.lint' is obsolete and has been replaced with 'lint'.
+      It will be removed in version 10.0 of the Android Gradle plugin.
+      """
+        .trimIndent()
+    )
+
+    val lintModelFile =
+      File(project.getSubproject("kmpFirstLib").buildDir, "intermediates/incremental/lintAnalyzeAndroidMain/androidMain.xml")
+    PathSubject.assertThat(lintModelFile).exists()
+    PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
+
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+    PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+  }
+
+  @Test
+  fun `test deprecated nested kotlin android lint property access replays when lint plugin applied later`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    removeLintPluginFromKmpFirstLib()
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    addCustomSplashScreenToKmpFirstLib()
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      kotlin {
+          android {
+              lint.disable += "NewApi"
+              lint.targetSdk = 31
+              lint.textReport = true
+              lint.abortOnError = false
+          }
+      }
+      apply(plugin = "com.android.lint")
+      """
+        .trimIndent(),
+    )
+
+    val result = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+    result.assertOutputContains(
+      """
+      DSL element 'kotlin.android.lint' is obsolete and has been replaced with 'lint'.
+      It will be removed in version 10.0 of the Android Gradle plugin.
+      """
+        .trimIndent()
+    )
+
+    val lintModelFile =
+      File(project.getSubproject("kmpFirstLib").buildDir, "intermediates/incremental/lintAnalyzeAndroidMain/androidMain.xml")
+    PathSubject.assertThat(lintModelFile).exists()
+    PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
+
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+    PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+  }
+
+  @Test
+  fun `test dual configuration of top-level lint and deprecated nested lint isolates getters and merges writes`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    addCustomSplashScreenToKmpFirstLib()
+    val sharedLintXml = File(project.getSubproject("kmpFirstLib").projectDir, "shared-lint.xml")
+    sharedLintXml.writeText(
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <lint>
+          <issue id="NewApi" severity="ignore" />
+      </lint>
+      """
+        .trimIndent()
+    )
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      lint {
+          check(lintConfig == null) { "Expected top-level lintConfig to be unset" }
+          lintConfig = file("shared-lint.xml")
+      }
+      kotlin {
+          android {
+              lint {
+                  check(lintConfig == null) { "Expected nested lintConfig to stay isolated from top-level lint" }
+                  lintConfig = file("shared-lint.xml")
+                  targetSdk = 31
+              }
+          }
+      }
+      """
+        .trimIndent(),
+    )
+
+    getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+
+    val lintModelFile =
+      File(project.getSubproject("kmpFirstLib").buildDir, "intermediates/incremental/lintAnalyzeAndroidMain/androidMain.xml")
+    PathSubject.assertThat(lintModelFile).exists()
+    PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
+
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("NewApi")
+    PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
+  }
+
+  @Test
+  fun `test deprecated nested kotlin android lint warns when lint plugin not applied`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    removeLintPluginFromKmpFirstLib()
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      kotlin {
+          android {
+              lint {
+                  disable += "NewApi"
+              }
+          }
+      }
+      """
+        .trimIndent(),
+    )
+
+    val result = getExecutor().run(":kmpFirstLib:tasks")
+    result.assertOutputContains(
+      "The 'com.android.lint' plugin is not applied, so lint configuration in 'kotlin.android.lint' has no effect and no lint tasks will be registered. " +
+        "Apply the 'com.android.lint' plugin and move your lint configuration to the top-level 'lint {}' block."
+    )
+    Truth.assertThat(extractLintTaskNames(result)).isEmpty()
+    Truth.assertThat(getKmpTestLintTaskNames()).isEmpty()
+  }
+
+  @Test
+  fun `test separate nested and top-level baselines warn on shared baseline`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      kotlin {
+          jvm()
+          android {
+              lint {
+                  baseline = file("android-lint-baseline.xml")
+              }
+          }
+      }
+      lint {
+          baseline = file("jvm-lint-baseline.xml")
+      }
+      """
+        .trimIndent(),
+    )
+    val jvmBaselineFile = File(project.getSubproject("kmpFirstLib").projectDir, "jvm-lint-baseline.xml")
+    val result = getExecutor().run(":kmpFirstLib:tasks")
+    result.assertOutputContains(
+      "`kotlin.android.lint.baseline` now forwards to the shared top-level `lint.baseline`. " +
+        "Configuring an explicit `lint.baseline` in a Kotlin Multiplatform project with both Android and JVM targets " +
+        "causes Android and JVM `:updateLintBaseline` tasks to share the same baseline file (${jvmBaselineFile.path}), which can overwrite each other. " +
+        "Remove the explicit `lint.baseline` and set `android.experimental.lint.defaultBaselineConvention=true` " +
+        "to use separate target-specific baselines (`lint-baseline-android.xml` and `lint-baseline-jvm.xml`)."
+    )
+  }
+
+  @Test
+  fun `test deprecated nested kotlin android lint is locked in onVariants`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      androidComponents {
+          onVariants {
+              kotlin {
+                  android {
+                      lint.abortOnError = false
+                  }
+              }
+          }
+      }
+      """
+        .trimIndent(),
+    )
+    val failureResult = getExecutor().expectFailure().run(":kmpFirstLib:tasks")
+    failureResult.assertErrorContains(
+      """
+      It is too late to set abortOnError
+      It has already been read to configure this project.
+      Consider either moving this call to be during evaluation,
+      or using the variant API.
+      """
+        .trimIndent()
+    )
+  }
+
+  private fun removeLintPluginFromKmpFirstLib() {
+    val buildFile = project.getSubproject("kmpFirstLib").ktsBuildFile
+    replaceRegex(buildFile, Regex("""[ \t]*id\("com\.android\.lint"\)\r?\n?"""), "")
+    replaceRegex(
+      buildFile,
+      Regex("""lint \{\r?\n\s*enable \+= "ByteOrderMark"\r?\n\s*textReport = true\r?\n\s*abortOnError = false\r?\n\}"""),
+      "",
+    )
+  }
+
+  private fun replaceRegex(file: File, pattern: Regex, replacement: String) {
+    val content = file.readText()
+    val updated = content.replace(pattern, replacement)
+    Truth.assertWithMessage("Pattern %s not found in %s", pattern, file).that(updated).isNotEqualTo(content)
+    file.writeText(updated)
   }
 
   private fun addCustomSplashScreenToKmpFirstLib() {
