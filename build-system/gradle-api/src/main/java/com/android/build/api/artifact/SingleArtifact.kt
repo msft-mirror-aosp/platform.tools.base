@@ -50,11 +50,29 @@ sealed class SingleArtifact<T : FileSystemLocation>(
    */
   object MERGED_MANIFEST : SingleArtifact<RegularFile>(FILE, Category.INTERMEDIATES, "AndroidManifest.xml"), Replaceable, Transformable
 
+  /**
+   * The obfuscation mapping file produced by R8 (merged with L8's mapping when the desugared library is shrunk).
+   *
+   * AGP only produces this artifact when R8 runs for the component:
+   * - Variants implementing [com.android.build.api.variant.CanMinifyCode] (such as [com.android.build.api.variant.ApplicationVariant] and
+   *   [com.android.build.api.variant.LibraryVariant]) when [com.android.build.api.variant.CanMinifyCode.isMinifyEnabled] is `true`.
+   * - Device tests ([com.android.build.api.variant.DeviceTest], i.e. `androidTest`) of a minified app, or of a library or KMP module with
+   *   code shrinking enabled.
+   * - `com.android.test` modules when [com.android.build.api.variant.CanMinifyCodeBuilder.isMinifyEnabled] is enabled on the
+   *   [com.android.build.api.variant.TestVariantBuilder].
+   *
+   * AGP never produces it for dynamic feature modules (the base module runs R8), host tests, or test fixtures.
+   */
   object OBFUSCATION_MAPPING_FILE : SingleArtifact<RegularFile>(FILE, Category.OUTPUTS, "mapping.txt"), Replaceable, Transformable {
 
     override fun getFolderName(): String = "mapping"
   }
 
+  /**
+   * The obfuscation mapping partition file produced by R8 (merged with L8's mapping when the desugared library is shrunk).
+   *
+   * Like [OBFUSCATION_MAPPING_FILE], AGP only produces this artifact when R8 runs for the component.
+   */
   object OBFUSCATION_MAPPING_PARTITION_FILE :
     SingleArtifact<RegularFile>(FILE, Category.OUTPUTS, "mapping.prt"), Replaceable, Transformable {
 

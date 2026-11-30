@@ -92,9 +92,9 @@ fun publishBuildArtifacts(creationConfig: ComponentCreationConfig, publishInfo: 
     if (BuildArtifactSpec.has(buildArtifactType) && BuildArtifactSpec.get(buildArtifactType).appendable) {
       throw RuntimeException("Appendable ArtifactType '${buildArtifactType.name()}' cannot be published.")
     }
-    val artifactProvider = creationConfig.artifacts.get(buildArtifactType)
     val artifactContainer = creationConfig.artifacts.getArtifactContainer(buildArtifactType)
     if (!artifactContainer.needInitialProducer().get()) {
+      val artifactProvider = creationConfig.artifacts.get(buildArtifactType)
       val isPublicationConfigs = outputSpec.publishedConfigTypes.any { it.isPublicationConfig }
 
       if (isPublicationConfigs) {

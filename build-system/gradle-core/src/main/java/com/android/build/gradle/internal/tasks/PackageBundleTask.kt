@@ -92,7 +92,7 @@ abstract class PackageBundleTask : NonIncrementalTask() {
 
   @get:InputFile @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val mainDexList: RegularFileProperty
 
-  @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val obsfuscationMappingFile: RegularFileProperty
+  @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val obfuscationMappingFile: RegularFileProperty
 
   @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val integrityConfigFile: RegularFileProperty
 
@@ -152,7 +152,7 @@ abstract class PackageBundleTask : NonIncrementalTask() {
         it.assetPackFiles.from(assetPackZips.get().asFileTree.files)
       }
       it.mainDexList.set(mainDexList)
-      it.obfuscationMappingFile.set(obsfuscationMappingFile)
+      it.obfuscationMappingFile.set(obfuscationMappingFile)
       it.integrityConfigFile.set(integrityConfigFile)
       it.nativeDebugMetadataFiles.from(nativeDebugMetadataFiles)
       it.aaptOptionsNoCompress.set(aaptOptionsNoCompress)
@@ -536,7 +536,7 @@ abstract class PackageBundleTask : NonIncrementalTask() {
         // not reprocess the dex files.
       }
 
-      creationConfig.artifacts.setTaskInputToFinalProduct(SingleArtifact.OBFUSCATION_MAPPING_FILE, task.obsfuscationMappingFile)
+      creationConfig.artifacts.setTaskInputToFinalProduct(SingleArtifact.OBFUSCATION_MAPPING_FILE, task.obfuscationMappingFile)
 
       task.bundleNeedsFusedStandaloneConfig.set(
         task.project.providers.provider {

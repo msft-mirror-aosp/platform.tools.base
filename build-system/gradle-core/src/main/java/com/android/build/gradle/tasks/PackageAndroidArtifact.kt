@@ -50,6 +50,7 @@ import com.android.build.gradle.internal.tasks.ModuleMetadata.Companion.load
 import com.android.build.gradle.internal.tasks.NewIncrementalTask
 import com.android.build.gradle.internal.tasks.SigningConfigUtils.Companion.loadSigningConfigVersions
 import com.android.build.gradle.internal.tasks.UsesSigningConfigEncryptionBuildService
+import com.android.build.gradle.internal.tasks.extractsVersionControlInfo
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
 import com.android.build.gradle.internal.utils.setDisallowChanges
 import com.android.build.gradle.internal.workeractions.DecoratedWorkParameters
@@ -527,17 +528,8 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
       packageAndroidArtifact.deterministicEntryOrder.disallowChanges()
       if (creationConfig is ApplicationCreationConfig) {
         creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.APP_METADATA, packageAndroidArtifact.appMetadata)
-        var vcsTaskRan = false
-        if (creationConfig.includeVcsInfo == null) {
-          if (!creationConfig.debuggable) {
-            vcsTaskRan = true
-          }
-        } else {
-          if (creationConfig.includeVcsInfo!!) {
-            vcsTaskRan = true
-          }
-        }
-        if (vcsTaskRan) {
+        val extractsVersionControlInfo = creationConfig.extractsVersionControlInfo()
+        if (extractsVersionControlInfo) {
           creationConfig.artifacts.setTaskInputToFinalProduct(
             SingleArtifact.VERSION_CONTROL_INFO_FILE,
             packageAndroidArtifact.versionControlInfoFile,
@@ -545,7 +537,7 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
         }
         if (isDeterministic(creationConfig)) {
           packageAndroidArtifact.allInputFilesWithNameOnlyPathSensitivity.from(packageAndroidArtifact.appMetadata)
-          if (vcsTaskRan) {
+          if (extractsVersionControlInfo) {
             packageAndroidArtifact.allInputFilesWithNameOnlyPathSensitivity.from(packageAndroidArtifact.versionControlInfoFile)
           }
         }

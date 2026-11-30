@@ -91,10 +91,7 @@ class LintTaskManager(
       val variantLintTextOutputTask =
         if (componentType.isDynamicFeature) {
           null
-        } else if (
-          globalTaskCreationConfig.services.projectOptions.get(BooleanOption.LINT_REPORT_AGGREGATION) &&
-            !mainVariant.enableReportWithoutDependencies
-        ) {
+        } else if (!producesLintReports(mainVariant)) {
           null
         } else {
           taskFactory.register(AndroidLintTextOutputTask.SingleVariantCreationAction(mainVariant))
@@ -198,7 +195,7 @@ class LintTaskManager(
       val variantLintTask =
         if (globalTaskCreationConfig.services.projectOptions.get(BooleanOption.LINT_REPORT_AGGREGATION)) {
           val localLintReportTask =
-            if (mainVariant.enableReportWithoutDependencies) {
+            if (producesLintReports(mainVariant)) {
               taskFactory.register(AndroidLintTask.LocalLintReportCreationAction(variantWithTests)).also {
                 it.configure { task -> task.mustRunAfter(updateLintBaselineTask) }
               }
@@ -281,7 +278,7 @@ class LintTaskManager(
       val defaultVariantWithTests = variantsWithTests[actualDefaultVariant]!!
       taskFactory.configure(AndroidLintGlobalTask.GlobalCreationAction.name, AndroidLintGlobalTask::class.java) { globalTask ->
         val aggregationEnabled = globalTaskCreationConfig.services.projectOptions.get(BooleanOption.LINT_REPORT_AGGREGATION)
-        if (!aggregationEnabled || defaultVariantWithTests.main.enableReportWithoutDependencies) {
+        if (producesLintReports(defaultVariantWithTests.main)) {
           globalTask.dependsOn("lint".appendCapitalized(actualDefaultVariant))
         }
         if (aggregationEnabled && defaultVariantWithTests.main.enableReportWithDependencies) {
@@ -404,6 +401,14 @@ class LintTaskManager(
       }
     }
   }
+
+  /**
+   * Returns whether the local (without-dependencies) lint reports of [variant], such as
+   * [com.android.build.api.artifact.SingleArtifact.LINT_TEXT_REPORT], are enabled. With lint report aggregation, the variant can turn these
+   * reports off. Callers still gate task registration on dynamic features and `avoidTaskRegistration`.
+   */
+  private fun producesLintReports(variant: VariantCreationConfig): Boolean =
+    !globalTaskCreationConfig.services.projectOptions.get(BooleanOption.LINT_REPORT_AGGREGATION) || variant.enableReportWithoutDependencies
 
   companion object {
 

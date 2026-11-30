@@ -124,8 +124,7 @@ class ApplicationTaskManager(
 
     createDynamicBundleTask(variantInfo)
 
-    // This should match the implementation in [PackageAndroidArtifact] configure: vcsTaskRan
-    if ((variant.includeVcsInfo == null && !variantInfo.variant.debuggable) || variant.includeVcsInfo == true) {
+    if (variant.extractsVersionControlInfo()) {
       taskFactory.register(ExtractVersionControlInfoTask.CreationAction(variant))
     }
 

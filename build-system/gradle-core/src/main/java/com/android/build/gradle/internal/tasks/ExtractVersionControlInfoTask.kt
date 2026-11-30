@@ -148,3 +148,9 @@ abstract class ExtractVersionControlInfoTask : NonIncrementalTask() {
     }
   }
 }
+
+/**
+ * Returns whether AGP extracts version control information for this variant, and so produces [SingleArtifact.VERSION_CONTROL_INFO_FILE] for
+ * it.
+ */
+internal fun ApplicationCreationConfig.extractsVersionControlInfo(): Boolean = includeVcsInfo ?: !debuggable
