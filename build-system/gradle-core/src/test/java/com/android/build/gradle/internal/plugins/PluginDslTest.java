@@ -56,7 +56,6 @@ import org.gradle.api.Project;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -531,7 +530,6 @@ public class PluginDslTest {
         assertThat(android.getTestOptions().getExecution()).isEqualTo("android_test_orchestrator");
     }
 
-    @Ignore("b/192070233")
     @Test
     public void testSetOlderBuildToolsVersion() {
         android.setBuildToolsVersion("19.0.0");
@@ -568,7 +566,9 @@ public class PluginDslTest {
                                 + " will be used.\n"
                                 + "To suppress this warning, remove \"buildToolsVersion '19.0.0'\""
                                 + " from your build.gradle file, as each version of the Android"
-                                + " Gradle Plugin now has a default version of the build tools.");
+                                + " Gradle Plugin now has a default version of the build tools.\n"
+                                + "Add android.sync.suppressAgpWarnings=BUILD_TOOLS_TOO_LOW to the"
+                                + " gradle.properties file to suppress this warning.");
     }
 
     private void checkNestedComponents(

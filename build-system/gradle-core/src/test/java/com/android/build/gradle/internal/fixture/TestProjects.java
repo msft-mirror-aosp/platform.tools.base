@@ -41,12 +41,15 @@ import org.gradle.build.event.BuildEventsListenerRegistry;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.gradle.tooling.events.OperationCompletionListener;
 
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Properties;
 
 public class TestProjects {
 
@@ -154,6 +157,7 @@ public class TestProjects {
 
             Files.createDirectories(manifest.getParent());
             Files.write(manifest, ImmutableList.of(manifestContent));
+            writeGradleProperties(projectDir, properties);
 
             ProjectBuilder projectBuilder =
                     ProjectBuilder.builder()
@@ -194,6 +198,18 @@ public class TestProjects {
     public static void prepareProject(
             @NonNull Project project, @NonNull Map<String, String> gradleProperties) {
         addPrebuiltMavenRepository(project);
+    }
+
+    private static void writeGradleProperties(
+            @NonNull Path projectDir, @NonNull Map<String, String> gradleProperties)
+            throws IOException {
+        Properties properties = new Properties();
+        properties.putAll(gradleProperties);
+        try (BufferedWriter writer =
+                Files.newBufferedWriter(
+                        projectDir.resolve("gradle.properties"), StandardCharsets.UTF_8)) {
+            properties.store(writer, null);
+        }
     }
 
     /**
