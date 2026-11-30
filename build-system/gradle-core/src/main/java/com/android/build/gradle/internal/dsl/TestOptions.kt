@@ -200,24 +200,35 @@ abstract class TestOptions @Inject constructor(private val dslServices: DslServi
         // Custom suites start with Android resources off. A suite opts in with hostJar { enableAndroidResources = true }.
         dslServices.newInstance(AgpTestSuiteImpl::class.java, name, dslServices, false)
       }
-      if (dslServices.projectOptions.get(BooleanOption.ENABLE_SCREENSHOT_TEST)) {
-        addSuitesFrom(screenshotTests, "screenshot", ScreenshotAgpTestSuiteImpl::class.java)
-      }
-      if (dslServices.projectOptions.get(BooleanOption.ENABLE_BACKUP_TEST) && isBackupTestSupported()) {
-        addSuitesFrom(backupTests, "backup", BackupAgpTestSuiteImpl::class.java)
-      }
+      addSuitesFrom(
+        screenshotTests,
+        "screenshot",
+        ScreenshotAgpTestSuiteImpl::class.java,
+        enabled = dslServices.projectOptions.get(BooleanOption.ENABLE_SCREENSHOT_TEST),
+      )
+      addSuitesFrom(
+        backupTests,
+        "backup",
+        BackupAgpTestSuiteImpl::class.java,
+        enabled = dslServices.projectOptions.get(BooleanOption.ENABLE_BACKUP_TEST) && isBackupTestSupported(),
+      )
     }
 
   @Suppress("DEPRECATION") override val customSuites: NamedDomainObjectContainer<AgpTestSuite> = suites
 
-  /** Adds an [implClass] suite for each suite of [source], unless a suite with the same name already exists. */
+  /**
+   * Realizes suites registered in [source] so factory validation checks always run, and when [enabled], adds an [implClass] suite to this
+   * container unless a suite with the same name already exists.
+   */
   private fun <T : Any> NamedDomainObjectContainer<AgpTestSuite>.addSuitesFrom(
     source: NamedDomainObjectContainer<T>,
     kind: String,
     implClass: Class<out AgpTestSuite>,
+    enabled: Boolean,
   ) {
-    @Suppress("EagerGradleConfiguration") // Realizes registered suites so they are bridged into customSuites.
+    @Suppress("EagerGradleConfiguration") // Realizes registered suites so flag checks run and enabled suites are bridged into customSuites.
     source.all { suite ->
+      if (!enabled) return@all
       val name = source.namer.determineName(suite)
       if (name in names) {
         dslServices.issueReporter.reportError(

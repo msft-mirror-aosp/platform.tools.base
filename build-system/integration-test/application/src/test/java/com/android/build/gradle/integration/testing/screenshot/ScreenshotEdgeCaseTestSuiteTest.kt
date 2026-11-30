@@ -338,4 +338,20 @@ class ScreenshotEdgeCaseTestSuiteTest {
     val failingTestReferenceScreenshotDir = getTestSuiteReferenceDir(appProject, "pkg.name.FailingRenderTest")
     assertThat(failingTestReferenceScreenshotDir).doesNotExist()
   }
+
+  @Test
+  fun runScreenshotTestRegisteredWithLazyApi() {
+    val build = rule.build {
+      androidLibrary(":libRegistered") { setupScreenshotTestSuiteProject(useRegister = true) }
+    }
+
+    val tasksResult = build.executor.run(":libRegistered:tasks", "--all")
+    tasksResult.assertOutputContains(getTestSuiteValidateTaskName(variantName = "debug", projectName = ""))
+    tasksResult.assertOutputContains(getTestSuiteUpdateTaskName(variantName = "debug", projectName = ""))
+    tasksResult.assertOutputContains(getTestSuiteValidateTaskName(variantName = "release", projectName = ""))
+    tasksResult.assertOutputContains(getTestSuiteUpdateTaskName(variantName = "release", projectName = ""))
+
+    build.updateReferenceImageWithTestSuite(projectName = "libRegistered")
+    build.validateScreenshotTestWithTestSuite(projectName = "libRegistered")
+  }
 }

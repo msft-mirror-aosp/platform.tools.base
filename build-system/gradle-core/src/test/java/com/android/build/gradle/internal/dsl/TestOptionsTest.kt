@@ -93,6 +93,16 @@ class TestOptionsTest {
   }
 
   @Test
+  fun testScreenshotTestRegisteredDisabledByFlag() {
+    val wrapper = dslServices.newDecoratedInstance(TestOptionsWrapper::class.java, dslServices)
+    wrapper.testOptions { screenshotTests.register("myTest") {} }
+    val reporter = dslServices.issueReporter as FakeSyncIssueReporter
+    assertThat(reporter.errors).hasSize(1)
+    assertThat(reporter.errors.first()).contains("Compose Preview Screenshot Testing is an experimental feature")
+    assertThat(wrapper.testOptions.customSuites.names).isEmpty()
+  }
+
+  @Test
   fun testScreenshotTestGetterAllowedWhenFlagDisabled() {
     val wrapper = dslServices.newDecoratedInstance(TestOptionsWrapper::class.java, dslServices)
     wrapper.testOptions {
@@ -126,9 +136,20 @@ class TestOptionsTest {
     val customDslServices = createDslServices(projectServices = createProjectServices(projectOptions = ProjectOptions(providerFactory)))
 
     val wrapper = customDslServices.newDecoratedInstance(TestOptionsWrapper::class.java, customDslServices)
-    wrapper.testOptions { screenshotTests.register("lazySuite") }
+    wrapper.testOptions {
+      screenshotTests.register("lazySuite") {
+        it.engineVersion = "1.0"
+        it.targetVariants.addAll(listOf("debug", "release"))
+      }
+    }
 
-    assertThat(wrapper.testOptions.customSuites.getByName("lazySuite")).isInstanceOf(ScreenshotAgpTestSuiteImpl::class.java)
+    val reporter = customDslServices.issueReporter as FakeSyncIssueReporter
+    assertThat(reporter.errors).isEmpty()
+    val suite = wrapper.testOptions.screenshotTests.getByName("lazySuite")
+    assertThat(suite.engineVersion).isEqualTo("1.0")
+    val bridgedSuite = wrapper.testOptions.customSuites.getByName("lazySuite")
+    assertThat(bridgedSuite).isInstanceOf(ScreenshotAgpTestSuiteImpl::class.java)
+    assertThat(bridgedSuite.targetVariants).containsExactly("debug", "release")
   }
 
   @Test
@@ -142,6 +163,17 @@ class TestOptionsTest {
     val reporter = dslServices.issueReporter as FakeSyncIssueReporter
     assertThat(reporter.errors).hasSize(1)
     assertThat(reporter.errors.first()).contains("Automated Backup and Restore Testing is an experimental feature")
+    assertThat(wrapper.testOptions.customSuites.names).isEmpty()
+  }
+
+  @Test
+  fun testBackupTestRegisteredDisabledByFlag() {
+    val wrapper = dslServices.newDecoratedInstance(TestOptionsWrapper::class.java, dslServices)
+    wrapper.testOptions { backupTests.register("myBackupTest") {} }
+    val reporter = dslServices.issueReporter as FakeSyncIssueReporter
+    assertThat(reporter.errors).hasSize(1)
+    assertThat(reporter.errors.first()).contains("Automated Backup and Restore Testing is an experimental feature")
+    assertThat(wrapper.testOptions.customSuites.names).isEmpty()
   }
 
   @Test
@@ -178,6 +210,28 @@ class TestOptionsTest {
   }
 
   @Test
+  fun testRegisteredBackupSuiteIsBridged() {
+    val providerFactory = FakeProviderFactory(FakeProviderFactory.factory, ImmutableMap.of("android.experimental.enableBackupTest", "true"))
+    val customDslServices = createDslServices(projectServices = createProjectServices(projectOptions = ProjectOptions(providerFactory)))
+
+    val wrapper = customDslServices.newDecoratedInstance(TestOptionsWrapper::class.java, customDslServices)
+    wrapper.testOptions {
+      backupTests.register("lazyBackupTest") {
+        it.backupTestLibraryVersion = "0.0.1-dev"
+        it.targetVariants.add("debug")
+      }
+    }
+
+    val reporter = customDslServices.issueReporter as FakeSyncIssueReporter
+    assertThat(reporter.errors).isEmpty()
+    val suite = wrapper.testOptions.backupTests.getByName("lazyBackupTest")
+    assertThat(suite.backupTestLibraryVersion).isEqualTo("0.0.1-dev")
+    val bridgedSuite = wrapper.testOptions.customSuites.getByName("lazyBackupTest")
+    assertThat(bridgedSuite).isInstanceOf(BackupAgpTestSuiteImpl::class.java)
+    assertThat(bridgedSuite.targetVariants).containsExactly("debug")
+  }
+
+  @Test
   fun testBackupTestRejectedInLibraryModule() {
     val providerFactory = FakeProviderFactory(FakeProviderFactory.factory, ImmutableMap.of("android.experimental.enableBackupTest", "true"))
     val projectServices = createProjectServices(projectOptions = ProjectOptions(providerFactory))
@@ -194,6 +248,53 @@ class TestOptionsTest {
           "Move this backup test suite to an application module."
       )
     assertThat(wrapper.testOptions.customSuites.names).isEmpty()
+  }
+
+  @Test
+  fun testRegisteredBackupTestRejectedInLibraryModule() {
+    val providerFactory = FakeProviderFactory(FakeProviderFactory.factory, ImmutableMap.of("android.experimental.enableBackupTest", "true"))
+    val projectServices = createProjectServices(projectOptions = ProjectOptions(providerFactory))
+    val libraryDslServices = createDslServices(projectServices = projectServices, projectType = ProjectType.LIBRARY)
+
+    val wrapper = libraryDslServices.newDecoratedInstance(TestOptionsWrapper::class.java, libraryDslServices)
+    wrapper.testOptions { backupTests.register("myBackupTest") {} }
+
+    val reporter = libraryDslServices.issueReporter as FakeSyncIssueReporter
+    assertThat(reporter.errors).hasSize(1)
+    assertThat(reporter.errors.single())
+      .isEqualTo(
+        "Automated Backup and Restore Testing is only supported in application modules ('com.android.application'). " +
+          "Move this backup test suite to an application module."
+      )
+    assertThat(wrapper.testOptions.customSuites.names).isEmpty()
+  }
+
+  @Test
+  fun testCrossContainerDuplicateRegisteredSuiteNamesReportError() {
+    val providerFactory =
+      FakeProviderFactory(
+        FakeProviderFactory.factory,
+        ImmutableMap.of("android.experimental.enableScreenshotTest", "true", "android.experimental.enableBackupTest", "true"),
+      )
+    val projectServices = createProjectServices(projectOptions = ProjectOptions(providerFactory))
+    val appDslServices = createDslServices(projectServices = projectServices, projectType = ProjectType.APPLICATION)
+
+    val wrapper = appDslServices.newDecoratedInstance(TestOptionsWrapper::class.java, appDslServices)
+    wrapper.testOptions {
+      customSuites.register("dupSuite") {}
+      screenshotTests.register("dupSuite") {}
+      backupTests.register("dupSuite") {}
+    }
+
+    val reporter = appDslServices.issueReporter as FakeSyncIssueReporter
+    assertThat(reporter.errors)
+      .containsExactly(
+        "Cannot add screenshot test suite 'dupSuite' because a test suite with that name already exists. " +
+          "Choose a unique name for each test suite.",
+        "Cannot add backup test suite 'dupSuite' because a test suite with that name already exists. " +
+          "Choose a unique name for each test suite.",
+      )
+    assertThat(wrapper.testOptions.customSuites.single()).isInstanceOf(AgpTestSuiteImpl::class.java)
   }
 
   @Test

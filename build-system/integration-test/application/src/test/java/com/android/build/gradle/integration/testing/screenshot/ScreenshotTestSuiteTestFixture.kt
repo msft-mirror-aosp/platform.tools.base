@@ -18,6 +18,7 @@ package com.android.build.gradle.integration.testing.screenshot
 
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.dsl.CommonExtension
+import com.android.build.api.dsl.ScreenshotTestSuite
 import com.android.build.gradle.integration.common.fixture.BaseGradleExecutor
 import com.android.build.gradle.integration.common.fixture.GradleBuildResult
 import com.android.build.gradle.integration.common.fixture.project.GradleBuild
@@ -193,12 +194,14 @@ fun AndroidProjectDefinition<out CommonExtension>.setupScreenshotTestSuiteProjec
   threshold: Float? = null,
   engineVersion: String = "+",
   targetVariants: List<String> = listOf("debug", "release"),
+  useRegister: Boolean = false,
 ) {
   setupScreenshotTestSuiteProjectNoScreenshotTestSource(
     suiteName = suiteName,
     threshold = threshold,
     engineVersion = engineVersion,
     targetVariants = targetVariants,
+    useRegister = useRegister,
   )
 
   if (addEmptyJarToClassPath) {
@@ -315,6 +318,7 @@ fun AndroidProjectDefinition<out CommonExtension>.setupScreenshotTestSuiteProjec
   threshold: Float? = null,
   engineVersion: String = "+",
   targetVariants: List<String> = listOf("debug", "release"),
+  useRegister: Boolean = false,
 ) {
   applyPlugin(
     PluginType.Custom(
@@ -334,7 +338,7 @@ fun AndroidProjectDefinition<out CommonExtension>.setupScreenshotTestSuiteProjec
     buildFeatures.apply { compose = true }
     composeOptions.kotlinCompilerExtensionVersion = TestUtils.COMPOSE_COMPILER_FOR_TESTS
 
-    testOptions.screenshotTests.create(suiteName) {
+    val configureSuite: (ScreenshotTestSuite) -> Unit = {
       it.engineVersion = engineVersion
       if (threshold != null) {
         it.imageDifferenceThreshold = threshold
@@ -343,6 +347,11 @@ fun AndroidProjectDefinition<out CommonExtension>.setupScreenshotTestSuiteProjec
       it.dependencies {
         implementation.add("com.android.tools.screenshot:screenshot-validation-api:+")
       }
+    }
+    if (useRegister) {
+      testOptions.screenshotTests.register(suiteName, configureSuite)
+    } else {
+      testOptions.screenshotTests.create(suiteName, configureSuite)
     }
   }
 
