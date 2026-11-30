@@ -20,7 +20,6 @@ import com.android.SdkConstants.MAX_SUPPORTED_ANDROID_PLATFORM_VERSION
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.PluginType
 import com.android.build.gradle.internal.plugins.KotlinMultiplatformAndroidPlugin.Companion.ANDROID_EXTENSION_ON_KOTLIN_EXTENSION_NAME
-import com.android.build.gradle.options.BooleanOption
 import org.junit.Rule
 import org.junit.Test
 
@@ -143,35 +142,28 @@ class KotlinMultiplatformAndroidVitalsTest {
   @Test
   fun testCompileSdkSet() {
     val build = rule.build { androidKotlinMultiplatformLibrary(":shared") { android { compileSdk { version = release(36) } } } }
-    val result =
-      build.executor
-        .run(":shared:assembleAndroidMain")
+    val result = build.executor.run(":shared:assembleAndroidMain")
     result.assertOutputContains("compileSdkVersion=android-36")
   }
 
   /** To ensure hooks against the kotlin multiplatform plugin can be invoked eagerly if kmp is applied first. */
   @Test
   fun kotlinMultiplatformPluginIsAppliedFirst() {
-    rule.build.executor
-      .run(":shared:androidPrebuild")
+    rule.build.executor.run(":shared:androidPrebuild")
   }
 
   @Test
-  fun `fail when another android plugin is applied before kmp android`() {
-    val build =
-      rule.configure().disableBrokenBuiltInKotlinOptOutChecks().disableBrokenNewDslOptOutChecks().build {
-        androidKotlinMultiplatformLibrary(":kmpModule") {
-          // Android lib plugin has to be applied before the kotlin multiplatform lib plugin
-          applyPlugin(PluginType.ANDROID_LIB, applyFirst = true)
-        }
-        gradleProperties {
-          add(BooleanOption.BUILT_IN_KOTLIN, false)
-          add(BooleanOption.USE_NEW_DSL, false)
-        }
+  fun `fail when another android plugin is applied after kmp android`() {
+    val build = rule.build {
+      androidKotlinMultiplatformLibrary(":kmpModule") {
+        // Apply the Android lib plugin after the kotlin multiplatform plugins. Applying it first makes KGP fail on its own
+        // incompatibility check with AGP's new DSL before AGP gets a chance to report the conflicting Android plugins.
+        applyPlugin(PluginType.ANDROID_LIB)
       }
+    }
     val result = build.executor.expectFailure().run(":kmpModule:assembleAndroidMain")
     result.assertErrorContains(
-      "'com.android.kotlin.multiplatform.library' and 'com.android.library' plugins cannot be applied in the same project."
+      "'com.android.library' and 'com.android.kotlin.multiplatform.library' plugins cannot be applied in the same project."
     )
   }
 
