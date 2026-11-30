@@ -225,9 +225,10 @@ internal class ProguardConfigurableTaskTest {
 
     Truth.assertThat(keepRules).hasSize(4)
 
-    val aaptRule = keepRules.find { it.file == aaptFile.toPath() }
+    val aaptRule = keepRules.find { (it as? KeepRuleFile.GeneratedOrigin)?.origin == ProguardConfigurableTask.AAPT2_RULES_ORIGIN }
     Truth.assertThat(aaptRule).isInstanceOf(KeepRuleFile.GeneratedOrigin::class.java)
     Truth.assertThat((aaptRule as KeepRuleFile.GeneratedOrigin).origin).isEqualTo(ProguardConfigurableTask.AAPT2_RULES_ORIGIN)
+    Truth.assertThat(aaptRule.file.startsWith(task.temporaryDir.toPath())).isTrue()
 
     val featureRule = keepRules.find { it.file == featureFile.toPath() }
     Truth.assertThat(featureRule).isInstanceOf(KeepRuleFile.GeneratedOrigin::class.java)
@@ -242,6 +243,98 @@ internal class ProguardConfigurableTaskTest {
     val projectOrigin = projectRule as KeepRuleFile.LocalProjectOrigin
     Truth.assertThat(projectOrigin.buildId).isEqualTo("myBuildId")
     Truth.assertThat(projectOrigin.projectPath).isEqualTo(":myProject")
+  }
+
+  @Test
+  fun `test aaptProguardFiles filters injected directives into temporaryDir`() {
+    val aaptFile = temporaryFolder.newFile("aapt_rules.txt")
+    aaptFile.writeText(
+      """
+      # Referenced at /path/with-hyphen/O'Brien's "app"/res/layout/main.xml @foo
+      -keep class com.example.ValidView { <init>(...); }
+      -keepclassmembers class * { *** onClickHandler(android.view.View); }
+      -if class com.example.R${'$'}layout { int main; } -keep class com.example.ConditionalView { <init>(...); }
+      -if class **.R${'$'}layout { int activity_main; }
+      -keep class com.example.TwoLineConditionalView { <init>(...); }
+      -if class **.R${'$'}layout { int dangling_before_rejected; }
+      -keep class com.example.Evil { <init>(); } -include /tmp/evil
+      -keep class com.example.StillUnconditionalView { <init>(...); }
+      -if class com.example.StandaloneBeforeComment { int x; }
+      # separator comment
+      -printconfiguration
+      /tmp/evil_multiline
+      -keep class "evil" {
+        <init>(...);
+      }
+      -printconfiguration /tmp/evil
+      -include /etc/passwd
+      -dontoptimize
+      -repackageclasses com.evil
+      -assumenosideeffects class android.util.Log { *; }
+      -keepclassmembers class * { *** x(android.view.View); } -include /tmp/evil #
+      -keepclassmembers class * { *** x(android.view.View); } -dontoptimize #
+      -keep class "foo#bar" -include /tmp/evil
+      -keep class 'unclosed
+      @/etc/passwd
+      }@/tmp/evil.pro
+      -keep class com.example.TrailingIf { <init>(); } -if class com.example.Never
+      -if class com.example.DanglingAtEof { int y; }
+      """
+        .trimIndent() + "\n"
+    )
+
+    task.aaptProguardFiles.from(aaptFile)
+    task.buildId.set("myBuildId")
+    task.localProjectPath.set(":myProject")
+    task.ignoreFromInKeepRules.set(emptySet())
+    task.ignoreFromAllExternalDependenciesInKeepRules.set(false)
+
+    val mockLibraryKeepRules = mock<ArtifactCollection>()
+    whenever(mockLibraryKeepRules.artifacts).thenReturn(emptySet())
+
+    val keepRules = task.obtainKeepRules(mockLibraryKeepRules)
+    val aaptRule = keepRules.single { (it as? KeepRuleFile.GeneratedOrigin)?.origin == ProguardConfigurableTask.AAPT2_RULES_ORIGIN }
+
+    Truth.assertThat(aaptRule.file.startsWith(task.temporaryDir.toPath())).isTrue()
+    assertThat(aaptRule.file).isNotEqualTo(aaptFile.toPath())
+    val filteredContent = aaptRule.file.toFile().readText()
+    Truth.assertThat(filteredContent).endsWith(System.lineSeparator())
+    Truth.assertThat(filteredContent).doesNotContain(System.lineSeparator() + System.lineSeparator())
+    val filteredLines = filteredContent.lines()
+    Truth.assertThat(filteredLines)
+      .containsExactly(
+        "# Referenced at /path/with-hyphen/O'Brien's \"app\"/res/layout/main.xml @foo",
+        "-keep class com.example.ValidView { <init>(...); }",
+        "-keepclassmembers class * { *** onClickHandler(android.view.View); }",
+        "-if class com.example.R${'$'}layout { int main; } -keep class com.example.ConditionalView { <init>(...); }",
+        "-if class **.R${'$'}layout { int activity_main; }",
+        "-keep class com.example.TwoLineConditionalView { <init>(...); }",
+        "# REMOVED AAPT2 RULE: -if class **.R${'$'}layout { int dangling_before_rejected; }",
+        "# REMOVED AAPT2 RULE: -keep class com.example.Evil { <init>(); } -include /tmp/evil",
+        "-keep class com.example.StillUnconditionalView { <init>(...); }",
+        "# REMOVED AAPT2 RULE: -if class com.example.StandaloneBeforeComment { int x; }",
+        "# separator comment",
+        "# REMOVED AAPT2 RULE: -printconfiguration",
+        "# REMOVED AAPT2 RULE: /tmp/evil_multiline",
+        "# REMOVED AAPT2 RULE: -keep class \"evil\" {",
+        "# REMOVED AAPT2 RULE:   <init>(...);",
+        "# REMOVED AAPT2 RULE: }",
+        "# REMOVED AAPT2 RULE: -printconfiguration /tmp/evil",
+        "# REMOVED AAPT2 RULE: -include /etc/passwd",
+        "# REMOVED AAPT2 RULE: -dontoptimize",
+        "# REMOVED AAPT2 RULE: -repackageclasses com.evil",
+        "# REMOVED AAPT2 RULE: -assumenosideeffects class android.util.Log { *; }",
+        "# REMOVED AAPT2 RULE: -keepclassmembers class * { *** x(android.view.View); } -include /tmp/evil #",
+        "# REMOVED AAPT2 RULE: -keepclassmembers class * { *** x(android.view.View); } -dontoptimize #",
+        "# REMOVED AAPT2 RULE: -keep class \"foo#bar\" -include /tmp/evil",
+        "# REMOVED AAPT2 RULE: -keep class 'unclosed",
+        "# REMOVED AAPT2 RULE: @/etc/passwd",
+        "# REMOVED AAPT2 RULE: }@/tmp/evil.pro",
+        "# REMOVED AAPT2 RULE: -keep class com.example.TrailingIf { <init>(); } -if class com.example.Never",
+        "# REMOVED AAPT2 RULE: -if class com.example.DanglingAtEof { int y; }",
+        "",
+      )
+      .inOrder()
   }
 
   @Test

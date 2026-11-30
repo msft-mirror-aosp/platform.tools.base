@@ -19,6 +19,7 @@ package com.android.builder.dexing.r8
 import com.android.builder.dexing.D8DiagnosticsHandler
 import com.android.ide.common.blame.Message
 import com.android.ide.common.blame.MessageReceiver
+import com.android.ide.common.symbols.isValidJavaClassName
 import com.android.tools.r8.Diagnostic
 import com.android.tools.r8.DiagnosticsLevel
 import com.android.tools.r8.diagnostic.MissingDefinitionsDiagnostic
@@ -79,7 +80,9 @@ class R8DiagnosticsHandler(
       val missingClasses =
         warning.missingDefinitions.mapNotNull {
           if (it.isMissingClass) {
-            it.asMissingClass().classReference.typeName
+            it.asMissingClass().classReference.typeName.takeIf { name ->
+              isValidJavaClassName(name, allowArraySuffix = true)
+            }
           } else null
         }
       missingKeepRulesFile

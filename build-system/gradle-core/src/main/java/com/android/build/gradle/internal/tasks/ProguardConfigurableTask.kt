@@ -159,7 +159,18 @@ abstract class ProguardConfigurableTask(@get:Internal val projectLayout: Project
         com.android.build.gradle.internal.utils.LibraryArtifactType.KEEP_RULES,
       )
 
-    val aaptKeepRules = aaptProguardFiles.asFileTree.files.map { KeepRuleFile.GeneratedOrigin(AAPT2_RULES_ORIGIN, it.toPath().toString()) }
+    val filteredAaptRulesDir = temporaryDir.resolve("filtered_aapt_rules")
+    filteredAaptRulesDir.deleteRecursively()
+    val aaptKeepRules =
+      aaptProguardFiles.asFileTree.files
+        .sortedBy { it.path }
+        .mapIndexed { index, raw ->
+          val filteredContent = filterAaptProguardRules(raw.readText())
+          val filteredFile = filteredAaptRulesDir.resolve("${index}_${raw.name}")
+          filteredFile.parentFile.mkdirs()
+          filteredFile.writeText(filteredContent)
+          KeepRuleFile.GeneratedOrigin(AAPT2_RULES_ORIGIN, filteredFile.toPath().toString())
+        }
 
     val generatedKeepRules =
       generatedProguardFile.asFileTree.files.map { KeepRuleFile.GeneratedOrigin(GENERATED_RULES_ORIGIN, it.toPath().toString()) }
@@ -246,6 +257,140 @@ abstract class ProguardConfigurableTask(@get:Internal val projectLayout: Project
     const val AAPT2_RULES_ORIGIN = "AAPT2 generated keep rules"
     const val FEATURE_RULES_ORIGIN = "Feature ProGuard rules"
     const val GENERATED_RULES_ORIGIN = "Generated ProGuard rules"
+
+    private val ALLOWED_AAPT2_KEEP_OPTIONS =
+      setOf(
+        "keep",
+        "keepclassmembers",
+        "keepclasseswithmembers",
+        "keepnames",
+        "keepclassmembernames",
+        "keepclasseswithmembernames",
+      )
+
+    private val ALLOWED_AAPT2_PROGUARD_OPTIONS = ALLOWED_AAPT2_KEEP_OPTIONS + "if"
+
+    private val PROGUARD_OPTION_REGEX = Regex("-([A-Za-z0-9]*)")
+
+    /**
+     * Filters AAPT2-generated ProGuard rules so only allowlisted keep/if rules and comments reach R8, blocking injected directives
+     * (including same-line trailing options, quotes, `@file` include shorthands, dangling `-if` clauses, and multi-line directive/brace
+     * remnants).
+     */
+    @VisibleForTesting
+    internal fun filterAaptProguardRules(content: String): String {
+      if (content.isEmpty()) return ""
+      val rawLines = content.lines().let { if (content.endsWith("\n") || content.endsWith("\r")) it.dropLast(1) else it }
+      val output = mutableListOf<String>()
+      var pendingIfLines: MutableList<String>? = null
+      val currentRuleLines = mutableListOf<String>()
+      var braceDepth = 0
+      var braceBalanceInvalid = false
+
+      fun rejectLines(lines: List<String>) {
+        for (line in lines) {
+          if (line.substringBefore('#').isBlank()) {
+            output.add(line)
+          } else {
+            output.add("# REMOVED AAPT2 RULE: $line")
+          }
+        }
+      }
+
+      fun rejectPendingIf() {
+        pendingIfLines?.let { rejectLines(it) }
+        pendingIfLines = null
+      }
+
+      fun flushCurrentRule() {
+        if (currentRuleLines.isEmpty()) return
+        val ruleLines = currentRuleLines.toList()
+        currentRuleLines.clear()
+        val finalBraceDepth = braceDepth
+        val hadInvalidBraces = braceBalanceInvalid
+        braceDepth = 0
+        braceBalanceInvalid = false
+
+        val effectiveLines = ruleLines.map { it.substringBefore('#') }
+        val hasDisallowedChars = effectiveLines.any { eff -> eff.any { it == '@' || it == '\'' || it == '"' } }
+        val options = effectiveLines.flatMap { eff -> PROGUARD_OPTION_REGEX.findAll(eff).map { it.groupValues[1] }.toList() }
+        val firstNonBlank = effectiveLines.firstOrNull { it.isNotBlank() }?.trimStart()
+        val startsWithOption = firstNonBlank?.startsWith('-') == true
+        val allOptionsAllowed = options.isNotEmpty() && options.all { it in ALLOWED_AAPT2_PROGUARD_OPTIONS }
+
+        if (hadInvalidBraces || finalBraceDepth != 0 || hasDisallowedChars || !startsWithOption || !allOptionsAllowed) {
+          rejectPendingIf()
+          rejectLines(ruleLines)
+          return
+        }
+
+        val ifCount = options.count { it == "if" }
+        when {
+          ifCount == 1 && options.size == 1 -> {
+            // Standalone `-if` clause (emitted by AAPT2 on the line immediately preceding its `-keep` rule).
+            rejectPendingIf()
+            pendingIfLines = ruleLines.toMutableList()
+          }
+          ifCount == 1 && options.first() == "if" && options.drop(1).all { it in ALLOWED_AAPT2_KEEP_OPTIONS } -> {
+            rejectPendingIf()
+            output.addAll(ruleLines)
+          }
+          ifCount == 0 && options.all { it in ALLOWED_AAPT2_KEEP_OPTIONS } -> {
+            pendingIfLines?.let { output.addAll(it) }
+            pendingIfLines = null
+            output.addAll(ruleLines)
+          }
+          else -> {
+            rejectPendingIf()
+            rejectLines(ruleLines)
+          }
+        }
+      }
+
+      for (line in rawLines) {
+        val effective = line.substringBefore('#')
+        if (effective.isBlank()) {
+          if (braceDepth > 0) {
+            currentRuleLines.add(line)
+          } else {
+            flushCurrentRule()
+            rejectPendingIf()
+            output.add(line)
+          }
+          continue
+        }
+
+        val trimmed = effective.trimStart()
+        val startsNewDirective = braceDepth == 0 && (trimmed.startsWith('-') || trimmed.startsWith('@'))
+        if (startsNewDirective && currentRuleLines.isNotEmpty()) {
+          flushCurrentRule()
+        }
+
+        currentRuleLines.add(line)
+        var quoteChar: Char? = null
+        for (ch in effective) {
+          if (quoteChar != null) {
+            if (ch == quoteChar) quoteChar = null
+            continue
+          }
+          when (ch) {
+            '\'', '"' -> quoteChar = ch
+            '{' -> braceDepth++
+            '}' -> {
+              braceDepth--
+              if (braceDepth < 0) braceBalanceInvalid = true
+            }
+          }
+        }
+        if (braceDepth < 0) {
+          flushCurrentRule()
+        }
+      }
+
+      flushCurrentRule()
+      rejectPendingIf()
+      return output.joinToString(separator = System.lineSeparator(), postfix = System.lineSeparator())
+    }
   }
 
   abstract class CreationAction<TaskT : ProguardConfigurableTask, CreationConfigT : ConsumableCreationConfig>

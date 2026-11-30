@@ -242,7 +242,9 @@ fun generateKeepRules(manifest: ManifestData, isMainDex: Boolean, mergedResource
         continue
       }
     }
-    rules.add("$KEEP_RULE_PREFIX${keepClass.name}$KEEP_RULE_SUFFIX")
+    if (isValidJavaClassName(keepClass.name)) {
+      rules.add("$KEEP_RULE_PREFIX${keepClass.name}$KEEP_RULE_SUFFIX")
+    }
   }
 
   // Now go through all the layout files and find classes that need to be kept
@@ -283,9 +285,38 @@ fun generateKeepRulesFromLayoutXmlFile(layout: File, documentBuilder: DocumentBu
   }
 }
 
+@JvmOverloads
+fun isValidJavaClassName(name: String, allowArraySuffix: Boolean = false): Boolean {
+  var baseName = name
+  if (allowArraySuffix) {
+    while (baseName.endsWith("[]")) {
+      baseName = baseName.removeSuffix("[]")
+    }
+  }
+  if (baseName.isEmpty()) return false
+  return baseName.split('.').all { seg ->
+    if (seg.isEmpty()) return false
+    val firstCodePoint = seg.codePointAt(0)
+    if (!Character.isJavaIdentifierStart(firstCodePoint) ||
+      Character.isIdentifierIgnorable(firstCodePoint)) {
+      return false
+    }
+    var index = Character.charCount(firstCodePoint)
+    while (index < seg.length) {
+      val codePoint = seg.codePointAt(index)
+      if (!Character.isJavaIdentifierPart(codePoint) ||
+        Character.isIdentifierIgnorable(codePoint)) {
+        return false
+      }
+      index += Character.charCount(codePoint)
+    }
+    true
+  }
+}
+
 private fun generateKeepRulesFromXmlNode(node: Element, rules: SortedSet<String>) {
   val tag = node.tagName
-  if (tag.contains(".")) {
+  if (tag.contains(".") && isValidJavaClassName(tag)) {
     rules.add("$KEEP_RULE_PREFIX$tag$KEEP_RULE_SUFFIX")
   }
 
