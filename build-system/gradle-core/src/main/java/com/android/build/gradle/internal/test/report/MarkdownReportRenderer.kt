@@ -22,8 +22,8 @@ import java.math.RoundingMode
  * Renders a [RootReport] as Markdown, the content of `report.md`.
  *
  * The report is meant to be read by coding agents and in terminals, so it stays small: a YAML front matter block with the totals, a summary
- * table per module, test suite and variant, failing tests with their stack traces, screenshot failures with links to their images, and
- * passed tests as counts per class rather than one row per test. Each unique stack trace is printed once, and long ones are truncated.
+ * table per module, test suite and variant, failing tests with their stack traces, and screenshot failures with links to their images.
+ * Passing tests are only reflected in the totals and summary table. Each unique stack trace is printed once, and long ones are truncated.
  */
 class MarkdownReportRenderer {
 
@@ -43,7 +43,6 @@ class MarkdownReportRenderer {
       appendSummary(executions)
       appendFailures(executions.filter { it.status == STATUS_FAIL && it !in screenshotFailureRuns })
       appendScreenshotFailures(screenshotFailures, report.relativeRootDir)
-      appendPassed(executions)
     }
     // Each section ends with a blank line; end the file with a single newline instead.
     return markdown.trimEnd('\n') + "\n"
@@ -133,17 +132,6 @@ class MarkdownReportRenderer {
       val test = cell(testTitle(run.module, run.className, run.testName))
       appendLine("| $test | ${cell(run.variant)} | ${failure.label} | $diff | $reference | $actual | $diffImage |")
     }
-    appendLine()
-  }
-
-  private fun StringBuilder.appendPassed(executions: List<Execution>) {
-    val passedByClass = executions.filter { it.status == STATUS_PASS }.groupingBy { it.className }.eachCount().toSortedMap()
-    if (passedByClass.isEmpty()) return
-    appendLine("## Passed (${passedByClass.values.sum()})")
-    appendLine()
-    appendLine("| Class | Passed |")
-    appendLine("| :--- | ---: |")
-    passedByClass.forEach { (className, count) -> appendLine("| ${cell(className)} | $count |") }
     appendLine()
   }
 

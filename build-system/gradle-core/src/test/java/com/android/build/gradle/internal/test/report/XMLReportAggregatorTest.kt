@@ -246,7 +246,8 @@ class XMLReportAggregatorTest {
     assertThat(File(outputDir, "index.html").exists()).isTrue()
     assertThat(markdown).contains("# Test report: MyProject")
     assertThat(markdown).contains("total: 1")
-    assertThat(markdown).contains("| com.example.app.MyClassTest | 1 |")
+    assertThat(markdown).contains("| :app | unitTest | debug | 1 | 1 | 0 | 0 |")
+    assertThat(markdown).doesNotContain("## Passed")
   }
 
   @Test

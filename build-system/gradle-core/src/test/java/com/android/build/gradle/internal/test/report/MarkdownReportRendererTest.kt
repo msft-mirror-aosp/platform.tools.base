@@ -53,13 +53,6 @@ class MarkdownReportRendererTest {
         | :--- | :--- | :--- | ---: | ---: | ---: | ---: |
         | :app | unitTest | debug | 3 | 3 | 0 | 0 |
 
-        ## Passed (3)
-
-        | Class | Passed |
-        | :--- | ---: |
-        | com.example.app.MathTest | 2 |
-        | com.example.app.StringTest | 1 |
-
         """
           .trimIndent()
       )
@@ -93,7 +86,7 @@ class MarkdownReportRendererTest {
 
     assertThat(output).contains("total: 3\npassed: 1\nfailed: 1\nskipped: 1\n")
     assertThat(output).contains("| :app | unitTest | debug | 3 | 1 | 1 | 1 |")
-    assertThat(output).contains("## Passed (1)")
+    assertThat(output).doesNotContain("## Passed")
   }
 
   @Test
@@ -118,24 +111,28 @@ class MarkdownReportRendererTest {
     val output = renderer.render(report)
 
     assertThat(output).contains("total: 2")
-    assertThat(output).contains("| com.example.app.UiTest | 2 |")
+    assertThat(output).contains("| :app | unitTest | debug | 2 | 2 | 0 | 0 |")
   }
 
   @Test
   fun render_escapesTableCellsAndYaml() {
-    val report = report(module(":app", testClass("Weird|Class", testCase("adds"))), projectName = "My \"Project\"")
+    val report =
+      report(
+        module(":app", testClass("com.example.app.MathTest", testCase("adds", suite = "weird|suite"))),
+        projectName = "My \"Project\"",
+      )
 
     val output = renderer.render(report)
 
     assertThat(output).contains("project: \"My \\\"Project\\\"\"")
-    assertThat(output).contains("| Weird\\|Class | 1 |")
+    assertThat(output).contains("| :app | weird\\|suite | debug | 1 | 1 | 0 | 0 |")
   }
 
   @Test
   fun render_classInDefaultPackage() {
-    val report = report(module(":app", testClass("NoPackageTest", testCase("adds"))))
+    val report = report(module(":app", testClass("NoPackageTest", testCase("divides", STATUS_FAIL, stackTrace = "Boom"))))
 
-    assertThat(renderer.render(report)).contains("| NoPackageTest | 1 |")
+    assertThat(renderer.render(report)).contains("### :app > NoPackageTest > divides")
   }
 
   @Test
@@ -146,7 +143,9 @@ class MarkdownReportRendererTest {
         module(":app", testClass("com.example.app.MathTest", testCase("adds"), testCase("divides", STATUS_FAIL, stackTrace = stackTrace)))
       )
 
-    assertThat(renderer.render(report))
+    val output = renderer.render(report)
+
+    assertThat(output)
       .contains(
         """
         ## Failures (1)
@@ -159,11 +158,10 @@ class MarkdownReportRendererTest {
         java.lang.AssertionError: expected:<0> but was:<3>
         	at com.example.app.MathTest.divides(MathTest.kt:12)
         ```
-
-        ## Passed (1)
         """
           .trimIndent()
       )
+    assertThat(output).doesNotContain("## Passed")
   }
 
   @Test
