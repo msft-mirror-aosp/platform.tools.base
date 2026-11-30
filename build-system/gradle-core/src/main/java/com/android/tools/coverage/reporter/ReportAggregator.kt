@@ -104,9 +104,14 @@ class ReportAggregator {
           continue
         }
 
-        // Determine method start line
+        // The method starts at its first line in its own source file. Lines that the SMAP resolves to another file are inlined code, which
+        // the report leaves out below.
         val methodStartLine =
-          methodMeta.blocksList.flatMap { it.linesList }.map { smapResolver.resolve(it.lineNumber, sourceFilename).first }.minOrNull() ?: 0
+          methodMeta.blocksList
+            .flatMap { it.linesList }
+            .map { smapResolver.resolve(it.lineNumber, sourceFilename) }
+            .filter { (_, file) -> file == sourceFilename }
+            .minOfOrNull { (line, _) -> line } ?: 0
 
         val method = MethodModel(methodMeta.name, methodMeta.signature, methodStartLine)
 
@@ -133,6 +138,7 @@ class ReportAggregator {
           // Generic Inline Function Filter:
           // If the branch belongs to an external inlined file, we strip it from our local report.
           // Also, strip compiler-generated coroutine state machine branches on the suspend method declaration line.
+          // Keep in sync with Instrumenter::IsSuspendFunctionOrLambda in the coverage agent, which keeps the first line of these methods.
           val isSuspendFunction = methodMeta.signature.endsWith("Lkotlin/coroutines/Continuation;)Ljava/lang/Object;")
           val isSuspendLambda =
             methodMeta.name == "invokeSuspend" &&

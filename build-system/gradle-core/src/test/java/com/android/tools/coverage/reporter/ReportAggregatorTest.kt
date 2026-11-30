@@ -416,6 +416,107 @@ class ReportAggregatorTest {
   }
 
   @Test
+  fun testMethodStartsOnItsFirstLineInItsOwnFile() {
+    // The inlined line 5 of Column.kt is before the method's first line in MyClass.kt, line 12.
+    val metadata =
+      metadataWithInlinedLines(
+        MethodMetadata.newBuilder()
+          .setName("method1")
+          .addBlocks(
+            BlockMetadata.newBuilder()
+              .setBlockId(0)
+              .addLines(LineMetadata.newBuilder().setLineNumber(30).setInstructionCount(2)) // Inlined
+              .addLines(LineMetadata.newBuilder().setLineNumber(12).setInstructionCount(3)) // Local
+          )
+      )
+
+    val report = ReportAggregator().aggregate(CoverageData(metadata, BitSet()), "test")
+
+    val method = report.packages["com/example"]!!.classes["com/example/MyClass"]!!.methods.single()
+    assertThat(method.line).isEqualTo(12)
+  }
+
+  @Test
+  fun testSuspendFunctionDropsTheBranchesOnItsFirstLineInItsOwnFile() {
+    // The branches on the first line of a suspend function are those of its state machine, also when an inlined line is smaller.
+    val metadata =
+      metadataWithInlinedLines(
+        MethodMetadata.newBuilder()
+          .setName("load")
+          .setSignature("(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;")
+          .addBlocks(
+            BlockMetadata.newBuilder()
+              .setBlockId(0)
+              .setBranchCount(1)
+              .addSuccessorBlockIds(1)
+              .addLines(LineMetadata.newBuilder().setLineNumber(30).setInstructionCount(2)) // Inlined
+          )
+          .addBlocks(
+            BlockMetadata.newBuilder()
+              .setBlockId(1)
+              .setBranchCount(2)
+              .addSuccessorBlockIds(2)
+              .addSuccessorBlockIds(3)
+              .addLines(LineMetadata.newBuilder().setLineNumber(12).setInstructionCount(3)) // Local
+          )
+          .addBlocks(BlockMetadata.newBuilder().setBlockId(2).setBranchCount(1))
+          .addBlocks(BlockMetadata.newBuilder().setBlockId(3).setBranchCount(1))
+      )
+    val hits = BitSet()
+    hits.set(0)
+    hits.set(1)
+    hits.set(2)
+
+    val report = ReportAggregator().aggregate(CoverageData(metadata, hits), "test")
+
+    val line12 = report.packages["com/example"]!!.sourceFiles["MyClass.kt"]!!.lineMap[12]!!
+    assertThat(line12.cb).isEqualTo(0)
+    assertThat(line12.mb).isEqualTo(0)
+  }
+
+  @Test
+  fun testMethodWithoutLinesInItsOwnFileStartsAtZero() {
+    // As a method without any lines does: a line of another file would point to an unrelated line of this one.
+    val metadata =
+      metadataWithInlinedLines(
+        MethodMetadata.newBuilder()
+          .setName("method1")
+          .addBlocks(BlockMetadata.newBuilder().setBlockId(0).addLines(LineMetadata.newBuilder().setLineNumber(30).setInstructionCount(2)))
+      )
+
+    val report = ReportAggregator().aggregate(CoverageData(metadata, BitSet()), "test")
+
+    val method = report.packages["com/example"]!!.classes["com/example/MyClass"]!!.methods.single()
+    assertThat(method.line).isEqualTo(0)
+  }
+
+  /** Returns the metadata of MyClass.kt with [method], where output lines 30 and 31 are inlined from lines 5 and 6 of Column.kt. */
+  private fun metadataWithInlinedLines(method: MethodMetadata.Builder): CoverageMetadata {
+    val smap =
+      """
+      SMAP
+      MyClass.kt
+      Kotlin
+      *S Kotlin
+      *F
+      + 1 MyClass.kt
+      com/example/MyClass
+      + 2 Column.kt
+      androidx/compose/foundation/layout/ColumnKt
+      *L
+      1#1,20:1
+      5#2,2:30,2
+      *E
+      """
+        .trimIndent()
+    return CoverageMetadata.newBuilder()
+      .addClasses(
+        ClassMetadata.newBuilder().setClassName("com/example/MyClass").setSourceFile("MyClass.kt").setSmap(smap).addMethods(method)
+      )
+      .build()
+  }
+
+  @Test
   fun testKotlinCoroutineFilter() {
     val metadata =
       CoverageMetadata.newBuilder()
