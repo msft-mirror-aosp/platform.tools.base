@@ -31,6 +31,7 @@ abstract class ScreenshotTestSuiteImpl @Inject constructor(val name: String, dsl
 
   abstract override var engineVersion: String?
   abstract override var imageDifferenceThreshold: Float?
+  abstract override var codeCoverage: Boolean
 
   internal val dependenciesActions = mutableListOf<AgpTestSuiteDependencies.() -> Unit>()
   internal var dependenciesHandler: ((AgpTestSuiteDependencies.() -> Unit) -> Unit)? = null
@@ -60,6 +61,12 @@ constructor(
 
   override val targetVariants: MutableList<String>
     get() = screenshotSuite.targetVariants
+
+  override var codeCoverage: Boolean
+    get() = screenshotSuite.codeCoverage
+    set(value) {
+      screenshotSuite.codeCoverage = value
+    }
 
   init {
     // Automatically populate default targets, engines and inputs

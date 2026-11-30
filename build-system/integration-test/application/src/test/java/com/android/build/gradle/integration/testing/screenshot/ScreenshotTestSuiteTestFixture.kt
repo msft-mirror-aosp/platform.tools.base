@@ -546,6 +546,26 @@ fun getTestSuiteHtmlReportDir(
   return project.buildDir.resolve("reports/tests/$taskName")
 }
 
+/** Returns the directory of the coverage report of a screenshot test suite with code coverage. */
+fun getTestSuiteCoverageReportDir(
+  project: GradleProject<*>,
+  variantName: String = "debug",
+  suiteName: String = "screenshotTest",
+  targetName: String = "default",
+): Path = project.buildDir.resolve("reports/coverage/testSuites/$suiteName/$variantName/$targetName")
+
+/** Returns the JaCoCo execution data file that the JaCoCo agent writes into the coverage directory of the task [taskName] of [project]. */
+fun getTestSuiteJacocoExecutionDataFile(
+  project: GradleProject<*>,
+  taskName: String,
+  variantName: String = "debug",
+  isUpdate: Boolean = false,
+): Path {
+  val artifactDir = if (isUpdate) "test_suite_update_code_coverage" else "test_suite_code_coverage"
+  val simpleTaskName = taskName.substringAfterLast(':')
+  return project.buildDir.resolve("intermediates/$artifactDir/$variantName/$simpleTaskName/$simpleTaskName.exec")
+}
+
 fun getTestSuiteHtmlReportIndexFile(
   project: GradleProject<*>,
   variantName: String = "debug",

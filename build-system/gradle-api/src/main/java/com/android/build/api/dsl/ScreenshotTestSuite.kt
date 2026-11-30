@@ -65,6 +65,16 @@ interface ScreenshotTestSuite {
    */
   @get:Incubating @set:Incubating var imageDifferenceThreshold: Float?
 
+  /**
+   * Whether to collect code coverage when running the screenshot tests.
+   *
+   * When enabled, the test task of the suite runs with the JaCoCo agent and writes a coverage report of the classes of the tested variant
+   * to `build/reports/coverage/testSuites/<suite>/<variant>/<target>`.
+   *
+   * By default, code coverage is disabled.
+   */
+  @get:Incubating @set:Incubating var codeCoverage: Boolean
+
   /** Defines which variants this test suite targets. */
   @get:Incubating val targetVariants: MutableList<String>
 

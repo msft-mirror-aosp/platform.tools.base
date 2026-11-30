@@ -243,6 +243,44 @@ class ScreenshotTestSuiteTest {
   }
 
   @Test
+  fun codeCoverageWritesCoverageReportOfValidation() {
+    val build = rule.build {
+      androidApplication { android { testOptions.screenshotTests.named("screenshotTest") { it.codeCoverage = true } } }
+    }
+    val appProject = build.androidApplication()
+    val coverageReportDir = getTestSuiteCoverageReportDir(appProject)
+
+    val updateResult = build.updateReferenceImageWithTestSuite()
+
+    // The update task collects no coverage.
+    updateResult.assertTask(getTestSuiteUpdateTaskName()).didWork()
+    assertThat(getTestSuiteJacocoExecutionDataFile(appProject, getTestSuiteUpdateTaskName(), isUpdate = true)).doesNotExist()
+    assertThat(coverageReportDir).doesNotExist()
+
+    val validateResult = build.validateScreenshotTestWithTestSuite()
+
+    // The validation task runs with the JaCoCo agent, which writes its execution data on exit, and reports the coverage.
+    validateResult.assertTask(getTestSuiteValidateTaskName()).didWork()
+    assertThat(getTestSuiteJacocoExecutionDataFile(appProject, getTestSuiteValidateTaskName())).isFile()
+    assertThat(coverageReportDir.resolve("index.html")).isFile()
+    assertThat(coverageReportDir.resolve("report.xml")).isFile()
+  }
+
+  @Test
+  fun noCoverageReportWithoutCodeCoverage() {
+    val build = rule.build
+    val appProject = build.androidApplication()
+
+    build.updateReferenceImageWithTestSuite()
+    build.validateScreenshotTestWithTestSuite().assertTask(getTestSuiteValidateTaskName()).didWork()
+
+    assertThat(getTestSuiteJacocoExecutionDataFile(appProject, getTestSuiteValidateTaskName())).doesNotExist()
+    assertThat(getTestSuiteCoverageReportDir(appProject)).doesNotExist()
+    // Without code coverage, the JaCoCo agent dumps no classes.
+    assertThat(appProject.buildDir.resolve("intermediates/test_suite_coverage_class_dump")).doesNotExist()
+  }
+
+  @Test
   fun runPreviewScreenshotTestWithParameterProviderDisplayName() {
     val build = rule.build {
       androidApplication {

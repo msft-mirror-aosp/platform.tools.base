@@ -153,6 +153,22 @@ class TestOptionsTest {
   }
 
   @Test
+  fun testScreenshotSuiteCodeCoverageIsBridged() {
+    val providerFactory =
+      FakeProviderFactory(FakeProviderFactory.factory, ImmutableMap.of("android.experimental.enableScreenshotTest", "true"))
+    val customDslServices = createDslServices(projectServices = createProjectServices(projectOptions = ProjectOptions(providerFactory)))
+
+    val wrapper = customDslServices.newDecoratedInstance(TestOptionsWrapper::class.java, customDslServices)
+    wrapper.testOptions {
+      screenshotTests.create("withCoverage") { it.codeCoverage = true }
+      screenshotTests.create("withoutCoverage") {}
+    }
+
+    assertThat(wrapper.testOptions.customSuites.getByName("withCoverage").codeCoverage).isTrue()
+    assertThat(wrapper.testOptions.customSuites.getByName("withoutCoverage").codeCoverage).isFalse()
+  }
+
+  @Test
   fun testBackupTestDisabledByFlag() {
     val wrapper = dslServices.newDecoratedInstance(TestOptionsWrapper::class.java, dslServices)
     wrapper.testOptions {

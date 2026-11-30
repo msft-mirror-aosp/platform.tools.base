@@ -137,6 +137,30 @@ class ScreenshotTestSuiteImplTest {
   }
 
   @Test
+  fun testCodeCoverageDisabledByDefault() {
+    val dslSuite = dslServices.newDecoratedInstance(ScreenshotTestSuiteImpl::class.java, "screenshotTest", dslServices)
+    val suite =
+      dslServices.newDecoratedInstance(ScreenshotAgpTestSuiteImpl::class.java, dslSuite, dslServices, dependencyHandler, providers)
+
+    assertThat(dslSuite.codeCoverage).isFalse()
+    assertThat(suite.codeCoverage).isFalse()
+  }
+
+  @Test
+  fun testCodeCoverageIsForwardedToAgpTestSuite() {
+    val dslSuite = dslServices.newDecoratedInstance(ScreenshotTestSuiteImpl::class.java, "screenshotTest", dslServices)
+    val suite =
+      dslServices.newDecoratedInstance(ScreenshotAgpTestSuiteImpl::class.java, dslSuite, dslServices, dependencyHandler, providers)
+
+    dslSuite.codeCoverage = true
+    assertThat(suite.codeCoverage).isTrue()
+
+    // Setting it through AgpTestSuite (e.g. testOptions.customSuites) updates the screenshot suite.
+    suite.codeCoverage = false
+    assertThat(dslSuite.codeCoverage).isFalse()
+  }
+
+  @Test
   fun testTaskLoggingConfiguration() {
     val dslSuite = dslServices.newDecoratedInstance(ScreenshotTestSuiteImpl::class.java, "screenshotTest", dslServices)
     val suite =
