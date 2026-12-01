@@ -546,6 +546,30 @@ std::set<std::pair<std::string, std::string>> DexMethods(
   return methods;
 }
 
+// Checks that the test dex files have the method named `name` of
+// `class_name`, with `signature` if given, and with code, and that the agent
+// doesn't instrument it. A test that a method isn't reported would otherwise
+// also pass if a compiler stopped generating the method.
+::testing::AssertionResult IsInDexButNotInstrumented(
+    std::string_view name, std::string_view class_name = kTargetClass,
+    std::string_view signature = {}) {
+  bool in_dex = false;
+  for (const auto& [method_name, method_signature] : DexMethods(class_name)) {
+    in_dex |= method_name == name &&
+              (signature.empty() || method_signature == signature);
+  }
+  if (!in_dex) {
+    return ::testing::AssertionFailure()
+           << class_name << " has no method " << name << signature
+           << " with code in the test dex files";
+  }
+  if (InstrumentedMethod(name, class_name, signature) != nullptr) {
+    return ::testing::AssertionFailure()
+           << name << signature << " of " << class_name << " is instrumented";
+  }
+  return ::testing::AssertionSuccess();
+}
+
 // Returns the block of `method` that reports `line`, or nullptr.
 const proto::BlockMetadata* BlockAt(const proto::MethodMetadata& method,
                                     int line) {
@@ -628,7 +652,7 @@ TEST(InstrumenterTest, ReplacedBranchesSetBranchesAndSuccessors) {
 TEST(InstrumenterTest, MethodWithNothingToReportIsSkipped) {
   // The other methods of the class are instrumented.
   ASSERT_NE(InstrumentedMethod("user"), nullptr);
-  EXPECT_EQ(InstrumentedMethod("allIgnored"), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("allIgnored"));
 }
 
 TEST(InstrumenterTest, DefaultArgumentsMethodIsInstrumented) {
@@ -652,8 +676,8 @@ TEST(InstrumenterTest, DefaultArgumentsMethodIsInstrumented) {
 TEST(InstrumenterTest, OtherSyntheticMethodsAreSkipped) {
   // The other methods of the class are instrumented.
   ASSERT_NE(InstrumentedMethod("greet", kKotlinTargetClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("access$getCount$p", kKotlinTargetClass),
-            nullptr);
+  EXPECT_TRUE(
+      IsInDexButNotInstrumented("access$getCount$p", kKotlinTargetClass));
 }
 
 // Returns the lines that `method` reports, and adds their instructions to
@@ -787,7 +811,7 @@ TEST(InstrumenterTest, PrivateEmptyConstructorIsNotReported) {
       "Lcom/example/InstrumenterTestKotlinTarget$Defaults;";
   // The other methods of the object are instrumented.
   ASSERT_NE(InstrumentedMethod("name", kDefaultsClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("<init>", kDefaultsClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("<init>", kDefaultsClass));
 }
 
 // Returns the branch counts of the blocks of `method` that have branches.
@@ -874,9 +898,8 @@ TEST(InstrumenterTest, SyntheticBridgeIsNotReported) {
   ASSERT_NE(
       InstrumentedMethod("invoke", kIncrementClass, "(I)Ljava/lang/Integer;"),
       nullptr);
-  EXPECT_EQ(InstrumentedMethod("invoke", kIncrementClass,
-                               "(Ljava/lang/Object;)Ljava/lang/Object;"),
-            nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented(
+      "invoke", kIncrementClass, "(Ljava/lang/Object;)Ljava/lang/Object;"));
 }
 
 TEST(InstrumenterTest, BridgeThatIsNotSyntheticIsNotReported) {
@@ -884,7 +907,7 @@ TEST(InstrumenterTest, BridgeThatIsNotSyntheticIsNotReported) {
       "Lcom/example/InstrumenterTestKotlinTarget$Topic;";
   // The other method of the class, its constructor, is instrumented.
   ASSERT_NE(InstrumentedMethod("<init>", kTopicClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("label", kTopicClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("label", kTopicClass));
 }
 
 TEST(InstrumenterTest, BridgeOfJavaClassIsNotReported) {
@@ -895,16 +918,15 @@ TEST(InstrumenterTest, BridgeOfJavaClassIsNotReported) {
   ASSERT_NE(
       InstrumentedMethod("invoke", kConstantClass, "()Ljava/lang/String;"),
       nullptr);
-  EXPECT_EQ(
-      InstrumentedMethod("invoke", kConstantClass, "()Ljava/lang/Object;"),
-      nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("invoke", kConstantClass,
+                                        "()Ljava/lang/Object;"));
 }
 
 TEST(InstrumenterTest, SyntheticAccessorIsNotReported) {
   // The private invoke() is instrumented, but not its accessor, although the
   // agent instruments synthetic methods whose names contain invoke.
   ASSERT_NE(InstrumentedMethod("invoke", kKotlinTargetClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("access$invoke", kKotlinTargetClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("access$invoke", kKotlinTargetClass));
 }
 
 TEST(InstrumenterTest, MethodOfDefaultImplsIsNotReported) {
@@ -915,7 +937,8 @@ TEST(InstrumenterTest, MethodOfDefaultImplsIsNotReported) {
   // The default code of label(), which D8 moves to a companion class when it
   // desugars default methods, is instrumented.
   ASSERT_NE(InstrumentedMethod("$default$label", kCompanionClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("label", kDefaultImplsClass), nullptr);
+  ASSERT_TRUE(HasClass(kDefaultImplsClass));
+  EXPECT_TRUE(IsInDexButNotInstrumented("label", kDefaultImplsClass));
 }
 
 TEST(InstrumenterTest, SerializerOfCompanionObjectIsNotReported) {
@@ -927,7 +950,7 @@ TEST(InstrumenterTest, SerializerOfCompanionObjectIsNotReported) {
   // a companion object.
   ASSERT_NE(InstrumentedMethod("getText", kMessageClass), nullptr);
   ASSERT_TRUE(HasClass(kMessageCompanionClass));
-  EXPECT_EQ(InstrumentedMethod("serializer", kMessageCompanionClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("serializer", kMessageCompanionClass));
 }
 
 TEST(InstrumenterTest, SerializerOfCompanionObjectOfSealedClassIsNotReported) {
@@ -936,7 +959,7 @@ TEST(InstrumenterTest, SerializerOfCompanionObjectOfSealedClassIsNotReported) {
   constexpr char kEventCompanionClass[] =
       "Lcom/example/InstrumenterTestKotlinTarget$Event$Companion;";
   ASSERT_TRUE(HasClass(kEventCompanionClass));
-  EXPECT_EQ(InstrumentedMethod("serializer", kEventCompanionClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("serializer", kEventCompanionClass));
 }
 
 TEST(InstrumenterTest, SerializerOfObjectIsNotReported) {
@@ -944,7 +967,7 @@ TEST(InstrumenterTest, SerializerOfObjectIsNotReported) {
       "Lcom/example/InstrumenterTestKotlinTarget$Ping;";
   // The other code of the object is instrumented.
   ASSERT_NE(InstrumentedMethod("<clinit>", kPingClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("serializer", kPingClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("serializer", kPingClass));
 }
 
 TEST(InstrumenterTest, EmptyEnumConstructorIsNotReported) {
@@ -955,14 +978,14 @@ TEST(InstrumenterTest, EmptyEnumConstructorIsNotReported) {
       "Lcom/example/InstrumenterTestKotlinTarget$Size;";
   // The other code of the enum is instrumented.
   ASSERT_NE(InstrumentedMethod("<clinit>", kSizeClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("<init>", kSizeClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("<init>", kSizeClass));
 }
 
 TEST(InstrumenterTest, EmptyConstructorOfJavaEnumIsNotReported) {
   // Empty enum constructors are filtered in Java classes too.
   constexpr char kColorClass[] = "Lcom/example/InstrumenterTestTarget$Color;";
   ASSERT_NE(InstrumentedMethod("<clinit>", kColorClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("<init>", kColorClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("<init>", kColorClass));
 }
 
 TEST(InstrumenterTest, GeneratedMethodsOfJavaEnumAreNotReported) {
@@ -970,8 +993,8 @@ TEST(InstrumenterTest, GeneratedMethodsOfJavaEnumAreNotReported) {
   // static initializer, which also has code on that line, is instrumented.
   constexpr char kColorClass[] = "Lcom/example/InstrumenterTestTarget$Color;";
   ASSERT_NE(InstrumentedMethod("<clinit>", kColorClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("values", kColorClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("valueOf", kColorClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("values", kColorClass));
+  EXPECT_TRUE(IsInDexButNotInstrumented("valueOf", kColorClass));
 }
 
 TEST(InstrumenterTest, HandlerOfSynchronizedBlockIsNotReported) {
@@ -1062,8 +1085,8 @@ TEST(InstrumenterTest, InstanceMethodsOfValueClassAreNotReported) {
       "Lcom/example/InstrumenterTestKotlinTarget$Meters;";
   // The static version of toString() is instrumented.
   ASSERT_NE(InstrumentedMethod("toString-impl", kMetersClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("getValue", kMetersClass), nullptr);
-  EXPECT_EQ(InstrumentedMethod("toString", kMetersClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("getValue", kMetersClass));
+  EXPECT_TRUE(IsInDexButNotInstrumented("toString", kMetersClass));
 }
 
 TEST(InstrumenterTest, MethodOfSyntheticClassIsNotReported) {
@@ -1072,7 +1095,7 @@ TEST(InstrumenterTest, MethodOfSyntheticClassIsNotReported) {
   constexpr char kReferenceClass[] =
       "Lcom/example/InstrumenterTestKotlinTarget$nameOf$1;";
   ASSERT_TRUE(HasClass(kReferenceClass));
-  EXPECT_EQ(InstrumentedMethod("get", kReferenceClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("get", kReferenceClass));
 }
 
 TEST(InstrumenterTest, MethodOfJavaSyntheticClassIsNotReported) {
@@ -1080,7 +1103,7 @@ TEST(InstrumenterTest, MethodOfJavaSyntheticClassIsNotReported) {
   // of a synthetic class.
   constexpr char kSwitchMapClass[] = "Lcom/example/InstrumenterTestTarget$1;";
   ASSERT_TRUE(HasClass(kSwitchMapClass));
-  EXPECT_EQ(InstrumentedMethod("<clinit>", kSwitchMapClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("<clinit>", kSwitchMapClass));
 }
 
 TEST(InstrumenterTest, SyntheticMethodOfJavaClassIsNotReported) {
@@ -1093,7 +1116,7 @@ TEST(InstrumenterTest, SyntheticMethodOfJavaClassIsNotReported) {
   // agent instruments synthetic methods whose names contain invoke.
   ASSERT_NE(InstrumentedMethod("$default$invoke", kCompanionClass), nullptr);
   ASSERT_TRUE(HasClass(kDefaultCommandClass));
-  EXPECT_EQ(InstrumentedMethod("invoke", kDefaultCommandClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("invoke", kDefaultCommandClass));
 }
 
 TEST(InstrumenterTest, BodiesOfJavaLambdasAreInstrumented) {
@@ -1238,10 +1261,10 @@ TEST(InstrumenterTest, GeneratedMethodsOfRecordAreNotReported) {
   ASSERT_NE(InstrumentedMethod("<init>", kEmptyClass), nullptr);
   // The filters see the generated methods after the agent grew their frames.
   for (const char* name : {"toString", "hashCode", "equals", "name", "id"}) {
-    EXPECT_EQ(InstrumentedMethod(name, kNamedClass), nullptr) << name;
+    EXPECT_TRUE(IsInDexButNotInstrumented(name, kNamedClass)) << name;
   }
   for (const char* name : {"toString", "hashCode", "equals"}) {
-    EXPECT_EQ(InstrumentedMethod(name, kEmptyClass), nullptr) << name;
+    EXPECT_TRUE(IsInDexButNotInstrumented(name, kEmptyClass)) << name;
   }
 }
 
@@ -1344,7 +1367,7 @@ TEST(InstrumenterTest,
   // Registry gets a static method for each, which only calls it. The one
   // without parameters isn't instrumented, and the one with a parameter is,
   // as in the build-time report.
-  EXPECT_EQ(InstrumentedMethod("empty", kRegistryClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("empty", kRegistryClass));
   EXPECT_NE(InstrumentedMethod("named", kRegistryClass), nullptr);
 }
 
