@@ -165,8 +165,9 @@ class FilterTestBase : public ::testing::Test {
   // ExpectReplaced().
   void TearDown() override;
 
-  // Expects the filter to have ignored exactly the `expected` ranges of `m`,
-  // in this order.
+  // Expects the filter to have ignored exactly the bytecodes of the `expected`
+  // ranges of `m`, as FilterResult collects them: the order of the ranges, how
+  // they are split, and the labels and annotations in them don't matter.
   void ExpectIgnored(const TestMethod& m,
                      const std::vector<Range>& expected) const;
 

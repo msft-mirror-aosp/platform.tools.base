@@ -17,6 +17,7 @@
 #include "tools/base/android-test/coverage/agent/native/filter_test_base.h"
 
 #include <memory>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -275,16 +276,36 @@ void FilterTestBase::TearDown() {
 
 void FilterTestBase::ExpectIgnored(const TestMethod& m,
                                    const std::vector<Range>& expected) const {
+  // Describes the bytecodes that the ranges cover, by runs of consecutive
+  // positions, since the instrumenter only asks FilterResult about bytecodes.
+  // Like FilterResult, a range goes from `from` to `to`, or to the end of the
+  // code if `to` doesn't follow `from`.
   auto describe = [&m](const std::vector<Range>& ranges) {
+    std::set<int> covered;
+    for (const Range& range : ranges) {
+      for (lir::Instruction* instr = range.from; instr != nullptr;
+           instr = instr->next) {
+        if (dynamic_cast<lir::Bytecode*>(instr) != nullptr) {
+          covered.insert(m.IndexOf(instr));
+        }
+        if (instr == range.to) {
+          break;
+        }
+      }
+    }
     std::ostringstream out;
-    for (size_t i = 0; i < ranges.size(); ++i) {
-      out << "range " << i << " from instruction " << m.IndexOf(ranges[i].from)
-          << " to " << m.IndexOf(ranges[i].to) << "\n";
+    for (auto it = covered.begin(); it != covered.end();) {
+      int first = *it;
+      int last = first;
+      while (++it != covered.end() && *it == last + 1) {
+        last = *it;
+      }
+      out << "instructions " << first << " to " << last << "\n";
     }
     return out.str();
   };
   EXPECT_EQ(describe(expected), describe(output_.ignored()))
-      << "ignored ranges";
+      << "ignored bytecodes";
 }
 
 void FilterTestBase::ExpectReplaced(const TestMethod& m,
