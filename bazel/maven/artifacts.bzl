@@ -60,7 +60,7 @@ ARTIFACTS = [
     "com.github.ajalt.mordant:mordant-jvm:2.7.2",
     "com.github.ben-manes.caffeine:caffeine:3.0.5",
     "com.github.javaparser:javaparser-core:3.27.1",
-    "com.github.luben:zstd-jni:1.5.7-26",
+    "com.github.luben:zstd-jni:1.6.0-1",
     "com.github.rholder:guava-retrying:2.0.0",
     "com.google.api-client:google-api-client:2.7.2",
     "com.google.apis:google-api-services-cloudresourcemanager:v3-rev20230416-2.0.0",
