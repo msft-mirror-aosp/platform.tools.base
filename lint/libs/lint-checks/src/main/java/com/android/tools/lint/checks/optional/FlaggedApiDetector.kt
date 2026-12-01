@@ -286,7 +286,9 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
   }
 
   private fun ApiConstraint.isFinalized(): Boolean {
-    return getConstraints().any { it.fromInclusive() != CUR_DEVELOPMENT }
+    // ApiLookup returns UNKNOWN for symbols absent from api-versions.xml (e.g. developer helpers),
+    // whose fromInclusive() is -1 (!= CUR_DEVELOPMENT).
+    return this !== ApiConstraint.UNKNOWN && getConstraints().any { it.fromInclusive() != CUR_DEVELOPMENT }
   }
 
   private fun getFlagMethodName(flagName: String): String = constantNameToCamelCase(flagName.removePrefix("FLAG_"))

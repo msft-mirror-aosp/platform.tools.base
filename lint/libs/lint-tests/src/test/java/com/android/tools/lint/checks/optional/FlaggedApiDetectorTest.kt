@@ -2104,6 +2104,312 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
         """
       )
   }
+
+  private fun lintWithMinimalApiDatabase(vararg files: TestFile) =
+    ApiLookupTest.runLintWithCustomLookup(
+      """
+      <api version="4">
+        <class name="java/lang/Object" since="1">
+          <method name="&lt;init>()V"/>
+        </class>
+      </api>
+      """
+        .trimIndent(),
+      false,
+      { super.lint().files(*files) },
+      FlaggedApiDetector.ISSUE,
+    )
+
+  private val helperFlagsStub: TestFile =
+    java(
+        """
+        package com.example.foobar;
+
+        public class Flags {
+          public static final String FLAG_FOOBAR = "com.example.foobar.foobar";
+          public static boolean foobar() { return true; }
+        }
+        """
+      )
+      .indented()
+
+  private val compiledLibHelperSources: List<TestFile> =
+    listOf(
+      java(
+          """
+          package test.lib;
+          import android.annotation.RequiresFlag;
+          import com.example.foobar.Flags;
+
+          public class LibHelper {
+            @RequiresFlag(Flags.FLAG_FOOBAR)
+            public void libMethod() {}
+          }
+          """
+        )
+        .indented(),
+      java(
+          """
+          package test.lib;
+          import android.annotation.RequiresFlag;
+          import com.example.foobar.Flags;
+
+          @RequiresFlag(Flags.FLAG_FOOBAR)
+          public class LibFlaggedClass {
+            public void work() {}
+          }
+          """
+        )
+        .indented(),
+    )
+
+  fun testRequiresFlagHelperNotInApiDatabase() {
+    lintWithMinimalApiDatabase(
+        java(
+            """
+            package test.pkg;
+            import com.example.foobar.Flags;
+
+            public class Helper {
+              @android.annotation.RequiresFlag(Flags.FLAG_FOOBAR)
+              public void helperMethod() {}
+
+              @androidx.annotation.RequiresFlag(Flags.FLAG_FOOBAR)
+              public int helperField = 1;
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import com.example.foobar.Flags;
+
+            public class JavaCaller {
+              public void test(Helper helper) {
+                if (Flags.foobar()) {
+                  helper.helperMethod(); // OK
+                  int ok = helper.helperField; // OK
+                }
+                helper.helperMethod(); // ERROR 1
+                int bad = helper.helperField; // ERROR 2
+              }
+            }
+            """
+          )
+          .indented(),
+        kotlin(
+            """
+            package test.pkg
+            import com.example.foobar.Flags
+
+            class KotlinCaller {
+              fun test(helper: Helper) {
+                if (Flags.foobar()) {
+                  helper.helperMethod() // OK
+                  val ok = helper.helperField // OK
+                }
+                helper.helperMethod() // ERROR 3
+                val bad = helper.helperField // ERROR 4
+              }
+            }
+            """
+          )
+          .indented(),
+        helperFlagsStub,
+        requiresFlagAnnotationStub,
+        androidxRequiresFlagAnnotationStub,
+      )
+      .expect(
+        """
+        src/test/pkg/JavaCaller.java:10: Error: Method helperMethod() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            helper.helperMethod(); // ERROR 1
+            ~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/JavaCaller.java:11: Error: Field helperField is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            int bad = helper.helperField; // ERROR 2
+                             ~~~~~~~~~~~
+        src/test/pkg/KotlinCaller.kt:10: Error: Method helperMethod() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            helper.helperMethod() // ERROR 3
+            ~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinCaller.kt:11: Error: Field helperField is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            val bad = helper.helperField // ERROR 4
+                             ~~~~~~~~~~~
+        4 errors
+        """
+      )
+  }
+
+  fun testClassLevelRequiresFlagHelperNotInApiDatabase() {
+    lintWithMinimalApiDatabase(
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.Flags;
+
+            @RequiresFlag(Flags.FLAG_FOOBAR)
+            public class ImplicitCtorHelper {
+              public void doWork() {}
+              public int value = 1;
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.Flags;
+
+            @RequiresFlag(Flags.FLAG_FOOBAR)
+            public class ExplicitCtorHelper {
+              public ExplicitCtorHelper() {}
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.Flags;
+
+            public class Caller {
+              public void test() {
+                if (Flags.foobar()) {
+                  ImplicitCtorHelper ok1 = new ImplicitCtorHelper(); // OK
+                  ok1.doWork(); // OK
+                  int ok2 = ok1.value; // OK
+                  Object ok3 = ImplicitCtorHelper.class; // OK
+                  ExplicitCtorHelper ok4 = new ExplicitCtorHelper(); // OK
+                }
+                ImplicitCtorHelper bad1 = new ImplicitCtorHelper(); // ERROR 1
+                bad1.doWork(); // ERROR 2
+                int bad2 = bad1.value; // ERROR 3
+                Object bad3 = ImplicitCtorHelper.class; // ERROR 4
+                ExplicitCtorHelper bad4 = new ExplicitCtorHelper(); // ERROR 5
+              }
+
+              public static class UnguardedSubHelper extends ImplicitCtorHelper {} // ERROR 6
+
+              @RequiresFlag(Flags.FLAG_FOOBAR)
+              public static class GuardedSubHelper extends ImplicitCtorHelper {} // OK
+            }
+            """
+          )
+          .indented(),
+        helperFlagsStub,
+        requiresFlagAnnotationStub,
+      )
+      .expect(
+        """
+        src/test/pkg/Caller.java:14: Error: Method ImplicitCtorHelper() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            ImplicitCtorHelper bad1 = new ImplicitCtorHelper(); // ERROR 1
+                                      ~~~~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:15: Error: Method doWork() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            bad1.doWork(); // ERROR 2
+            ~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:16: Error: Field value is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            int bad2 = bad1.value; // ERROR 3
+                            ~~~~~
+        src/test/pkg/Caller.java:17: Error: Class ImplicitCtorHelper is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            Object bad3 = ImplicitCtorHelper.class; // ERROR 4
+                          ~~~~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:18: Error: Method ExplicitCtorHelper() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            ExplicitCtorHelper bad4 = new ExplicitCtorHelper(); // ERROR 5
+                                      ~~~~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:21: Error: This is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method ? with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+          public static class UnguardedSubHelper extends ImplicitCtorHelper {} // ERROR 6
+                                                         ~~~~~~~~~~~~~~~~~~
+        6 errors
+        """
+      )
+  }
+
+  fun testCompiledRequiresFlagHelperNotInApiDatabase() {
+    lintWithMinimalApiDatabase(
+        binaryStub(
+          "libs/helper.jar",
+          stubSources = compiledLibHelperSources + listOf(helperFlagsStub, requiresFlagAnnotationStub),
+        ),
+        java(
+            """
+            package test.pkg;
+            import com.example.foobar.Flags;
+            import test.lib.LibFlaggedClass;
+            import test.lib.LibHelper;
+
+            public class Caller {
+              public void test(LibHelper helper) {
+                if (Flags.foobar()) {
+                  helper.libMethod(); // OK
+                  LibFlaggedClass ok = new LibFlaggedClass(); // OK
+                  ok.work(); // OK
+                }
+                helper.libMethod(); // ERROR 1
+                LibFlaggedClass bad = new LibFlaggedClass(); // ERROR 2
+                bad.work(); // ERROR 3
+              }
+            }
+            """
+          )
+          .indented(),
+      )
+      .expect(
+        """
+        src/test/pkg/Caller.java:13: Error: Method libMethod() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            helper.libMethod(); // ERROR 1
+            ~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:14: Error: Method LibFlaggedClass() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            LibFlaggedClass bad = new LibFlaggedClass(); // ERROR 2
+                                  ~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:15: Error: Method work() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            bad.work(); // ERROR 3
+            ~~~~~~~~~~
+        3 errors
+        """
+      )
+  }
+
+  fun testCompiledRequiresFlagHelperWithoutFlagsOnClasspath() {
+    lintWithMinimalApiDatabase(
+        binaryStub(
+          "libs/helper.jar",
+          stubSources = compiledLibHelperSources,
+          compileOnly = listOf(helperFlagsStub, requiresFlagAnnotationStub),
+        ),
+        java(
+            """
+            package test.pkg;
+            import test.lib.LibFlaggedClass;
+            import test.lib.LibHelper;
+
+            public class Caller {
+              public void test(LibHelper helper) {
+                helper.libMethod(); // ERROR 1
+                LibFlaggedClass bad = new LibFlaggedClass(); // ERROR 2
+                bad.work(); // ERROR 3
+              }
+            }
+            """
+          )
+          .indented(),
+      )
+      .expect(
+        """
+        src/test/pkg/Caller.java:7: Error: Method libMethod() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+            helper.libMethod(); // ERROR 1
+            ~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:8: Error: Method LibFlaggedClass() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+            LibFlaggedClass bad = new LibFlaggedClass(); // ERROR 2
+                                  ~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/Caller.java:9: Error: Method work() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+            bad.work(); // ERROR 3
+            ~~~~~~~~~~
+        3 errors
+        """
+      )
+  }
 }
 
 private val flaggedApiAnnotationStub: TestFile =
