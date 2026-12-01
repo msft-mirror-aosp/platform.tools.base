@@ -219,4 +219,63 @@ class BlameFileTest {
       },
     )
   }
+
+  @Test
+  fun testIgnoresInjectedAndRejectedRecords() {
+    // android:exported comes from a different manifest than its element, so a lost attribute
+    // location can't be masked by the fallback to the element location.
+    val root = folder.root
+    XmlTestFile.create(
+        "app/src/main/AndroidManifest.xml",
+        """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="test.pkg.myapplication">
+    <application>
+        <activity android:name=".MainActivity" />
+    </application>
+</manifest>""",
+      )
+      .createFile(root)
+    val overlayManifest =
+      XmlTestFile.create(
+          "app/src/debug/AndroidManifest.xml",
+          """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="test.pkg.myapplication">
+    <application>
+        <activity android:name=".MainActivity" android:exported="false" />
+    </application>
+</manifest>""",
+        )
+        .createFile(root)
+    val main = "${root.path}/app/src/main/AndroidManifest.xml"
+    val debug = "${root.path}/app/src/debug/AndroidManifest.xml"
+    val file =
+      BlameFile.parse(
+        listOf(
+          "activity#test.pkg.myapplication.MainActivity",
+          "ADDED from $main:5:9-50",
+          "INJECTED from $main",
+          "REJECTED from [com.example:lib:1.0] /lib/AndroidManifest.xml:4:9-5:29",
+          "\tandroid:exported",
+          "\t\tREJECTED from [com.example:lib:1.0] /lib/AndroidManifest.xml:4:48-70",
+          "\t\tADDED from $debug:5:48-71",
+        )
+      )
+
+    val document =
+      XmlUtils.parseDocumentSilently(
+        """<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="test.pkg.myapplication.MainActivity" android:exported="false" />
+    </application>
+</manifest>""",
+        true,
+      )!!
+    val activity = document.getElementsByTagName("activity").item(0) as Element
+    val exported = activity.getAttributeNode("android:exported")!!
+    val source = file.findSourceAttribute(TestLintClient(), exported)
+    assertThat(source).isNotNull()
+    assertThat(source!!.first).isEqualTo(overlayManifest)
+  }
 }

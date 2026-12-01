@@ -328,10 +328,10 @@ class BlameFile internal constructor(private val nodes: MutableMap<String, Blame
           continue
         }
         val indent = getIndent(line)
-        if (line.startsWith("INJECTED ", indent)) {
-          // Ignore injected attributes: coming from Gradle or merger: no corresponding
-          // source location (at least not in the manifest, and the merger doesn't model
-          // Gradle source code)
+        if (line.startsWith("INJECTED ", indent) || line.startsWith("REJECTED ", indent)) {
+          // Ignore injected attributes (coming from Gradle or merger: no corresponding source
+          // location) and rejected entries (so they don't overwrite the current BlameNode or
+          // attributeName).
           continue
         }
         if (line.startsWith("ADDED ", indent) || line.startsWith("MERGED ", indent)) {
