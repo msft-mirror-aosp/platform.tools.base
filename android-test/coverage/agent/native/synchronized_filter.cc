@@ -84,6 +84,19 @@ bool IsNumber(dex::Opcode opcode) {
   return opcode >= dex::OP_CONST_4 && opcode <= dex::OP_CONST_WIDE_HIGH16;
 }
 
+// Returns the descriptor of the type operand `index` of `bytecode`, or
+// nullptr.
+const char* TypeOperand(const lir::Bytecode* bytecode, size_t index) {
+  if (index >= bytecode->operands.size()) {
+    return nullptr;
+  }
+  auto* type = dynamic_cast<const lir::Type*>(bytecode->operands[index]);
+  return type == nullptr || type->ir_type == nullptr ||
+                 type->ir_type->descriptor == nullptr
+             ? nullptr
+             : type->ir_type->descriptor->c_str();
+}
+
 // Returns true if the code returns after `bytecode`, with only loads of numbers
 // and gotos in between.
 bool ReturnsNext(lir::Bytecode* bytecode) {
@@ -105,16 +118,19 @@ bool ReturnsNext(lir::Bytecode* bytecode) {
 }
 
 // D8 compiles a method declared synchronized with code of its own: it enters
-// the monitor of `this`, or of the class that it loads first, at the start,
-// and exits it before each return, maybe followed by the number that the
-// method returns. Exits of synchronized blocks come before such an exit, or
-// before other code. The moves before the start copy the parameters back for
-// the probes.
-void FilterMonitorOfMethod(ir::EncodedMethod* ir_method, lir::CodeIr& code_ir,
+// the monitor of `this` at the start of an instance method, or of the class of
+// a static method, which it loads into the register of the monitor first, and
+// it exits the monitor before each return, maybe followed by the number that
+// the method returns. Exits of synchronized blocks come before such an exit, or
+// before other code. Moves can come before the start, such as the agent's
+// copies of the parameters for the probes.
+void FilterMonitorOfMethod(const FilterContext& context,
+                           ir::EncodedMethod* ir_method, lir::CodeIr& code_ir,
                            FilterOutput& output) {
   if ((ir_method->access_flags & dex::kAccDeclaredSynchronized) == 0) {
     return;
   }
+  const bool is_static = (ir_method->access_flags & dex::kAccStatic) != 0;
   lir::Bytecode* first = nullptr;
   for (auto* instr : code_ir.instructions) {
     auto* bytecode = dynamic_cast<lir::Bytecode*>(instr);
@@ -123,10 +139,17 @@ void FilterMonitorOfMethod(ir::EncodedMethod* ir_method, lir::CodeIr& code_ir,
       break;
     }
   }
-  lir::Bytecode* enter =
-      first != nullptr && first->opcode == dex::OP_CONST_CLASS
-          ? NextBytecode(first)
-          : first;
+  lir::Bytecode* enter = first;
+  if (first != nullptr && first->opcode == dex::OP_CONST_CLASS) {
+    const char* type = TypeOperand(first, 1);
+    enter = NextBytecode(first);
+    if (!is_static || type == nullptr || context.class_name != type ||
+        enter == nullptr || Register(enter, 0) != Register(first, 0)) {
+      return;
+    }
+  } else if (is_static) {
+    return;
+  }
   if (enter == nullptr || enter->opcode != dex::OP_MONITOR_ENTER) {
     return;
   }
@@ -251,7 +274,7 @@ void SynchronizedFilter::Filter(const FilterContext& context,
       output.Ignore(bytecode, bytecode);
     }
   }
-  FilterMonitorOfMethod(ir_method, code_ir, output);
+  FilterMonitorOfMethod(context, ir_method, code_ir, output);
 }
 
 REGISTER_FILTER(SynchronizedFilter)

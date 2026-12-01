@@ -612,5 +612,120 @@ TEST_F(SynchronizedFilterTest, ShouldNotFilterExitOfBlockBeforeExitOfMethod) {
   ExpectIgnored(m, Each({enter, exit}));
 }
 
+// static synchronized void f() { synchronized (Bar.class) { ... } } as code
+// that doesn't come from D8: the class isn't the class of the method.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterMonitorOfOtherClass) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccStatic | dex::kAccDeclaredSynchronized;
+  m.Add(dex::OP_CONST_CLASS, {m.Reg(0), m.TypeRef(kObject)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(0)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(0)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// D8 enters the monitor of a static method after loading the class into the
+// register of the monitor: a class loaded into another register isn't D8's.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterClassLoadedIntoOtherRegister) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccStatic | dex::kAccDeclaredSynchronized;
+  m.Add(dex::OP_CONST_CLASS, {m.Reg(0), m.TypeRef(kTestClassName)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// synchronized void f() { synchronized (Foo.class) { ... } } as code that
+// doesn't come from D8: D8 enters the monitor of `this` in an instance method.
+TEST_F(SynchronizedFilterTest,
+       ShouldNotFilterMonitorOfClassAtTheStartOfInstanceMethod) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  m.Add(dex::OP_CONST_CLASS, {m.Reg(0), m.TypeRef(kTestClassName)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(0)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(0)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// static synchronized void f(Object o) { synchronized (o) { ... } } as code
+// that doesn't come from D8: D8 enters the monitor of the class in a static
+// method.
+TEST_F(SynchronizedFilterTest,
+       ShouldNotFilterMonitorOfRegisterAtTheStartOfStaticMethod) {
+  TestMethod m("f", "(Ljava/lang/Object;)V");
+  m.ir_method()->access_flags = dex::kAccStatic | dex::kAccDeclaredSynchronized;
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(0)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(0)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// A method declared synchronized whose code doesn't start with D8's monitor
+// enter isn't one that D8 compiled.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterMethodThatDoesNotStartWithEnter) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  m.Add(dex::OP_CONST_4, {m.Reg(0), m.Literal(0)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// synchronized void f() { synchronized (this) { user(); } while (...) {...} }
+// The exit of the block jumps to other code, and then loads a number before
+// other code.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterExitBeforeOtherCode) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  lir::Label* other = m.NewLabel();
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_GOTO, {m.Target(other)});
+  m.Place(other);
+  m.Add(dex::OP_CONST_4, {m.Reg(0), m.Literal(1)});
+  m.Add(dex::OP_INVOKE_STATIC,
+        {m.Regs({}), m.MethodRef(kTestClassName, "user", "()V")});
+  lir::Instruction* exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, Each({enter, exit}));
+}
+
+// An exit followed by a goto to itself ends the walk.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterExitBeforeLoop) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  lir::Label* loop = m.NewLabel();
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Place(loop);
+  m.Add(dex::OP_GOTO, {m.Target(loop)});
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, Each({enter}));
+}
+
 }  // namespace
 }  // namespace coverage
