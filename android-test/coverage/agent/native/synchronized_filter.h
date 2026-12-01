@@ -24,7 +24,9 @@ namespace coverage {
 /**
  * Filters the handler that compilers add to synchronized blocks and methods,
  * which catches any exception, exits the monitor and throws the exception
- * again. It only runs when the synchronized code throws.
+ * again. It only runs when the synchronized code throws. In a method declared
+ * synchronized, it also filters the code with which D8 enters and exits the
+ * monitor of the method, which the class files don't have.
  */
 class SynchronizedFilter : public IFilter {
  public:

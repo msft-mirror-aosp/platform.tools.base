@@ -74,6 +74,72 @@ bool IsMove(dex::Opcode opcode) {
   return opcode >= dex::OP_MOVE && opcode <= dex::OP_MOVE_OBJECT_16;
 }
 
+bool IsReturn(dex::Opcode opcode) {
+  return opcode == dex::OP_RETURN_VOID || opcode == dex::OP_RETURN ||
+         opcode == dex::OP_RETURN_WIDE || opcode == dex::OP_RETURN_OBJECT;
+}
+
+// Returns true if `opcode` loads a number into a register.
+bool IsNumber(dex::Opcode opcode) {
+  return opcode >= dex::OP_CONST_4 && opcode <= dex::OP_CONST_WIDE_HIGH16;
+}
+
+// Returns true if the code returns after `bytecode`, with only loads of numbers
+// and gotos in between.
+bool ReturnsNext(lir::Bytecode* bytecode) {
+  std::unordered_set<const lir::Bytecode*> visited;
+  lir::Bytecode* next = NextBytecode(bytecode);
+  while (next != nullptr && visited.insert(next).second) {
+    if (IsReturn(next->opcode)) {
+      return true;
+    }
+    if (IsGoto(next->opcode)) {
+      next = SkipNonBytecodes(BranchTarget(next));
+    } else if (IsNumber(next->opcode)) {
+      next = NextBytecode(next);
+    } else {
+      return false;
+    }
+  }
+  return false;
+}
+
+// D8 compiles a method declared synchronized with code of its own: it enters
+// the monitor of `this`, or of the class that it loads first, at the start,
+// and exits it before each return, maybe followed by the number that the
+// method returns. Exits of synchronized blocks come before such an exit, or
+// before other code. The moves before the start copy the parameters back for
+// the probes.
+void FilterMonitorOfMethod(ir::EncodedMethod* ir_method, lir::CodeIr& code_ir,
+                           FilterOutput& output) {
+  if ((ir_method->access_flags & dex::kAccDeclaredSynchronized) == 0) {
+    return;
+  }
+  lir::Bytecode* first = nullptr;
+  for (auto* instr : code_ir.instructions) {
+    auto* bytecode = dynamic_cast<lir::Bytecode*>(instr);
+    if (bytecode != nullptr && !IsMove(bytecode->opcode)) {
+      first = bytecode;
+      break;
+    }
+  }
+  lir::Bytecode* enter =
+      first != nullptr && first->opcode == dex::OP_CONST_CLASS
+          ? NextBytecode(first)
+          : first;
+  if (enter == nullptr || enter->opcode != dex::OP_MONITOR_ENTER) {
+    return;
+  }
+  output.Ignore(first, enter);
+  for (auto* instr : code_ir.instructions) {
+    auto* exit = dynamic_cast<lir::Bytecode*>(instr);
+    if (exit != nullptr && exit->opcode == dex::OP_MONITOR_EXIT &&
+        ReturnsNext(exit)) {
+      output.Ignore(exit, exit);
+    }
+  }
+}
+
 // The registers that hold the exception that a handler caught.
 using ExceptionRegisters = std::unordered_set<int>;
 
@@ -185,6 +251,7 @@ void SynchronizedFilter::Filter(const FilterContext& context,
       output.Ignore(bytecode, bytecode);
     }
   }
+  FilterMonitorOfMethod(ir_method, code_ir, output);
 }
 
 REGISTER_FILTER(SynchronizedFilter)

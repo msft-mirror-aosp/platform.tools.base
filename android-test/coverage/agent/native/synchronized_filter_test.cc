@@ -211,19 +211,19 @@ TEST_F(SynchronizedFilterTest, ShouldFilterHandlerThatThrowsCopyOfException) {
 // synchronized void increment() { user(); }
 // D8 exits the monitor of a synchronized method itself, with the same handler,
 // which two try blocks share here. The monitor enter and the exit on the
-// normal path stay.
+// normal path are D8's too.
 TEST_F(SynchronizedFilterTest, ShouldFilterHandlerOfSynchronizedMethod) {
   TestMethod m("increment", "()V");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
   lir::Label* tail = m.NewLabel();
   lir::Label* handler = m.NewLabel();
-  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(2)});
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(2)});
   lir::TryBlockBegin* body = m.AddTryBlockBegin();
   m.AddLine(30);
   m.Add(dex::OP_INVOKE_VIRTUAL,
         {m.Regs({2}), m.MethodRef(kTestClassName, "user", "()V")});
   m.AddLine(31);
-  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(2)});
+  lir::Instruction* normal_exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(2)});
   m.AddTryBlockEnd(body, handler);
   m.Add(dex::OP_RETURN_VOID);
   m.Place(tail);
@@ -238,7 +238,7 @@ TEST_F(SynchronizedFilterTest, ShouldFilterHandlerOfSynchronizedMethod) {
 
   filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
 
-  ExpectIgnored(m, Each({caught, jump, exit, rethrow}));
+  ExpectIgnored(m, Each({caught, jump, exit, rethrow, enter, normal_exit}));
 }
 
 // synchronized (outer) {
@@ -514,6 +514,102 @@ TEST_F(SynchronizedFilterTest, ShouldNotFilterHandlerThatLoops) {
   filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
 
   ExpectIgnored(m, {});
+}
+
+// static synchronized void f() { user(); }
+TEST_F(SynchronizedFilterTest, ShouldFilterMonitorCodeOfStaticMethod) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccStatic | dex::kAccDeclaredSynchronized;
+  lir::Instruction* load =
+      m.Add(dex::OP_CONST_CLASS, {m.Reg(0), m.TypeRef(kTestClassName)});
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(0)});
+  m.Add(dex::OP_INVOKE_STATIC,
+        {m.Regs({}), m.MethodRef(kTestClassName, "user", "()V")});
+  lir::Instruction* exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(0)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {Range{load, enter}, Range{exit, exit}});
+}
+
+// synchronized int f(int x) { if (x > 0) return 1; return -1; } as D8 compiles
+// it in release builds: one return jumps to the other, and the other comes
+// after the constant that it returns. `this` is in v1, after the moves that
+// copy the parameters back.
+TEST_F(SynchronizedFilterTest, ShouldFilterMonitorCodeOfInstanceMethod) {
+  TestMethod m("f", "(I)I");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  lir::Label* other = m.NewLabel();
+  lir::Label* end = m.NewLabel();
+  m.Add(dex::OP_MOVE_OBJECT_16, {m.Reg(1), m.Reg(2)});
+  m.Add(dex::OP_MOVE_16, {m.Reg(2), m.Reg(3)});
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_IF_LEZ, {m.Reg(2), m.Target(other)});
+  m.Add(dex::OP_CONST_4, {m.Reg(0), m.Literal(1)});
+  lir::Instruction* exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_GOTO, {m.Target(end)});
+  m.Place(other);
+  lir::Instruction* other_exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_CONST_4, {m.Reg(0), m.Literal(static_cast<dex::u4>(-1))});
+  m.Place(end);
+  m.Add(dex::OP_RETURN, {m.Reg(0)});
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, Each({enter, exit, other_exit}));
+}
+
+// The same code in a method that isn't declared synchronized is a synchronized
+// block.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterMonitorOfMethodNotSynchronized) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic;
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// synchronized void f() { synchronized (this) { user(); } generated(); }
+// The block enters the monitor of `this` too, and exits it before other code.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterExitOfBlockBeforeOtherCode) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_INVOKE_STATIC,
+        {m.Regs({}), m.MethodRef(kTestClassName, "user", "()V")});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_INVOKE_STATIC,
+        {m.Regs({}), m.MethodRef(kTestClassName, "generated", "()V")});
+  lir::Instruction* exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, Each({enter, exit}));
+}
+
+// synchronized void f() { synchronized (this) { user(); } }
+// The block exits the monitor of `this` right before D8's exit.
+TEST_F(SynchronizedFilterTest, ShouldNotFilterExitOfBlockBeforeExitOfMethod) {
+  TestMethod m("f", "()V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_INVOKE_STATIC,
+        {m.Regs({}), m.MethodRef(kTestClassName, "user", "()V")});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  lir::Instruction* exit = m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, Each({enter, exit}));
 }
 
 }  // namespace
