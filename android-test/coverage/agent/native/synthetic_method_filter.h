@@ -26,7 +26,8 @@ namespace coverage {
  * methods that D8 adds to the classes that implement interfaces whose default
  * methods it desugars. It keeps the bodies of lambdas, which javac names
  * lambda$... and Scala $anonfun$..., and the synthetic methods of the companion
- * classes to which D8 moves the code of those interfaces.
+ * classes to which D8 moves the code of those interfaces, except the accessors
+ * $r8$lambda$... through which D8 calls the bodies of lambdas there.
  */
 class SyntheticMethodFilter : public IFilter {
  public:

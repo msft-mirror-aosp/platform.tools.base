@@ -28,6 +28,7 @@
 #include "slicer/code_ir.h"
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_ir.h"
+#include "slicer/reader.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 #include "tools/base/android-test/coverage/agent/native/metadata_collector.h"
 
@@ -505,6 +506,44 @@ const proto::MethodMetadata* InstrumentedMethod(
     }
   }
   return nullptr;
+}
+
+// Returns the methods of `class_name` in the test dex files that have code, by
+// name and signature, whether the agent instruments them or not.
+std::set<std::pair<std::string, std::string>> DexMethods(
+    std::string_view class_name) {
+  const std::string descriptor(class_name);
+  const std::pair<const unsigned char*, long long> dex_files[] = {
+      {instrumenter_test_target_dex, instrumenter_test_target_dex_len},
+      {instrumenter_test_kotlin_target_dex,
+       instrumenter_test_kotlin_target_dex_len},
+      {instrumenter_test_api21_target_dex,
+       instrumenter_test_api21_target_dex_len},
+  };
+  std::set<std::pair<std::string, std::string>> methods;
+  for (const auto& [image, size] : dex_files) {
+    dex::Reader reader(image, static_cast<size_t>(size));
+    const dex::u4 index = reader.FindClassIndex(descriptor.c_str());
+    if (index == dex::kNoIndex) {
+      continue;
+    }
+    reader.CreateClassIr(index);
+    for (const auto& ir_class : reader.GetIr()->classes) {
+      if (descriptor != ir_class->type->descriptor->c_str()) {
+        continue;
+      }
+      for (const auto* list :
+           {&ir_class->direct_methods, &ir_class->virtual_methods}) {
+        for (const ir::EncodedMethod* method : *list) {
+          if (method->code != nullptr) {
+            methods.emplace(method->decl->name->c_str(),
+                            method->decl->prototype->Signature());
+          }
+        }
+      }
+    }
+  }
+  return methods;
 }
 
 // Returns the block of `method` that reports `line`, or nullptr.
@@ -1066,6 +1105,34 @@ TEST(InstrumenterTest, BodiesOfJavaLambdasAreInstrumented) {
   EXPECT_NE(InstrumentedMethod("lambda$userAction$0"), nullptr);
   EXPECT_NE(InstrumentedMethod("$private$lambda$later$0", kCompanionClass),
             nullptr);
+}
+
+TEST(InstrumenterTest, AccessorOfLambdaBodyInCompanionClassIsNotReported) {
+  // D8 calls the body of the lambda of later() in the companion class through
+  // a synthetic accessor, whose name ends with a hash, and which only calls
+  // it.
+  constexpr char kCompanionClass[] =
+      "Lcom/example/InstrumenterTestTarget$Command$-CC;";
+  constexpr std::string_view kAccessorPrefix = "$r8$lambda$";
+  auto is_accessor = [&](std::string_view name) {
+    return name.substr(0, kAccessorPrefix.size()) == kAccessorPrefix;
+  };
+  bool in_dex = false;
+  for (const auto& [name, signature] : DexMethods(kCompanionClass)) {
+    in_dex |= is_accessor(name);
+  }
+  ASSERT_TRUE(in_dex) << "d8 doesn't call the body of the lambda of later() "
+                         "through an accessor anymore";
+  ASSERT_NE(InstrumentedMethod("$private$lambda$later$0", kCompanionClass),
+            nullptr);
+  for (const auto& class_meta : Metadata().classes()) {
+    if (class_meta.class_name() != kCompanionClass) {
+      continue;
+    }
+    for (const auto& method : class_meta.methods()) {
+      EXPECT_FALSE(is_accessor(method.name())) << method.name();
+    }
+  }
 }
 
 TEST(InstrumenterTest, ComparisonsOfKotlinWhenOnStringAreNotReported) {

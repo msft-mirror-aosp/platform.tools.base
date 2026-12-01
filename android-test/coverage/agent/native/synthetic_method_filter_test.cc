@@ -140,5 +140,24 @@ TEST_F(SyntheticMethodFilterTest, ShouldNotFilterMethodOfCompanionOfInterface) {
   ExpectIgnored(m, {});
 }
 
+// The same interface, where D8 calls that body through a synthetic accessor in
+// the companion class, without lines.
+TEST_F(SyntheticMethodFilterTest,
+       ShouldFilterAccessorOfLambdaBodyInCompanionOfInterface) {
+  context_.class_name = "LCommand$-CC;";
+  TestMethod m("$r8$lambda$EJPYgBV6NlbMvbBLx5VMj5_qjX8", "(LCommand;)V");
+  m.ir_method()->access_flags =
+      dex::kAccPublic | dex::kAccStatic | dex::kAccSynthetic;
+  lir::Instruction* first = m.Add(
+      dex::OP_INVOKE_STATIC,
+      {m.Regs({0}), m.MethodRef("LCommand$-CC;", "$private$lambda$later$0",
+                                "(LCommand;)V")});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {Range{first, m.Last()}});
+}
+
 }  // namespace
 }  // namespace coverage

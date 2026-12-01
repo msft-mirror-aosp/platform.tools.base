@@ -36,6 +36,9 @@ constexpr std::string_view kScalaAnonymousFunctionPrefix = "$anonfun$";
 // The suffix of the companion class to which D8 moves the code of an interface
 // when it desugars its default methods.
 constexpr std::string_view kCompanionClassSuffix = "$-CC;";
+// The prefix of the accessors through which D8 calls the bodies of lambdas that
+// it can't call directly, such as those that it moves to a companion class.
+constexpr std::string_view kLambdaAccessorPrefix = "$r8$lambda$";
 
 bool StartsWith(std::string_view text, std::string_view prefix) {
   return text.substr(0, prefix.size()) == prefix;
@@ -51,14 +54,18 @@ bool EndsWith(std::string_view text, std::string_view suffix) {
 void SyntheticMethodFilter::Filter(const FilterContext& context,
                                    ir::EncodedMethod* ir_method,
                                    lir::CodeIr& code_ir, FilterOutput& output) {
-  // The synthetic methods of a companion class can hold code of the source: D8
-  // renames the bodies of lambdas that it moves there, and the companion
-  // classes of Kotlin interfaces have no kotlin.Metadata.
-  if ((ir_method->access_flags & dex::kAccSynthetic) == 0 ||
-      EndsWith(context.class_name, kCompanionClassSuffix)) {
+  if ((ir_method->access_flags & dex::kAccSynthetic) == 0) {
     return;
   }
+  // The synthetic methods of a companion class can hold code of the source: D8
+  // renames the bodies of lambdas that it moves there, and the companion
+  // classes of Kotlin interfaces have no kotlin.Metadata. D8's accessors of
+  // those bodies only call them, though.
   std::string_view name = ir_method->decl->name->c_str();
+  if (EndsWith(context.class_name, kCompanionClassSuffix) &&
+      !StartsWith(name, kLambdaAccessorPrefix)) {
+    return;
+  }
   if (StartsWith(name, kLambdaPrefix) ||
       StartsWith(name, kScalaAnonymousFunctionPrefix)) {
     return;
