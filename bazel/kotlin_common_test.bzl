@@ -11,10 +11,11 @@ load(
 def _kotlin_common_test_impl(ctx):
     env = unittest.begin(ctx)
 
-    # 1. Verify LEGACY_JVM_TARGETS contains "8", "11", and "17"
+    # 1. Verify LEGACY_JVM_TARGETS contains "8", "11", "17", and "21"
     asserts.true(env, "8" in LEGACY_JVM_TARGETS, "Expected '8' in LEGACY_JVM_TARGETS")
     asserts.true(env, "11" in LEGACY_JVM_TARGETS, "Expected '11' in LEGACY_JVM_TARGETS")
     asserts.true(env, "17" in LEGACY_JVM_TARGETS, "Expected '17' in LEGACY_JVM_TARGETS")
+    asserts.true(env, "21" in LEGACY_JVM_TARGETS, "Expected '21' in LEGACY_JVM_TARGETS")
 
     # 2. Verify add_jvm_target_opts for legacy targets always uses --release / -Xjdk-release
     javac_8, kotlinc_8 = add_jvm_target_opts(None, "8", [], [])
@@ -29,11 +30,11 @@ def _kotlin_common_test_impl(ctx):
     asserts.equals(env, ["--release", "17"], javac_17)
     asserts.equals(env, ["-Xjdk-release=17"], kotlinc_17)
 
-    # 3. Verify add_jvm_target_opts for modern targets (injects -jvm-target for kotlinc)
-
     javac_21, kotlinc_21 = add_jvm_target_opts(None, "21", [], [])
-    asserts.equals(env, [], javac_21)
-    asserts.equals(env, ["-jvm-target", "21"], kotlinc_21)
+    asserts.equals(env, ["--release", "21"], javac_21)
+    asserts.equals(env, ["-Xjdk-release=21"], kotlinc_21)
+
+    # 3. Verify add_jvm_target_opts for modern targets (injects -jvm-target for kotlinc)
 
     javac_25, kotlinc_25 = add_jvm_target_opts(None, "25", [], [])
     asserts.equals(env, [], javac_25)
