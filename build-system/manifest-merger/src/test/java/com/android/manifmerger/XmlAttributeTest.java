@@ -17,6 +17,7 @@
 package com.android.manifmerger;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.when;
@@ -26,6 +27,8 @@ import com.android.ide.common.blame.SourceFile;
 import com.android.manifmerger.MergingReport.Record;
 import com.android.manifmerger.MergingReport.Record.Severity;
 import com.android.utils.StdLogger;
+
+import com.google.common.collect.ImmutableMap;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -37,6 +40,7 @@ import org.xml.sax.SAXException;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -768,5 +772,229 @@ public final class XmlAttributeTest {
                 "Warning message should blame the intermediate override (LibB). Actual: "
                         + warningMessage,
                 warningMessage.contains("XmlAttributeTest#LibB"));
+    }
+
+    @Test
+    public void testOverlayAndMainStillMergeComponentAttributesAndChildren()
+            throws ParserConfigurationException, SAXException, IOException {
+        String overlay =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".MainActivity\"\n"
+                        + "            android:label=\"Debug\">\n"
+                        + "            <intent-filter>\n"
+                        + "                <action android:name=\"com.example.app.DEBUG\" />\n"
+                        + "            </intent-filter>\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".MainActivity\"\n"
+                        + "            android:exported=\"true\"\n"
+                        + "            android:permission=\"com.example.app.PERM\">\n"
+                        + "            <intent-filter>\n"
+                        + "                <action android:name=\"android.intent.action.MAIN\" />\n"
+                        + "            </intent-filter>\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument overlayDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "Overlay"),
+                        overlay,
+                        XmlDocument.Type.OVERLAY,
+                        null,
+                        mModel);
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "Main"), main);
+
+        MergingReport.Builder reportBuilder =
+                new MergingReport.Builder(new StdLogger(StdLogger.Level.VERBOSE));
+        Optional<XmlDocument> merged = overlayDoc.merge(mainDoc, reportBuilder, () -> {});
+        assertTrue(merged.isPresent());
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement activity =
+                merged.get()
+                        .getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.app.MainActivity")
+                        .orElseThrow();
+        assertEquals("Debug", getAttributeValue(activity, "android:label"));
+        assertEquals("true", getAttributeValue(activity, "android:exported"));
+        assertEquals("com.example.app.PERM", getAttributeValue(activity, "android:permission"));
+        assertEquals(2, activity.getAllNodesByType(ManifestModel.NodeTypes.INTENT_FILTER).size());
+    }
+
+    @Test
+    public void testMultiLibraryComponentMergesExportedWhenAppOmitsComponent()
+            throws ParserConfigurationException, SAXException, IOException {
+        // The app either declares an empty <application/> (lib1's activity is added into it) or
+        // omits <application> entirely (lib1's whole <application> subtree is imported).
+        Map<String, String> appManifests =
+                ImmutableMap.of(
+                        "with <application/>",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application />\n"
+                                + "</manifest>",
+                        "without <application>",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\" />");
+
+        String lib1 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib1\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.example.shared.LibActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        String lib2 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib2\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.example.shared.LibActivity\"\n"
+                        + "            android:exported=\"true\">\n"
+                        + "            <intent-filter>\n"
+                        + "                <action android:name=\"com.example.shared.OPEN\" />\n"
+                        + "            </intent-filter>\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        for (Map.Entry<String, String> entry : appManifests.entrySet()) {
+            String variant = entry.getKey();
+            XmlDocument appDoc =
+                    loadXmlDoc(TestUtils.sourceFile(getClass(), "App"), entry.getValue());
+            XmlDocument lib1Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "Lib1"), lib1);
+            XmlDocument lib2Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "Lib2"), lib2);
+
+            MergingReport.Builder reportBuilder =
+                    new MergingReport.Builder(new StdLogger(StdLogger.Level.VERBOSE));
+            XmlDocument afterLib1 = appDoc.merge(lib1Doc, reportBuilder, () -> {}).orElseThrow();
+            XmlDocument afterLib2 = afterLib1.merge(lib2Doc, reportBuilder, () -> {}).orElseThrow();
+            assertFalse(variant, reportBuilder.hasErrors());
+
+            XmlElement activity =
+                    afterLib2
+                            .getRootNode()
+                            .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                            .orElseThrow()
+                            .getNodeByTypeAndKey(
+                                    ManifestModel.NodeTypes.ACTIVITY,
+                                    "com.example.shared.LibActivity")
+                            .orElseThrow();
+            assertEquals(variant, "true", getAttributeValue(activity, "android:exported"));
+            assertEquals(
+                    variant,
+                    1,
+                    activity.getAllNodesByType(ManifestModel.NodeTypes.INTENT_FILTER).size());
+        }
+    }
+
+    @Test
+    public void testMultiLibraryComponentConflictingExportedRaisesError()
+            throws ParserConfigurationException, SAXException, IOException {
+        String app =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+
+        String lib1 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib1\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.example.shared.LibActivity\"\n"
+                        + "            android:exported=\"true\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        String lib2 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib2\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.example.shared.LibActivity\"\n"
+                        + "            android:exported=\"false\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument appDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "App"), app);
+        XmlDocument lib1Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "Lib1"), lib1);
+        XmlDocument lib2Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "Lib2"), lib2);
+
+        MergingReport.Builder reportBuilder =
+                new MergingReport.Builder(new StdLogger(StdLogger.Level.VERBOSE));
+        XmlDocument afterLib1 = appDoc.merge(lib1Doc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        Optional<XmlDocument> afterLib2 = afterLib1.merge(lib2Doc, reportBuilder, () -> {});
+        assertFalse(afterLib2.isPresent());
+        assertSingleConflictError(
+                reportBuilder,
+                "activity#com.example.shared.LibActivity@exported",
+                "value=(true)",
+                "value=(false)");
+    }
+
+    @Test
+    public void testConflictingProviderAuthoritiesStillFailsMerge()
+            throws ParserConfigurationException, SAXException, IOException {
+        String app =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application>\n"
+                        + "        <provider android:name=\"com.example.MyProvider\"\n"
+                        + "            android:authorities=\"com.example.app.authorities\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application>\n"
+                        + "        <provider android:name=\"com.example.MyProvider\"\n"
+                        + "            android:authorities=\"com.example.lib.authorities\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument appDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "app"), app);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder =
+                new MergingReport.Builder(new StdLogger(StdLogger.Level.VERBOSE));
+        Optional<XmlDocument> merged = appDoc.merge(libDoc, reportBuilder, () -> {});
+        assertFalse(merged.isPresent());
+        assertSingleConflictError(
+                reportBuilder,
+                "provider#com.example.MyProvider@authorities",
+                "value=(com.example.app.authorities)",
+                "value=(com.example.lib.authorities)");
+    }
+
+    private static String getAttributeValue(XmlElement element, String attributeName) {
+        return element.getAttribute(XmlNode.fromXmlName(attributeName)).orElseThrow().getValue();
+    }
+
+    private static void assertSingleConflictError(
+            MergingReport.Builder reportBuilder, String... expectedFragments) {
+        List<Record> errorRecords =
+                reportBuilder.build().getLoggingRecords().stream()
+                        .filter(r -> r.getSeverity() == Severity.ERROR)
+                        .collect(Collectors.toList());
+        assertEquals("Expected exactly one ERROR: " + errorRecords, 1, errorRecords.size());
+        String errorMessage = errorRecords.get(0).getMessage();
+        for (String fragment : expectedFragments) {
+            assertTrue(
+                    "Error message should contain \"" + fragment + "\". Actual: " + errorMessage,
+                    errorMessage.contains(fragment));
+        }
     }
 }

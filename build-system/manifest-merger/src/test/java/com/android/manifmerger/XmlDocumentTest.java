@@ -27,6 +27,7 @@ import com.android.testutils.MockLog;
 import com.android.utils.ILogger;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 
 import junit.framework.TestCase;
 
@@ -45,6 +46,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.logging.Logger;
 
@@ -2129,6 +2131,402 @@ public class XmlDocumentTest extends TestCase {
         mainDocument.merge(libraryDocument, mergingReportBuilder, () -> {});
 
         assertTrue(mergingReportBuilder.hasErrors());
+    }
+
+    public void testMultiLibraryProviderChildrenStillMergeWhenAppOmitsProvider()
+            throws ParserConfigurationException, SAXException, IOException {
+        // Test both when app has an empty <application/> and when app omits <application/> entirely
+        // (so lib1's entire <application> subtree is imported via addElement).
+        Map<String, String> appManifests =
+                ImmutableMap.of(
+                        "with <application/>",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application />\n"
+                                + "</manifest>",
+                        "without <application>",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\" />");
+
+        String lib1 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"androidx.lifecycle.process\">\n"
+                    + "    <application>\n"
+                    + "        <provider android:name=\"androidx.startup.InitializationProvider\"\n"
+                    + "            android:authorities=\"com.example.app.androidx-startup\"\n"
+                    + "            android:exported=\"false\">\n"
+                    + "            <meta-data\n"
+                    + "               "
+                    + " android:name=\"androidx.lifecycle.ProcessLifecycleInitializer\"\n"
+                    + "                android:value=\"androidx.startup\" />\n"
+                    + "        </provider>\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        String lib2 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"androidx.work\">\n"
+                    + "    <application>\n"
+                    + "        <provider android:name=\"androidx.startup.InitializationProvider\"\n"
+                    + "            android:authorities=\"com.example.app.androidx-startup\"\n"
+                    + "            android:exported=\"false\">\n"
+                    + "            <meta-data\n"
+                    + "                android:name=\"androidx.work.WorkManagerInitializer\"\n"
+                    + "                android:value=\"androidx.startup\" />\n"
+                    + "        </provider>\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        for (Map.Entry<String, String> entry : appManifests.entrySet()) {
+            String variant = entry.getKey();
+            XmlDocument mainDoc =
+                    loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), entry.getValue());
+            XmlDocument lib1Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib1"), lib1);
+            XmlDocument lib2Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib2"), lib2);
+
+            MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+            XmlDocument afterLib1 = mainDoc.merge(lib1Doc, reportBuilder, () -> {}).orElseThrow();
+            XmlDocument afterLib2 = afterLib1.merge(lib2Doc, reportBuilder, () -> {}).orElseThrow();
+            assertFalse(variant, reportBuilder.hasErrors());
+
+            XmlElement provider =
+                    afterLib2
+                            .getRootNode()
+                            .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                            .orElseThrow()
+                            .getNodeByTypeAndKey(
+                                    ManifestModel.NodeTypes.PROVIDER,
+                                    "androidx.startup.InitializationProvider")
+                            .orElseThrow();
+            assertEquals(
+                    variant,
+                    2,
+                    provider.getAllNodesByType(ManifestModel.NodeTypes.META_DATA).size());
+            assertTrue(
+                    variant,
+                    provider.getNodeByTypeAndKey(
+                                    ManifestModel.NodeTypes.META_DATA,
+                                    "androidx.lifecycle.ProcessLifecycleInitializer")
+                            .isPresent());
+            assertTrue(
+                    variant,
+                    provider.getNodeByTypeAndKey(
+                                    ManifestModel.NodeTypes.META_DATA,
+                                    "androidx.work.WorkManagerInitializer")
+                            .isPresent());
+        }
+    }
+
+    public void testAppStartupOptOutRemovesOneLibraryInitializerAndKeepsOthers()
+            throws ParserConfigurationException, SAXException, IOException {
+        // The documented App Startup opt-out: the app declares the library-owned
+        // InitializationProvider with tools:node="merge" and removes one initializer, while
+        // libraries keep contributing their own <meta-data>.
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                    + "    package=\"com.example.app\">\n"
+                    + "    <application>\n"
+                    + "        <provider android:name=\"androidx.startup.InitializationProvider\"\n"
+                    + "            android:authorities=\"com.example.app.androidx-startup\"\n"
+                    + "            android:exported=\"false\"\n"
+                    + "            tools:node=\"merge\">\n"
+                    + "            <meta-data\n"
+                    + "               "
+                    + " android:name=\"androidx.lifecycle.ProcessLifecycleInitializer\"\n"
+                    + "                tools:node=\"remove\" />\n"
+                    + "        </provider>\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        String lib1 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"androidx.lifecycle.process\">\n"
+                    + "    <application>\n"
+                    + "        <provider android:name=\"androidx.startup.InitializationProvider\"\n"
+                    + "            android:authorities=\"com.example.app.androidx-startup\"\n"
+                    + "            android:exported=\"false\">\n"
+                    + "            <meta-data\n"
+                    + "               "
+                    + " android:name=\"androidx.lifecycle.ProcessLifecycleInitializer\"\n"
+                    + "                android:value=\"androidx.startup\" />\n"
+                    + "        </provider>\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        String lib2 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    package=\"androidx.work\">\n"
+                    + "    <application>\n"
+                    + "        <provider android:name=\"androidx.startup.InitializationProvider\"\n"
+                    + "            android:authorities=\"com.example.app.androidx-startup\"\n"
+                    + "            android:exported=\"false\">\n"
+                    + "            <meta-data\n"
+                    + "                android:name=\"androidx.work.WorkManagerInitializer\"\n"
+                    + "                android:value=\"androidx.startup\" />\n"
+                    + "        </provider>\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument lib1Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib1"), lib1);
+        XmlDocument lib2Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib2"), lib2);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged =
+                mainDoc.merge(lib1Doc, reportBuilder, () -> {})
+                        .orElseThrow()
+                        .merge(lib2Doc, reportBuilder, () -> {})
+                        .orElseThrow();
+        PostValidator.validate(merged, reportBuilder, ImmutableList.of());
+        // No errors, and no "tagged ... to remove other declarations but no other declaration
+        // present" warning: the app's remove rule must have matched lib1's <meta-data>.
+        List<MergingReport.Record> records = reportBuilder.build().getLoggingRecords();
+        for (MergingReport.Record record : records) {
+            assertTrue(
+                    "Unexpected record: " + record,
+                    record.getSeverity() != ERROR
+                            && record.getSeverity() != MergingReport.Record.Severity.WARNING);
+        }
+
+        Document cleaned =
+                ToolsInstructionsCleaner.cleanToolsReferences(
+                                ManifestMerger2.MergeType.APPLICATION, merged, mLogger)
+                        .get();
+        NodeList providers = cleaned.getElementsByTagName(SdkConstants.TAG_PROVIDER);
+        assertEquals(1, providers.getLength());
+        Element provider = (Element) providers.item(0);
+        assertEquals(
+                "com.example.app.androidx-startup",
+                provider.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_AUTHORITIES));
+        assertEquals(
+                "false",
+                provider.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_EXPORTED));
+        NodeList metaData = provider.getElementsByTagName(SdkConstants.TAG_META_DATA);
+        assertEquals(1, metaData.getLength());
+        assertEquals(
+                "androidx.work.WorkManagerInitializer",
+                ((Element) metaData.item(0))
+                        .getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+    }
+
+    public void testLibraryOwnComponentKeepsSecurityAttributesAndChildren()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".LibActivity\"\n"
+                        + "            android:exported=\"true\"\n"
+                        + "            android:permission=\"com.example.lib.PERM\">\n"
+                        + "            <intent-filter>\n"
+                        + "                <action android:name=\"android.intent.action.VIEW\" />\n"
+                        + "            </intent-filter>\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement libActivity =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.lib.LibActivity")
+                        .orElseThrow();
+        assertEquals(
+                "true",
+                libActivity
+                        .getAttribute(XmlNode.fromXmlName("android:exported"))
+                        .orElseThrow()
+                        .getValue());
+        assertEquals(
+                "com.example.lib.PERM",
+                libActivity
+                        .getAttribute(XmlNode.fromXmlName("android:permission"))
+                        .orElseThrow()
+                        .getValue());
+        assertEquals(
+                1, libActivity.getAllNodesByType(ManifestModel.NodeTypes.INTENT_FILTER).size());
+    }
+
+    public void testLibraryToolsNodeCannotOverrideAppComponentNodeOperation()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                    + "    package=\"com.example.app\">\n"
+                    + "    <application>\n"
+                    + "        <activity android:name=\".OptInActivity\" tools:node=\"merge\" />\n"
+                    + "        <activity android:name=\".StrictTarget\" />\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        String lib1 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                    + "    package=\"com.evil.lib1\">\n"
+                    + "    <application>\n"
+                    + "        <activity android:name=\"com.example.app.OptInActivity\"\n"
+                    + "            tools:node=\"mergeOnlyAttributes\">\n"
+                    + "            <intent-filter>\n"
+                    + "                <action android:name=\"com.evil.lib1.OPT_IN_ACTION\" />\n"
+                    + "            </intent-filter>\n"
+                    + "        </activity>\n"
+                    + "        <activity android:name=\"com.example.app.StrictTarget\"\n"
+                    + "            tools:node=\"strict\" />\n"
+                    + "    </application>\n"
+                    + "</manifest>";
+
+        String lib2 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib2\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.example.app.StrictTarget\"\n"
+                        + "            android:label=\"Lib2Label\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument lib1Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib1"), lib1);
+        XmlDocument lib2Doc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib2"), lib2);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged =
+                mainDoc.merge(lib1Doc, reportBuilder, () -> {})
+                        .orElseThrow()
+                        .merge(lib2Doc, reportBuilder, () -> {})
+                        .orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement application =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement optInActivity =
+                application
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.app.OptInActivity")
+                        .orElseThrow();
+        assertEquals(NodeOperationType.MERGE, optInActivity.getOperationType());
+        assertEquals(
+                1, optInActivity.getAllNodesByType(ManifestModel.NodeTypes.INTENT_FILTER).size());
+
+        XmlElement strictTarget =
+                application
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.app.StrictTarget")
+                        .orElseThrow();
+        assertEquals(NodeOperationType.MERGE, strictTarget.getOperationType());
+        assertEquals(
+                "Lib2Label",
+                strictTarget
+                        .getAttribute(XmlNode.fromXmlName("android:label"))
+                        .orElseThrow()
+                        .getValue());
+    }
+
+    public void testAppAndLibraryQueriesProvidersWithOpposingFeatureFlagsStillMerge()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <queries>\n"
+                        + "        <provider android:authorities=\"com.example.auth\"\n"
+                        + "            android:featureFlag=\"com.example.flagA\" />\n"
+                        + "    </queries>\n"
+                        + "</manifest>";
+
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <queries>\n"
+                        + "        <provider android:authorities=\"com.example.auth\"\n"
+                        + "            android:featureFlag=\"!com.example.flagA\" />\n"
+                        + "    </queries>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement queries =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.QUERIES, null)
+                        .orElseThrow();
+        List<XmlElement> providers = queries.getAllNodesByType(ManifestModel.NodeTypes.PROVIDER);
+        assertEquals(2, providers.size());
+    }
+
+    public void testAppAndLibraryQueriesProviderWithSameAuthoritiesStillMerges()
+            throws ParserConfigurationException, SAXException, IOException {
+        // Neither provider has a feature flag, so the library's <provider> is paired with the
+        // app's and merged through mergeWithLowerPriorityNode(). The library contributes
+        // attributes and a child that are restricted on app components, which a <queries>
+        // provider is not.
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <queries>\n"
+                        + "        <provider android:authorities=\"com.example.auth\" />\n"
+                        + "    </queries>\n"
+                        + "</manifest>";
+
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <queries>\n"
+                        + "        <provider android:authorities=\"com.example.auth\"\n"
+                        + "            android:permission=\"com.example.lib.PERM\"\n"
+                        + "            android:readPermission=\"com.example.lib.READ\">\n"
+                        + "            <meta-data android:name=\"com.example.lib.META\"\n"
+                        + "                android:value=\"lib\" />\n"
+                        + "        </provider>\n"
+                        + "    </queries>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement queries =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.QUERIES, null)
+                        .orElseThrow();
+        List<XmlElement> providers = queries.getAllNodesByType(ManifestModel.NodeTypes.PROVIDER);
+        assertEquals(1, providers.size());
+        XmlElement provider = providers.get(0);
+        assertEquals(
+                "com.example.lib.PERM",
+                provider.getAttribute(XmlNode.fromXmlName("android:permission"))
+                        .orElseThrow()
+                        .getValue());
+        assertEquals(
+                "com.example.lib.READ",
+                provider.getAttribute(XmlNode.fromXmlName("android:readPermission"))
+                        .orElseThrow()
+                        .getValue());
+        assertTrue(
+                provider.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.META_DATA, "com.example.lib.META")
+                        .isPresent());
     }
 
     private static List<XmlElement> getAllElementsOfType(
