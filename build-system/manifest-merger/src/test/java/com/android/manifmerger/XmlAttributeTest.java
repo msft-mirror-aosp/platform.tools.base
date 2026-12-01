@@ -29,7 +29,6 @@ import com.android.utils.StdLogger;
 
 import org.junit.Before;
 import org.junit.Test;
-
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -522,15 +521,16 @@ public final class XmlAttributeTest {
             throws ParserConfigurationException, SAXException, IOException {
         String highPriority =
                 "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
-                    + " package=\"com.example.app\">\n"
-                    + "    <activity android:name=\".HighActivity\" android:exported=\"true\"/>\n"
-                    + "</manifest>";
+                        + " package=\"com.example.app\">\n"
+                        + "    <activity android:name=\".HighActivity\""
+                        + " android:label=\"HighLabel\"/>\n"
+                        + "</manifest>";
 
         String lowPriority =
                 "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
                         + " package=\"com.example.app\">\n"
                         + "    <activity android:name=\".HighActivity\""
-                        + " android:exported=\"false\"/>\n" // CONFLICT
+                        + " android:label=\"LowLabel\"/>\n" // CONFLICT
                         + "</manifest>";
 
         XmlDocument highDocument =
@@ -556,9 +556,9 @@ public final class XmlAttributeTest {
                 "Error message must contain the short name of the high-priority manifest.",
                 errorMessage.contains("XmlAttributeTest#HighSource"));
         assertTrue(
-                "Error message must include the conflicting value (false) from the low-priority"
-                        + " manifest.",
-                errorMessage.contains("value=(false)"));
+                "Error message must include the conflicting value (LowLabel) from the"
+                        + " low-priority manifest.",
+                errorMessage.contains("value=(LowLabel)"));
     }
 
     @Test
@@ -566,15 +566,16 @@ public final class XmlAttributeTest {
             throws ParserConfigurationException, SAXException, IOException {
         String highPriority =
                 "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
-                    + " package=\"com.example.app\">\n"
-                    + "    <activity android:name=\".ActivityOne\" android:exported=\"true\"/>\n"
-                    + "</manifest>";
+                        + " package=\"com.example.app\">\n"
+                        + "    <activity android:name=\".ActivityOne\""
+                        + " android:label=\"HighLabel\"/>\n"
+                        + "</manifest>";
 
         String lowPriority =
                 "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
                         + " package=\"com.example.app\">\n"
                         + "    <activity android:name=\".ActivityOne\""
-                        + " android:exported=\"false\"/>\n" // CONFLICT
+                        + " android:label=\"LowLabel\"/>\n" // CONFLICT
                         + "</manifest>";
 
         ManifestModel autoRejectModel = new ManifestModel(/* autoReject= */ true);
@@ -611,7 +612,7 @@ public final class XmlAttributeTest {
         assertTrue(
                 "Warning message should point to the higher-priority file's value. Actual: "
                         + warningMessage,
-                warningMessage.contains("value=(true) from XmlAttributeTest#HighSource"));
+                warningMessage.contains("value=(HighLabel) from XmlAttributeTest#HighSource"));
     }
 
     @Test
@@ -625,7 +626,7 @@ public final class XmlAttributeTest {
                         + " package=\"com.example.libA\">\n"
                         + "    <activity android:name=\""
                         + activityName
-                        + "\" android:exported=\"true\"/>\n"
+                        + "\" android:label=\"HighLabel\"/>\n"
                         + "</manifest>";
 
         String libB =
@@ -636,8 +637,8 @@ public final class XmlAttributeTest {
                         + "    <activity android:name=\""
                         + activityName
                         + "\" "
-                        + "              android:exported=\"false\" "
-                        + "              tools:replace=\"android:exported\"/>\n"
+                        + "              android:label=\"LowLabel\" "
+                        + "              tools:replace=\"android:label\"/>\n"
                         + "</manifest>";
 
         String app =
@@ -646,7 +647,7 @@ public final class XmlAttributeTest {
                         + " package=\"com.example.app\">\n"
                         + "    <activity android:name=\""
                         + activityName
-                        + "\" android:exported=\"true\"/>\n"
+                        + "\" android:label=\"HighLabel\"/>\n"
                         + "</manifest>";
 
         XmlDocument xmlLibA = loadXmlLib(TestUtils.sourceFile(getClass(), "LibA"), libA);
@@ -679,8 +680,8 @@ public final class XmlAttributeTest {
                 errorMessage.contains("XmlAttributeTest#LibB"));
 
         assertTrue(
-                "Error message must include the conflicting value (false) from LibB.",
-                errorMessage.contains("value=(false)"));
+                "Error message must include the conflicting value (LowLabel) from LibB.",
+                errorMessage.contains("value=(LowLabel)"));
     }
 
     @Test
@@ -694,7 +695,7 @@ public final class XmlAttributeTest {
                         + " package=\"com.example.libA\">\n"
                         + "    <activity android:name=\""
                         + activityName
-                        + "\" android:exported=\"true\"/>\n"
+                        + "\" android:label=\"HighLabel\"/>\n"
                         + "</manifest>";
 
         String libB =
@@ -705,8 +706,8 @@ public final class XmlAttributeTest {
                         + "    <activity android:name=\""
                         + activityName
                         + "\" "
-                        + "              android:exported=\"false\" "
-                        + "              tools:replace=\"android:exported\"/>\n"
+                        + "              android:label=\"LowLabel\" "
+                        + "              tools:replace=\"android:label\"/>\n"
                         + "</manifest>";
 
         String app =
@@ -715,7 +716,7 @@ public final class XmlAttributeTest {
                         + " package=\"com.example.app\">\n"
                         + "    <activity android:name=\""
                         + activityName
-                        + "\" android:exported=\"true\"/>\n"
+                        + "\" android:label=\"HighLabel\"/>\n"
                         + "</manifest>";
 
         ManifestModel autoRejectModel = new ManifestModel(/* autoReject= */ true);
