@@ -1,0 +1,443 @@
+syntax = "proto3";
+
+package play.console.sdk.exports.index.external;
+
+option java_multiple_files = true;
+
+// SDK Index.
+message Index {
+  // SDKs from the SDK Index, in no particular order.
+  // The list doesn't have duplicates, but it's not guaranteed to contain all
+  // SDKs in the Index, since some might not have any relevant data.
+  repeated Sdk sdks = 1;
+
+  // Shared lookup tables referenced by the `*_lookup_id(s)` fields of the
+  // messages in `sdks`. See `LookupTables` for how lookup IDs are resolved.
+  // Unset if no field in this file references a lookup table.
+  LookupTables lookup_tables = 2;
+
+  // Facts about this file as a whole (e.g. when it was generated).
+  // Not guaranteed to be set.
+  IndexMetadata metadata = 3;
+}
+
+// Lookup tables that store values repeated across many library versions only
+// once per file. Messages reference a value by its lookup ID instead of
+// repeating the value inline, which keeps the serialized `Index` small.
+//
+// How lookup IDs work:
+// - There is one table per feature. A field named `*_lookup_id` or
+//   `*_lookup_ids` always points into exactly one table, which is named in the
+//   comment of that field. An ID is never valid for any other table.
+// - A lookup ID is the 1-based position of the value in its table, i.e.
+//   `lookup ID = index in the repeated field + 1`. The value for lookup ID `n`
+//   is therefore `table[n - 1]`.
+// - The lookup ID 0 means "unset" and never refers to a value.
+// - Lookup IDs are only meaningful within the `Index` message that contains
+//   them. They are not stable across files: the same value can have a different
+//   ID in every generated file, so IDs must never be persisted or compared
+//   across files.
+// - Each table contains no duplicates. The order of values in a table is
+//   unspecified.
+// - Readers should treat an ID that is out of range for its table as invalid
+//   data and ignore it.
+//
+// Example: with `permission_names = ["android.permission.CAMERA",
+// "android.permission.INTERNET"]`, a library version with
+// `manifest_permission_name_lookup_ids = [2]` declares
+// "android.permission.INTERNET".
+message LookupTables {
+  // Android platform permission names, e.g. "android.permission.INTERNET".
+  // Referenced by the `*_permission_name_lookup_ids` fields of
+  // `LibraryVersionLabels.PermissionsInfo`.
+  repeated string permission_names = 1;
+
+  // Strings used by KeepGator data: keep rule text, blocked keep rule text and
+  // native library ABI names (e.g. "arm64-v8a").
+  // Referenced by the `*_lookup_id(s)` fields of `KeepGatorInfo`.
+  repeated string keep_gator_strings = 2;
+}
+
+// Information about an `Index` file as a whole, as opposed to information about
+// individual SDKs.
+message IndexMetadata {
+  // When this file was generated, as the number of seconds from the Unix epoch
+  // (January 1, 1970 at 00:00:00 UTC).
+  // Can be used to tell two generated files apart and to detect that the
+  // contents changed. Not guaranteed to be strictly increasing from one
+  // published file to the next, so compare for inequality rather than for
+  // order.
+  int64 generated_timestamp_seconds = 1;
+
+  // The KeepGator run that produced every `KeepGatorInfo` in this file.
+  // Unset if the file contains no KeepGator data.
+  KeepGatorRunInfo keep_gator_run_info = 2;
+}
+
+// Describes a single KeepGator run. KeepGator analyzes the R8 keep rules that
+// a library ships to its consumers.
+message KeepGatorRunInfo {
+  // Version of KeepGator used by the run. The string combines the version of
+  // KeepGator itself and the version of R8 it ran with, e.g.
+  // "kg=2_r8=9.6.0-alpha08", and changes whenever the expected output of
+  // KeepGator changes. The R8 version is a development version and might not
+  // exactly match a version published to Maven.
+  string keep_gator_version = 1;
+}
+
+// Represents an SDK and its libraries.
+message Sdk {
+  // Opaque identifier for this SDK.
+  // Guaranteed to be present and unique within the same `Index`.
+  string id = 8;
+
+  enum IndexAvailability {
+    UNKNOWN_INDEX_AVAILABILITY = 0;
+
+    // The SDK is not available in the public SDK Index. Critical issues or
+    // developer notes are still present, but the `index_url` for this SDK
+    // will point to the root SDK Index page (https://play.google.com/sdks).
+    NOT_AVAILABLE = 1;
+
+    // This SDK has a dedicated page in the public SDK Index.
+    // The page is available in the `index_url` field.
+    AVAILABLE_IN_PUBLIC_SDK_INDEX = 2;
+  }
+
+  // Whether this SDK is available in the SDK Index.
+  // Required.
+  IndexAvailability index_availability = 7;
+
+  // Libraries in this SDK, in no particular order.
+  // Guaranteed to contain at least one library.
+  // This library list is not exhaustive, libraries that don't have relevant
+  // data will be skipped.
+  repeated Library libraries = 1;
+
+  // Fully qualified URL pointing to the SDK Index page for this SDK.
+  // Example:
+  // https://play.google.com/sdks/details/com-google-android-gms-play-services-ads
+  // Required. Never empty.
+  // If the SDK doesn't have a dedicated page in the SDK Index this URL will
+  // point users to the root SDK Index page.
+  string index_url = 2;
+
+  // The name of the SDK.
+  string sdk_name = 3;
+
+  // The name of the SDK developer/provider.
+  string developer_name = 4;
+
+  // The URL of the SDK's icon.
+  // May be empty.
+  string icon_url = 5;
+
+  // URL with data safety information for this SDK.
+  // May be empty.
+  string data_safety_url = 6;
+
+  // Indicates whether this SDK is owned by Google.
+  bool is_google_owned = 9;
+
+  enum SdkCategory {
+    SDK_CATEGORY_UNSPECIFIED = 0;
+    SDK_CATEGORY_ADVERTISING_AND_MONETIZATION = 1;
+    SDK_CATEGORY_ANALYTICS = 2;
+    SDK_CATEGORY_DEVELOPER_TOOLS = 3;
+    SDK_CATEGORY_LOCATION = 4;
+    SDK_CATEGORY_MARKETING = 5;
+    SDK_CATEGORY_PAYMENTS = 6;
+    SDK_CATEGORY_SOCIAL = 7;
+    SDK_CATEGORY_USER_MANAGEMENT = 8;
+  }
+
+  // Canonical categories for this SDK.
+  repeated SdkCategory categories = 10;
+}
+
+// Represents a library in the SDK Index.
+message Library {
+  // Unique identifier for this library.
+  // Required.
+  LibraryIdentifier library_id = 1;
+
+  // Library versions, in no particular order.
+  // This version list is not exhaustive, versions that don't have relevant
+  // data will be skipped.
+  repeated LibraryVersion versions = 2;
+
+  // Information about the deprecation of the library.
+  // Set iff the library is deprecated.
+  LibraryDeprecation library_deprecation = 3;
+}
+
+// Uniquely identifies a library in the index.
+message LibraryIdentifier {
+  // Maven Identifier of this library.
+  // Required.
+  MavenIdentifier maven_id = 1;
+}
+
+// Represents a Library version.
+message LibraryVersion {
+  // Human readable library version string (i.e. "1.1.0").
+  // Required.
+  string version_string = 1;
+
+  // Relevant labels for this library version.
+  // Required.
+  LibraryVersionLabels version_labels = 2;
+
+  // Whether this version is the latest known version of the library.
+  bool is_latest_version = 3;
+}
+
+// Labels that can be added to a library version.
+message LibraryVersionLabels {
+  // The developer added a warning message to this version, indicating a
+  // critical issue.
+  CriticalIssueInfo critical_issue_info = 1;
+
+  // The developer marked this version as outdated.
+  OutdatedIssueInfo outdated_issue_info = 2;
+
+  // This version is not complying to Google Play policies.
+  PolicyIssuesInfo policy_issues_info = 3;
+
+  // Overall Google Play publishing severity across issue labels
+  // (`critical_issue_info`, `outdated_issue_info`, `policy_issues_info`, and
+  // `security_vulnerabilities_info`). Informational fields (`permissions_info`
+  // and `library_only_keep_gator_info`) do not affect severity.
+  Severity severity = 4;
+
+  // This version has security vulnerabilities.
+  SecurityVulnerabilitiesInfo security_vulnerabilities_info = 5;
+
+  // Permissions used by this library version.
+  // Unset if no permission information is known for this version.
+  PermissionsInfo permissions_info = 6;
+
+  // KeepGator result for this version, from an analysis of this library on its
+  // own, i.e. without its dependencies.
+  // Unset if there is no successful KeepGator result for this version. This is
+  // expected for versions that don't ship any bytecode, like BOMs and parent
+  // POMs, which have no keep rules by design.
+  KeepGatorInfo library_only_keep_gator_info = 7;
+
+  enum Severity {
+    UNKNOWN_SEVERITY = 0;
+
+    // The Play store could stop publishing an app using this library version.
+    BLOCKING_SEVERITY = 1;
+
+    // This version has one or more issue labels (`critical_issue_info`,
+    // `outdated_issue_info`, `policy_issues_info`, or
+    // `security_vulnerabilities_info`), none severe enough to warrant a
+    // publishing block.
+    NON_BLOCKING_SEVERITY = 2;
+
+    // This version has no issue labels (`critical_issue_info`,
+    // `outdated_issue_info`, `policy_issues_info`, or
+    // `security_vulnerabilities_info`). Used when `version_labels` is
+    // populated only with informational data (such as `permissions_info` or
+    // `library_only_keep_gator_info`); `version_labels` itself is left unset
+    // when a version has neither issue labels nor informational data.
+    NO_SEVERITY = 3;
+  }
+
+  message CriticalIssueInfo {
+    // Developer message describing the issue.
+    // Not guaranteed to be present.
+    optional string description = 1;
+  }
+
+  message OutdatedIssueInfo {
+    // Recommended alternative versions, since this one is outdated.
+    // Not guaranteed to be set.
+    repeated LibraryVersionRange recommended_versions = 1;
+  }
+
+  message PolicyIssuesInfo {
+    // A type of Google policy. Each violation maps to a single policy.
+    enum SdkPolicy {
+      SDK_POLICY_UNKNOWN = 0;
+      SDK_POLICY_ADS = 1;
+      SDK_POLICY_DEVICE_AND_NETWORK_ABUSE = 2;
+      SDK_POLICY_DECEPTIVE_BEHAVIOR = 3;
+      SDK_POLICY_USER_DATA = 4;
+      SDK_POLICY_PERMISSIONS = 5;
+      SDK_POLICY_MOBILE_UNWANTED_SOFTWARE = 6;
+      SDK_POLICY_MALWARE = 7;
+    }
+
+    // List of all the Google policies violated by the library version.
+    // Always set.
+    repeated SdkPolicy violated_sdk_policies = 1;
+
+    // Recommended alternative versions, since this one has policy issues.
+    // Not guaranteed to be set.
+    repeated LibraryVersionRange recommended_versions = 2;
+  }
+
+  message SecurityVulnerabilitiesInfo {
+    enum SdkSecurityVulnerabilityType {
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSPECIFIED = 0;
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSAFE_TRUST_MANAGER = 1;
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSAFE_HOSTNAME_VERIFIER = 2;
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSAFE_SSL_ERROR_HANDLER = 3;
+      SDK_SECURITY_VULNERABILITY_TYPE_ZIP_PATH_TRAVERSAL = 4;
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSAFE_WEBVIEW_OAUTH = 5;
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSAFE_CIPHER_MODE = 6;
+      SDK_SECURITY_VULNERABILITY_TYPE_UNSAFE_ENCRYPTION = 7;
+      SDK_SECURITY_VULNERABILITY_TYPE_IMPLICIT_PENDING_INTENT = 8;
+      SDK_SECURITY_VULNERABILITY_TYPE_IMPLICIT_INTERNAL_INTENT = 9;
+      SDK_SECURITY_VULNERABILITY_TYPE_CROSS_APP_SCRIPTING = 10;
+      SDK_SECURITY_VULNERABILITY_TYPE_FILE_BASED_XSS = 11;
+      SDK_SECURITY_VULNERABILITY_TYPE_INTENT_SCHEME_HIJACKING = 12;
+      SDK_SECURITY_VULNERABILITY_TYPE_JS_INTERFACE_INJECTION = 13;
+      SDK_SECURITY_VULNERABILITY_TYPE_INTENT_REDIRECTION = 14;
+      SDK_SECURITY_VULNERABILITY_TYPE_FRAGMENT_INJECTION = 15;
+      SDK_SECURITY_VULNERABILITY_TYPE_PATH_TRAVERSAL = 16;
+      SDK_SECURITY_VULNERABILITY_TYPE_SQL_INJECTION = 17;
+      SDK_SECURITY_VULNERABILITY_TYPE_LEAKED_GCP_KEYS = 18;
+      SDK_SECURITY_VULNERABILITY_TYPE_VULNERABLE_LIBS = 19;
+    }
+    // Set of all the security vulnerabilities detected in the library version.
+    repeated SdkSecurityVulnerabilityType vulnerabilities = 1;
+  }
+
+  // Permissions used by a library version.
+  //
+  // Each kind of permission information is a separate list of lookup IDs into
+  // `LookupTables.permission_names`.
+  message PermissionsInfo {
+    // Deprecated: use `manifest_permission_name_lookup_ids` instead. Readers
+    // must not rely on this field being set.
+    repeated string manifest_permissions = 1 [deprecated = true];
+
+    // Android platform permissions declared in this version's
+    // AndroidManifest.xml (e.g. "android.permission.CAMERA",
+    // "android.permission.INTERNET"), as lookup IDs into
+    // `LookupTables.permission_names`.
+    // Sorted in ascending order and without duplicates. Empty if this version
+    // declares no permissions.
+    repeated int32 manifest_permission_name_lookup_ids = 2;
+  }
+}
+
+// Result of the KeepGator analysis of a single library version.
+//
+// KeepGator compiles the library with R8, using the keep rules that the library
+// ships to its consumers, and reports how much those keep rules prevent R8 from
+// shrinking, optimizing and obfuscating code. Overly broad keep rules make
+// every app that uses the library bigger and slower.
+//
+// This is the subset of the KeepGator output that tools like Android Lint can
+// act on. All strings are stored as lookup IDs into
+// `LookupTables.keep_gator_strings`.
+message KeepGatorInfo {
+  // A keep rule and how much code it keeps.
+  message KeepRule {
+    // Text of the keep rule, as a lookup ID into
+    // `LookupTables.keep_gator_strings`.
+    // Always set.
+    int32 rule_lookup_id = 1;
+
+    // Number of items (classes, fields and methods) of this library version
+    // that are kept by this rule.
+    int32 kept_item_count = 2;
+  }
+
+  // Summary of the native libraries (.so files) that a library version ships
+  // for one ABI.
+  message NativeLibrarySummary {
+    // Name of the ABI (e.g. "arm64-v8a"), as a lookup ID into
+    // `LookupTables.keep_gator_strings`.
+    // Always set.
+    int32 abi_lookup_id = 1;
+
+    // Total size of the native libraries for this ABI, in bytes.
+    int64 bytes = 2;
+
+    // Number of native library files for this ABI.
+    int32 file_count = 3;
+  }
+
+  // Keep rules shipped by this library version, in no particular order.
+  repeated KeepRule keep_rules = 1;
+
+  // Package-wide keep rules shipped by this library version that keep at least
+  // one item, in no particular order.
+  repeated KeepRule used_package_wide_keep_rules = 2;
+
+  // Package-wide keep rules shipped by this library version that don't keep any
+  // item of this library, in no particular order. These rules likely target
+  // packages that are not part of this library.
+  repeated KeepRule unused_package_wide_keep_rules = 3;
+
+  // Keep rules shipped by this library version that should never be part of
+  // the keep rules a library ships to its consumers, e.g. because they disable
+  // shrinking, optimization or obfuscation for the entire app. Stored as lookup
+  // IDs into `LookupTables.keep_gator_strings`, in no particular order.
+  repeated int32 blocked_rule_lookup_ids = 4;
+
+  // Size of this library version's DEX code when compiled with D8, i.e.
+  // without shrinking or optimization, in bytes.
+  int64 d8_dex_size_bytes = 5;
+
+  // Size of this library version's DEX code when compiled with R8 using the
+  // keep rules that the library ships, in bytes. The closer this is to
+  // `d8_dex_size_bytes`, the less R8 was able to shrink the library.
+  int64 r8_dex_size_bytes = 6;
+
+  // Native libraries shipped by this library version, with one entry per ABI,
+  // in no particular order.
+  repeated NativeLibrarySummary native_libraries = 7;
+}
+
+message LibraryVersionRange {
+  // Lowest library version allowed in this range.
+  // Always set.
+  string lower_bound = 1;
+
+  // The biggest library version allowed in this range.
+  // Can be the same as lower_bound if no other library versions are allowed.
+  // Can be empty. If missing this range should be interpreted as open range.
+  string upper_bound = 2;
+}
+
+// Information about the deprecation of an library.
+message LibraryDeprecation {
+  // Number of seconds from the Unix epoch (January 1, 1970 at 00:00:00 UTC)
+  // until the SDK was deprecated.
+  int64 deprecation_timestamp_seconds = 1;
+
+  // List of alternative SDKs provided by the SDK developer.
+  // May be empty.
+  repeated AlternativeLibrary alternative_libraries = 2;
+}
+
+// Information about a deprecated library's alternative.
+message AlternativeLibrary {
+  // Library name set by the SDK developer.
+  // If the library is not registered on SDK Console, maven ID will be used.
+  string sdk_name = 1;
+
+  // FIFE URL of the icon of this library.
+  // May be empty.
+  string icon_fife_url = 2;
+
+  // Maven identifier of the alternative library.
+  MavenIdentifier maven_sdk_id = 3;
+}
+
+// Represents a Maven identifier.
+message MavenIdentifier {
+  // Group ID.
+  // Required.
+  string group_id = 1;
+
+  // Artifact ID.
+  // Required.
+  string artifact_id = 2;
+}
