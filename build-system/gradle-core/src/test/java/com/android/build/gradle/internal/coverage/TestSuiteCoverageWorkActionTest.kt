@@ -27,6 +27,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.protobuf.ByteString
 import java.io.File
 import java.util.BitSet
+import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.Project
 import org.gradle.testfixtures.ProjectBuilder
 import org.jacoco.core.data.ExecutionDataStore
@@ -39,6 +40,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.w3c.dom.Element
 
 class TestSuiteCoverageWorkActionTest {
 
@@ -98,6 +100,56 @@ class TestSuiteCoverageWorkActionTest {
     coverageWorker(coverageDir.walk().filter { it.isFile }.toList(), reportDir, classFolders = listOf(componentClassFolder())).execute()
 
     assertThat(File(reportDir, "report.xml").readText()).contains("<class name=\"$COMPONENT\"")
+  }
+
+  @Test
+  fun reportOfSeveralOnDeviceRunsIsTheirUnion() {
+    val coverageDir = temporaryFolder.newFolder("coverage")
+    // Each device takes one branch of Foo.bar(), and its run numbers the blocks differently.
+    writeOnDeviceCoverageOfBranch(
+      File(coverageDir, "device-1/coverage_data"),
+      ifId = 10,
+      thenId = 11,
+      elseId = 12,
+      hitBlockIds = setOf(10, 11),
+    )
+    writeOnDeviceCoverageOfBranch(File(coverageDir, "device-2/coverage_data"), ifId = 3, thenId = 5, elseId = 9, hitBlockIds = setOf(3, 9))
+    val reportDir = temporaryFolder.newFolder("report")
+
+    coverageWorker(coverageDir.walk().filter { it.isFile }.toList(), reportDir).execute()
+
+    // The class and the lines of its source file both have the coverage of a run of the two branches.
+    val docFactory = DocumentBuilderFactory.newInstance()
+    docFactory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+    val report = docFactory.newDocumentBuilder().parse(File(reportDir, "report.xml")).documentElement
+    val fooClass =
+      report.getElementsByTagName("class").let { nodes ->
+        (0 until nodes.length).map { nodes.item(it) as Element }.single { it.getAttribute("name") == "com/example/app/Foo" }
+      }
+    val classCounters =
+      (0 until fooClass.childNodes.length)
+        .mapNotNull { fooClass.childNodes.item(it) as? Element }
+        .filter { it.tagName == "counter" }
+        .associate { it.getAttribute("type") to (it.getAttribute("covered").toInt() to it.getAttribute("missed").toInt()) }
+    assertThat(classCounters["INSTRUCTION"]).isEqualTo(10 to 0)
+    assertThat(classCounters["BRANCH"]).isEqualTo(2 to 0)
+    assertThat(classCounters["LINE"]).isEqualTo(3 to 0)
+    val sourceLines =
+      report
+        .getElementsByTagName("sourcefile")
+        .let { nodes ->
+          (0 until nodes.length).map { nodes.item(it) as Element }.single { it.getAttribute("name") == "Foo.kt" }
+        }
+        .getElementsByTagName("line")
+        .let { nodes ->
+          (0 until nodes.length)
+            .map { nodes.item(it) as Element }
+            .associate { line ->
+              line.getAttribute("nr").toInt() to listOf("ci", "mi", "cb", "mb").joinToString(" ") { "$it=${line.getAttribute(it)}" }
+            }
+        }
+    assertThat(sourceLines).containsExactly(3, "ci=2 mi=0 cb=2 mb=0", 4, "ci=4 mi=0 cb=0 mb=0", 5, "ci=4 mi=0 cb=0 mb=0")
+    assertThat(File(reportDir, "index.html")).exists()
   }
 
   @Test
@@ -209,6 +261,46 @@ class TestSuiteCoverageWorkActionTest {
     val classFolder = temporaryFolder.newFolder("classes")
     File(classFolder, "$COMPONENT.class").apply { parentFile.mkdirs() }.writeText("")
     return classFolder
+  }
+
+  /**
+   * Writes the files of one on-device coverage run that hit the blocks with [hitBlockIds] of `Foo.bar()`, which has an `if` of two
+   * instructions on line 3 that leads to a block of four instructions on line 4 or to another one on line 5.
+   */
+  private fun writeOnDeviceCoverageOfBranch(runDir: File, ifId: Int, thenId: Int, elseId: Int, hitBlockIds: Set<Int>) {
+    runDir.mkdirs()
+    val metadata =
+      CoverageMetadata.newBuilder()
+        .setVersion(1)
+        .addClasses(
+          ClassMetadata.newBuilder()
+            .setClassName("Lcom/example/app/Foo;")
+            .setSourceFile("Foo.kt")
+            .addMethods(
+              MethodMetadata.newBuilder()
+                .setName("bar")
+                .setSignature("(Z)V")
+                .addBlocks(
+                  BlockMetadata.newBuilder()
+                    .setBlockId(ifId)
+                    .setBranchCount(2)
+                    .addSuccessorBlockIds(thenId)
+                    .addSuccessorBlockIds(elseId)
+                    .addLines(LineMetadata.newBuilder().setLineNumber(3).setInstructionCount(2))
+                )
+                .addBlocks(
+                  BlockMetadata.newBuilder().setBlockId(thenId).addLines(LineMetadata.newBuilder().setLineNumber(4).setInstructionCount(4))
+                )
+                .addBlocks(
+                  BlockMetadata.newBuilder().setBlockId(elseId).addLines(LineMetadata.newBuilder().setLineNumber(5).setInstructionCount(4))
+                )
+            )
+        )
+        .build()
+    File(runDir, ON_DEVICE_COVERAGE_METADATA_FILE).outputStream().use { metadata.writeTo(it) }
+    val hitBlocks = BitSet().apply { hitBlockIds.forEach { set(it) } }
+    val hits = CoverageHits.newBuilder().setVersion(1).setHitMask(ByteString.copyFrom(hitBlocks.toByteArray())).build()
+    File(runDir, ON_DEVICE_COVERAGE_HITS_FILE).outputStream().use { hits.writeTo(it) }
   }
 
   /** Writes the files of one on-device coverage run, in which `Foo.bar()` was hit and the `builder()` methods of [otherClasses] weren't. */

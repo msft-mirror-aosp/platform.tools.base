@@ -22,10 +22,13 @@ import com.android.build.api.variant.impl.capitalizeFirstChar
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.coverage.JacocoConfigurations
 import com.android.build.gradle.internal.coverage.OnDeviceCoverageFiles
+import com.android.build.gradle.internal.coverage.findGeneratedCode
 import com.android.build.gradle.internal.coverage.findOnDeviceCoverageFiles
+import com.android.build.gradle.internal.coverage.findProjectClasses
 import com.android.build.gradle.internal.coverage.generateOnTheFlyXml
 import com.android.build.gradle.internal.coverage.generateReport
 import com.android.build.gradle.internal.coverage.getUnitTestJacocoVersion
+import com.android.build.gradle.internal.coverage.readOnDeviceCoverage
 import com.android.build.gradle.internal.coverage.report.ReportType
 import com.android.build.gradle.internal.coverage.tasks.TestReportCreationConfig
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
@@ -46,6 +49,8 @@ import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_MET
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_VARIANT_KEY
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.UNIT_TEST_TEST_SUITE_NAME
 import com.android.buildanalyzer.common.TaskCategory
+import com.android.tools.coverage.reporter.CoverageData
+import com.android.tools.coverage.reporter.CoverageDataMerger
 import com.android.tools.coverage.reporter.CoverageXmlMerger
 import com.android.utils.XmlUtils
 import java.io.File
@@ -325,16 +330,37 @@ abstract class TestResultsCollectionTask : NonIncrementalTask() {
 
   abstract class CodeCoverageCollectionWorkerAction : WorkAction<CodeCoverageWorkParameters> {
 
+    /**
+     * The coverage data of a test suite, from all its targets: JaCoCo's execution data files, and the test runs of the on-device coverage
+     * agent, which device tests use instead with android.experimental.androidTest.coverage.useOnDeviceAgent.
+     */
+    private class SuiteCoverage {
+      val jacocoFiles = LinkedHashSet<File>()
+      val onDeviceRuns = LinkedHashSet<OnDeviceCoverageFiles>()
+    }
+
     override fun execute() {
-      // Holds the XML reports of on-device data that only other reports merge (see writeTemporaryOnDeviceXmlReports).
+      // Holds the XML reports of on-device data that are merged into the reports of test suites with both kinds of data.
       val temporaryReportsDir = lazy { Files.createTempDirectory("coverage").toFile() }
       try {
         val usedXmlFileNames = mutableSetOf<String>()
         val formattedName = formatProjectName(parameters.projectName.get())
+        val reportOutputDir = parameters.reportOutputDir.asFile.get()
+        // The on-device reports have the classes that the tested variant compiles or has a source for, which leaves out the test classes.
+        val projectClasses by lazy { findProjectClasses(parameters.classFolders.files) }
+        val generatedCode by lazy { findGeneratedCode(parameters.classFolders.files) }
 
-        // Writes the XML report of a test suite with writeReport, which gets the report name and the XML file name without its
-        // extension, then adds the metadata of the suite to the XML.
-        fun writeXmlReport(testSuiteName: String, writeReport: (reportName: String, xmlReportFileName: String) -> Unit): File {
+        fun writeOnDeviceXmlReport(coverage: CoverageData, outputFile: File, reportName: String) =
+          generateOnTheFlyXml(coverage, outputFile, reportName, parameters.sourceFolders.files, projectClasses, generatedCode)
+
+        // Writes the XML report of a test suite, or of "Aggregated", then adds the metadata of the suite to it. JaCoCo's execution data
+        // is about the class files and the agent's data about the DEX code, so the two can't be combined: a suite with both, such as one
+        // with host and device tests, gets the XML report of each merged, which keeps the better covered of the two for each method and
+        // line.
+        //
+        // getOnDeviceCoverage returns the on-device coverage for the report, if there is any. If it can't be read or reported, the report
+        // only has the JaCoCo data, or isn't written when there is none. Returns the on-device coverage that the report has.
+        fun writeXmlReport(testSuiteName: String, jacocoFiles: Collection<File>, getOnDeviceCoverage: () -> CoverageData?): CoverageData? {
           val baseReportName = "${parameters.variantName.get()}${formattedName}${testSuiteName.capitalizeFirstChar()}"
           var xmlReportFileName = "${baseReportName}XmlReport"
 
@@ -343,13 +369,48 @@ abstract class TestResultsCollectionTask : NonIncrementalTask() {
           while (usedXmlFileNames.contains(xmlReportFileName)) {
             xmlReportFileName = "${originalXmlReportFileName}_${counter++}"
           }
+          val xmlFile = File(reportOutputDir, "${xmlReportFileName}.xml")
+
+          if (jacocoFiles.isNotEmpty()) {
+            generateReport(
+              coverageFiles = jacocoFiles,
+              reportDir = reportOutputDir,
+              classFolders = parameters.classFolders.files,
+              sourceFolders = parameters.sourceFolders.files,
+              tabWidth = 4,
+              reportName = baseReportName,
+              logger = logger,
+              reportTypes = listOf(ReportType.XML),
+              xmlReportName = xmlReportFileName,
+            )
+          }
+          val onDeviceCoverage =
+            try {
+              getOnDeviceCoverage()?.also { coverage ->
+                if (jacocoFiles.isEmpty()) {
+                  writeOnDeviceXmlReport(coverage, xmlFile, baseReportName)
+                } else {
+                  val onDeviceXmlFile = File.createTempFile("onDevice", ".xml", temporaryReportsDir.value)
+                  writeOnDeviceXmlReport(coverage, onDeviceXmlFile, baseReportName)
+                  val mergedXmlFile = File.createTempFile("merged", ".xml", temporaryReportsDir.value)
+                  CoverageXmlMerger().merge(listOf(xmlFile, onDeviceXmlFile), baseReportName, mergedXmlFile)
+                  mergedXmlFile.copyTo(xmlFile, overwrite = true)
+                }
+              }
+            } catch (e: Exception) {
+              if (jacocoFiles.isEmpty()) {
+                logger.warn("Unable to generate the on-device coverage report of '$testSuiteName'", e)
+                xmlFile.delete()
+              } else {
+                // The report of the JaCoCo data stays as it is.
+                logger.warn("Unable to add the on-device coverage to the '$testSuiteName' coverage report", e)
+              }
+              null
+            }
+          if (jacocoFiles.isEmpty() && onDeviceCoverage == null) return null
           usedXmlFileNames.add(xmlReportFileName)
 
-          writeReport(baseReportName, xmlReportFileName)
-
-          val xmlFile = File(parameters.reportOutputDir.asFile.get().absolutePath, "${xmlReportFileName}.xml")
           val rootDir = parameters.projectRoot.get().asFile
-
           injectMetadataInXmlReport(
             xmlFile,
             mapOf(
@@ -359,157 +420,49 @@ abstract class TestResultsCollectionTask : NonIncrementalTask() {
             ),
             sourceFolders = parameters.sourceFolders.files.map { it.relativeTo(rootDir).path },
           )
-          return xmlFile
+          return onDeviceCoverage
         }
 
-        val generateXmlReport = { coverageFiles: Collection<File>, testSuiteName: String ->
-          if (coverageFiles.isNotEmpty()) {
-            writeXmlReport(testSuiteName) { reportName, xmlReportFileName ->
-              generateReport(
-                coverageFiles = coverageFiles,
-                reportDir = parameters.reportOutputDir.asFile.get(),
-                classFolders = parameters.classFolders.files,
-                sourceFolders = parameters.sourceFolders.files,
-                tabWidth = 4,
-                reportName = reportName,
-                logger = logger,
-                reportTypes = listOf(ReportType.XML),
-                xmlReportName = xmlReportFileName,
-              )
+        // The coverage data of each test suite. Each target of a test suite writes to its own directory, and so does each device when the
+        // test task gives the devices their own. It is all gathered under the name of the suite, which gets a single report of what they
+        // cover together: the reports that read these XML reports expect one for each module, variant and test suite. Devices that share
+        // a directory overwrite each other's data before this task runs, so only one of them is reported.
+        val suites = LinkedHashMap<String, SuiteCoverage>()
+        fun suite(testSuiteName: String) = suites.getOrPut(testSuiteName) { SuiteCoverage() }
+
+        suite(UNIT_TEST_TEST_SUITE_NAME).jacocoFiles += parameters.unitTestCoverageFile.files.filter { it.exists() }
+
+        suite(CONNECTED_TEST_TEST_SUITE_NAME).apply {
+          jacocoFiles +=
+            parameters.connectedTestCoverageDirectory.asFileTree.files.filter { file ->
+              file.isFile && (file.extension == "ec" || file.extension == "exec")
             }
-          }
+          onDeviceRuns += findOnDeviceCoverageFiles(parameters.connectedTestCoverageDirectory.files)
         }
 
-        // With android.experimental.androidTest.coverage.useOnDeviceAgent, device tests write the agent's .pb files instead of
-        // JaCoCo's execution data. These are the XML reports of the on-device data, which "Aggregated" merges.
-        val onDeviceXmlReports = mutableListOf<File>()
-
-        // Returns the on-device coverage run under coverageRoots that the reports of testSuiteName include.
-        fun findOnDeviceRun(coverageRoots: Collection<File>, testSuiteName: String): OnDeviceCoverageFiles? {
-          val runs = findOnDeviceCoverageFiles(coverageRoots)
-          if (runs.size > 1) {
-            logger.warn(
-              "Found on-device coverage of ${runs.size} test runs for '$testSuiteName', only ${runs.first().metadata.parent} is reported."
-            )
-          }
-          return runs.firstOrNull()
-        }
-
-        fun writeOnDeviceXmlReport(run: OnDeviceCoverageFiles, outputFile: File, reportName: String) {
-          generateOnTheFlyXml(
-            metadataFile = run.metadata,
-            hitsFile = run.hits,
-            outputFile = outputFile,
-            reportName = reportName,
-            testPackageId = null,
-            exclusions = emptySet(),
-            // Only classes that the tested variant compiles or has a source for are reported, which leaves out the test classes.
-            sourceFolders = parameters.sourceFolders.files,
-            classFolders = parameters.classFolders.files,
-          )
-        }
-
-        val generateOnDeviceXmlReport = { coverageRoots: Collection<File>, testSuiteName: String ->
-          findOnDeviceRun(coverageRoots, testSuiteName)?.let { run ->
-            try {
-              onDeviceXmlReports +=
-                writeXmlReport(testSuiteName) { reportName, xmlReportFileName ->
-                  writeOnDeviceXmlReport(run, File(parameters.reportOutputDir.asFile.get(), "${xmlReportFileName}.xml"), reportName)
-                }
-            } catch (e: Exception) {
-              logger.warn("Unable to generate the on-device coverage report of '$testSuiteName'", e)
-            }
-          }
-        }
-
-        // Writes the XML reports of the on-device runs of a test suite that also has JaCoCo data, such as one run per device, to
-        // temporary files, which the report of the test suite and "Aggregated" merge, and returns them. Like the report of the test
-        // suite task, they include every run.
-        fun writeTemporaryOnDeviceXmlReports(coverageRoots: Collection<File>, testSuiteName: String): List<File> =
-          findOnDeviceCoverageFiles(coverageRoots).mapNotNull { run ->
-            try {
-              File.createTempFile("onDevice", ".xml", temporaryReportsDir.value).also { writeOnDeviceXmlReport(run, it, testSuiteName) }
-            } catch (e: Exception) {
-              logger.warn("Unable to generate the on-device coverage report of '$testSuiteName' from ${run.metadata.parent}", e)
-              null
-            }
-          }
-
-        // The agent's data can't be merged with JaCoCo's execution data, so the reports of both merge the XML report of the JaCoCo data
-        // with the XML reports of the on-device data instead.
-        val generateMergedXmlReport = { jacocoCoverageFiles: Collection<File>, onDeviceReports: Collection<File>, testSuiteName: String ->
-          val jacocoReportDir = Files.createTempDirectory("coverage").toFile()
-          try {
-            writeXmlReport(testSuiteName) { reportName, xmlReportFileName ->
-              val jacocoReports =
-                if (jacocoCoverageFiles.isEmpty()) {
-                  emptyList()
-                } else {
-                  generateReport(
-                    coverageFiles = jacocoCoverageFiles,
-                    reportDir = jacocoReportDir,
-                    classFolders = parameters.classFolders.files,
-                    sourceFolders = parameters.sourceFolders.files,
-                    tabWidth = 4,
-                    reportName = reportName,
-                    logger = logger,
-                    reportTypes = listOf(ReportType.XML),
-                    xmlReportName = "jacoco",
-                  )
-                  listOf(File(jacocoReportDir, "jacoco.xml"))
-                }
-              CoverageXmlMerger()
-                .merge(
-                  jacocoReports + onDeviceReports,
-                  reportName,
-                  File(parameters.reportOutputDir.asFile.get(), "${xmlReportFileName}.xml"),
-                )
-            }
-          } catch (e: Exception) {
-            logger.warn("Unable to add the on-device coverage to the '$testSuiteName' coverage report", e)
-            generateXmlReport(jacocoCoverageFiles, testSuiteName)
-          } finally {
-            jacocoReportDir.deleteRecursively()
-          }
-        }
-
-        val unitTestCoverageFile = parameters.unitTestCoverageFile.files.filter { it.exists() }
-        generateXmlReport(unitTestCoverageFile, UNIT_TEST_TEST_SUITE_NAME)
-
-        val connectedTestCoverageFile =
-          parameters.connectedTestCoverageDirectory.asFileTree.files.filter { file ->
-            file.isFile && (file.extension == "ec" || file.extension == "exec")
-          }
-        generateXmlReport(connectedTestCoverageFile, CONNECTED_TEST_TEST_SUITE_NAME)
-        if (connectedTestCoverageFile.isEmpty()) {
-          generateOnDeviceXmlReport(parameters.connectedTestCoverageDirectory.files, CONNECTED_TEST_TEST_SUITE_NAME)
-        }
-
-        val testSuiteCoverageFiles = mutableListOf<File>()
         parameters.testSuiteCoverageData.files.forEach { directory ->
           getTestSuiteCoverageFiles(directory)?.let { (testSuiteName, coverageFiles) ->
-            testSuiteCoverageFiles.addAll(coverageFiles)
-            if (coverageFiles.isEmpty()) {
-              generateOnDeviceXmlReport(listOf(directory), testSuiteName)
-            } else {
-              // A test suite with host and device tests has the JaCoCo data of its host tests, and the .pb files of its device tests
-              // when they use the on-device agent. As in the report of the test suite task, its report merges both.
-              val suiteOnDeviceXmlReports = writeTemporaryOnDeviceXmlReports(listOf(directory), testSuiteName)
-              if (suiteOnDeviceXmlReports.isEmpty()) {
-                generateXmlReport(coverageFiles, testSuiteName)
-              } else {
-                onDeviceXmlReports += suiteOnDeviceXmlReports
-                generateMergedXmlReport(coverageFiles, suiteOnDeviceXmlReports, testSuiteName)
-              }
+            suite(testSuiteName).apply {
+              jacocoFiles += coverageFiles
+              onDeviceRuns += findOnDeviceCoverageFiles(listOf(directory))
             }
           }
         }
 
-        val mergedCoverageFiles = connectedTestCoverageFile + unitTestCoverageFile + testSuiteCoverageFiles
-        if (onDeviceXmlReports.isEmpty()) {
-          generateXmlReport(mergedCoverageFiles, "Aggregated")
-        } else {
-          generateMergedXmlReport(mergedCoverageFiles, onDeviceXmlReports, "Aggregated")
+        // Writes the report of each test suite. Its on-device coverage is the union of the runs of all its targets and devices, without
+        // the runs that can't be read.
+        val reportedOnDeviceCoverage = suites.mapNotNull { (testSuiteName, coverage) ->
+          writeXmlReport(testSuiteName, coverage.jacocoFiles) {
+            readOnDeviceCoverage(coverage.onDeviceRuns) { run, e ->
+              logger.warn("Unable to generate the on-device coverage report of '$testSuiteName' from ${run.metadata.parent}", e)
+            }
+          }
+        }
+
+        // "Aggregated" has the data of every test suite: the union of their JaCoCo execution data, and of the on-device coverage that
+        // their reports have.
+        writeXmlReport("Aggregated", suites.values.flatMapTo(LinkedHashSet()) { it.jacocoFiles }) {
+          if (reportedOnDeviceCoverage.isEmpty()) null else CoverageDataMerger().merge(reportedOnDeviceCoverage)
         }
 
         parameters.dependantModulesReports.asFileTree.forEach { xmlFile ->

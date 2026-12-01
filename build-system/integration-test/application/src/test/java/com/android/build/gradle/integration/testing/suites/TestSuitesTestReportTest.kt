@@ -80,6 +80,14 @@ class TestSuitesTestReportTest {
             CustomClassDescriptor::class.java,
           )
           .addTextFile("META-INF/services/org.junit.platform.engine.TestEngine", ListedTestsJunitEngine::class.java.name)
+        jar("com.test:method-invoking-junit-engine:1.0")
+          .addClasses(
+            MethodInvokingJunitEngine::class.java,
+            CustomTestDescriptor::class.java,
+            CustomEngineDescriptor::class.java,
+            CustomClassDescriptor::class.java,
+          )
+          .addTextFile("META-INF/services/org.junit.platform.engine.TestEngine", MethodInvokingJunitEngine::class.java.name)
       }
       .from {
         gradleProperties { add(BooleanOption.TEST_SUITE_SUPPORT, true) }
@@ -469,6 +477,179 @@ class TestSuitesTestReportTest {
   }
 
   @Test
+  fun testAllSuitesCoverageReportUnionsMultipleTargetsOfSameSuite() {
+    val build = rule.build {
+      androidApplication {
+        pluginCallbacks += ConfigureMultiTargetCoverageMethodsCallback::class.java
+        android {
+          testOptions.customSuites.create("multiTargetCoverageSuite") {
+            it.codeCoverage = true
+            it.useJunitEngine.apply {
+              inputs.add(AgpTestSuiteInputParameters.MERGED_MANIFEST)
+              includeEngines.add("method-invoking-junit-engine")
+              enginesDependencies.add("com.android.tools.build:gradle-api:${Version.ANDROID_GRADLE_PLUGIN_VERSION}")
+              enginesDependencies.add("org.junit.platform:junit-platform-launcher")
+              enginesDependencies.add("com.test:method-invoking-junit-engine:1.0")
+              enginesDependencies.add("org.junit.platform:junit-platform-engine:1.13.3")
+            }
+            it.hostJar {}
+            it.targetVariants.add("debug")
+            it.targets.create("t1") {}
+            it.targets.create("t2") {}
+          }
+        }
+        files {
+          add(
+            "src/main/java/com/example/calc/Calculator.java",
+            """
+            package com.example.calc;
+
+            public class Calculator {
+              private final int base = 10;
+
+              public int add() {
+                return base + 2;
+              }
+
+              public int sub() {
+                return base - 3;
+              }
+
+              public int mul() {
+                return base * 4;
+              }
+            }
+            """
+              .trimIndent(),
+          )
+          add("src/multiTargetCoverageSuite/java/DummyTest.java", "package com.example.calc; public class DummyTest {}")
+        }
+      }
+    }
+
+    val result = build.executor.run(":app:testAllSuites")
+    result.assertOutputDoesNotContain("Unable to generate coverage report")
+    result.assertOutputDoesNotContain("Unable to generate code coverage")
+    result.assertOutputDoesNotContain("Unable to generate Jacoco XML report")
+
+    val app = build.androidApplication()
+    val suiteName = "multiTargetCoverageSuite"
+    val expectedSourcePath = "app/src/main/java/com.example.calc/Calculator.java"
+
+    // Per-target reports remain separate and reflect each target's own coverage.
+    val t1ReportDir = app.buildDir.resolve("reports/coverage/testSuites/$suiteName/debug/t1")
+    val t2ReportDir = app.buildDir.resolve("reports/coverage/testSuites/$suiteName/debug/t2")
+    val t1Report = parseReportJs<TestCoverageReport>(t1ReportDir.resolve("data/report-data.js").toFile())
+    val t2Report = parseReportJs<TestCoverageReport>(t2ReportDir.resolve("data/report-data.js").toFile())
+
+    val t1ModuleInstruction =
+      t1Report.modules.single { it.name == ":app" }.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single().instruction
+    val t2ModuleInstruction =
+      t2Report.modules.single { it.name == ":app" }.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single().instruction
+    val t1CalcInstruction =
+      t1Report.modules
+        .single { it.name == ":app" }
+        .packages
+        .single { it.name == "com.example.calc" }
+        .classes
+        .single { it.name == "Calculator" }
+        .testSuiteCoverages
+        .single { it.name == suiteName }
+        .variantCoverages
+        .single()
+        .instruction
+    val t2CalcInstruction =
+      t2Report.modules
+        .single { it.name == ":app" }
+        .packages
+        .single { it.name == "com.example.calc" }
+        .classes
+        .single { it.name == "Calculator" }
+        .testSuiteCoverages
+        .single { it.name == suiteName }
+        .variantCoverages
+        .single()
+        .instruction
+
+    assertThat(t1CalcInstruction.covered).isGreaterThan(0)
+    assertThat(t1CalcInstruction.covered).isLessThan(t1CalcInstruction.total)
+    assertThat(t2CalcInstruction.covered).isGreaterThan(0)
+    assertThat(t2CalcInstruction.covered).isLessThan(t2CalcInstruction.total)
+    assertThat(t1CalcInstruction.total).isEqualTo(t2CalcInstruction.total)
+
+    val t1SourceReport = parseSourceFileReportJs(t1ReportDir.resolve("sourcefiles/$expectedSourcePath.json.js").toFile())
+    assertThat(t1SourceReport.lineInstructionCoverage("return base + 2;", "debug", suiteName).covered).isGreaterThan(0)
+    assertThat(t1SourceReport.lineInstructionCoverage("return base - 3;", "debug", suiteName).covered).isGreaterThan(0)
+    assertThat(t1SourceReport.lineInstructionCoverage("return base * 4;", "debug", suiteName).covered).isEqualTo(0)
+
+    val t2SourceReport = parseSourceFileReportJs(t2ReportDir.resolve("sourcefiles/$expectedSourcePath.json.js").toFile())
+    assertThat(t2SourceReport.lineInstructionCoverage("return base + 2;", "debug", suiteName).covered).isGreaterThan(0)
+    assertThat(t2SourceReport.lineInstructionCoverage("return base - 3;", "debug", suiteName).covered).isEqualTo(0)
+    assertThat(t2SourceReport.lineInstructionCoverage("return base * 4;", "debug", suiteName).covered).isGreaterThan(0)
+
+    // testResultsCollectionDebug emits a single unified XML report per suite (no _1.xml duplicate).
+    val collectedCoverageDir = app.intermediatesDir.resolve("code_coverage_data/global/testResultsCollectionDebug")
+    assertThat(collectedCoverageDir.listDirectoryEntries().map { it.name })
+      .containsExactly("debugAppMultiTargetCoverageSuiteXmlReport.xml", "debugAppAggregatedXmlReport.xml")
+
+    // Unified testAllSuites report reflects the exact union across targets without doubling totals or duplicating variants.
+    val allSuitesCoverageDir = app.buildDir.resolve("reports/testAllSuites/coverage-report")
+    val allSuitesReport = parseReportJs<TestCoverageReport>(allSuitesCoverageDir.resolve("data/report-data.js").toFile())
+    assertThat(allSuitesReport.numberOfTestsSuites).isEqualTo(1)
+
+    val topLevelDebug = allSuitesReport.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single()
+    assertThat(topLevelDebug.name).isEqualTo("debug")
+
+    val appModule = allSuitesReport.modules.single { it.name == ":app" }
+    assertThat(appModule.testSuiteCoverages.map { it.name }).containsExactly(suiteName, "Aggregated")
+    val moduleDebug = appModule.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single()
+    assertThat(moduleDebug.name).isEqualTo("debug")
+    assertThat(topLevelDebug.instruction).isEqualTo(moduleDebug.instruction)
+    assertThat(moduleDebug.instruction.total).isEqualTo(t1ModuleInstruction.total)
+    assertThat(moduleDebug.instruction.covered).isGreaterThan(t1ModuleInstruction.covered)
+    assertThat(moduleDebug.instruction.covered).isGreaterThan(t2ModuleInstruction.covered)
+
+    val calcPackage = appModule.packages.single { it.name == "com.example.calc" }
+    val packageDebug = calcPackage.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single()
+    assertThat(packageDebug.name).isEqualTo("debug")
+    assertThat(packageDebug.instruction.total).isEqualTo(t1CalcInstruction.total)
+    assertThat(packageDebug.instruction.covered).isEqualTo(t1CalcInstruction.total)
+
+    val calcClass = calcPackage.classes.single { it.name == "Calculator" }
+    val classDebug = calcClass.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single()
+    assertThat(classDebug.name).isEqualTo("debug")
+    assertThat(classDebug.instruction.total).isEqualTo(t1CalcInstruction.total)
+    assertThat(classDebug.instruction.covered).isEqualTo(t1CalcInstruction.total)
+
+    // The class has the path of its source file once for each report of the variant: that of the test suite and "Aggregated".
+    val sourcePath = calcClass.variantSourceFilePaths.filter { it.variantName == "debug" }.map { it.path }.distinct().single()
+    assertThat(sourcePath).isEqualTo(expectedSourcePath)
+    val unionSourceReport = parseSourceFileReportJs(allSuitesCoverageDir.resolve("sourcefiles/$sourcePath.json.js").toFile())
+    for (snippet in listOf("return base + 2;", "return base - 3;", "return base * 4;")) {
+      val lineInfo = unionSourceReport.lineInstructionCoverage(snippet, "debug", suiteName)
+      assertThat(lineInfo.covered).isGreaterThan(0)
+      assertThat(lineInfo.covered).isEqualTo(lineInfo.total)
+    }
+  }
+
+  class ConfigureMultiTargetCoverageMethodsCallback : ApplicationComponentCallback {
+    override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
+      project.tasks.withType(GradleTestTask::class.java).configureEach { task ->
+        when (task.name) {
+          "testDebugMultiTargetCoverageSuiteT1TestSuite" -> {
+            task.systemProperty("test.class.to.invoke", "com.example.calc.Calculator")
+            task.systemProperty("test.methods.to.invoke", "add,sub")
+          }
+          "testDebugMultiTargetCoverageSuiteT2TestSuite" -> {
+            task.systemProperty("test.class.to.invoke", "com.example.calc.Calculator")
+            task.systemProperty("test.methods.to.invoke", "add,mul")
+          }
+        }
+      }
+    }
+  }
+
+  @Test
   fun testTestSuiteCodeCoverageDisabled() {
     val build = rule.build {
       androidApplication {
@@ -848,6 +1029,24 @@ class TestSuitesTestReportTest {
     return gson.fromJson(content, T::class.java)
   }
 
+  private fun parseSourceFileReportJs(file: File): TestSourceFileCoverageReport {
+    val content = file.readText()
+    val assignmentIndex = content.indexOf("] = ")
+    check(assignmentIndex >= 0) { "Unexpected source file coverage report format in ${file.absolutePath}" }
+    val json = content.substring(assignmentIndex + "] = ".length).trim().removeSuffix(";")
+    return gson.fromJson(json, TestSourceFileCoverageReport::class.java)
+  }
+
+  private fun TestSourceFileCoverageReport.lineInstructionCoverage(
+    lineSnippet: String,
+    variantName: String,
+    testSuiteName: String,
+  ): TestCoverageInfo {
+    val line = linesCoverages.single { it.lineText.contains(lineSnippet) }
+    val variantDetails = line.variantCoverageDetails.single { it.variantName == variantName }
+    return variantDetails.testSuiteCoverages.single { it.testSuiteName == testSuiteName }.variantCoverage.instruction
+  }
+
   /** Returns the `com.example` test classes whose results are collected for the testAllSuites report. */
   private fun GradleBuild.collectedTestClasses(): List<String> =
     androidApplication()
@@ -861,6 +1060,7 @@ class TestSuitesTestReportTest {
   data class TestCoverageReport(
     val name: String,
     val modules: List<TestModuleReport>,
+    val testSuiteCoverages: List<TestTestSuiteReportCoverage> = emptyList(),
     @SerializedName("numberOfTestsSuites") val numberOfTestsSuites: Int,
   )
 
@@ -872,15 +1072,35 @@ class TestSuitesTestReportTest {
 
   data class TestTestSuiteReportCoverage(val name: String, val variantCoverages: List<TestVariantCoverage>)
 
-  data class TestPackageReport(val name: String, val classes: List<TestClassReport>)
+  data class TestPackageReport(
+    val name: String,
+    val testSuiteCoverages: List<TestTestSuiteReportCoverage> = emptyList(),
+    val classes: List<TestClassReport>,
+  )
 
-  data class TestClassReport(val name: String, val sourceFileName: String, val variantSourceFilePaths: List<TestVariantSourceFilePath>)
+  data class TestClassReport(
+    val name: String,
+    val sourceFileName: String,
+    val testSuiteCoverages: List<TestTestSuiteReportCoverage> = emptyList(),
+    val variantSourceFilePaths: List<TestVariantSourceFilePath>,
+  )
 
   data class TestVariantSourceFilePath(val variantName: String, val path: String)
 
   data class TestVariantCoverage(val name: String, val instruction: TestCoverageInfo, val branch: TestCoverageInfo)
 
-  data class TestCoverageInfo(val percent: Int, val covered: Int, val total: Int)
+  data class TestCoverageInfo(val percent: Int?, val covered: Int, val total: Int)
+
+  data class TestSourceFileCoverageReport(
+    val variantCoverageSummary: List<TestVariantCoverageDetails>,
+    val linesCoverages: List<TestLineCoverage>,
+  )
+
+  data class TestLineCoverage(val lineNumber: Int, val lineText: String, val variantCoverageDetails: List<TestVariantCoverageDetails>)
+
+  data class TestVariantCoverageDetails(val variantName: String, val testSuiteCoverages: List<TestSourceTestSuiteCoverage>)
+
+  data class TestSourceTestSuiteCoverage(val testSuiteName: String, val variantCoverage: TestVariantCoverage)
 
   class CustomEngineDescriptor(uniqueId: UniqueId) : AbstractTestDescriptor(uniqueId, "Custom Engine Root") {
     override fun getType(): TestDescriptor.Type = TestDescriptor.Type.CONTAINER
@@ -988,6 +1208,61 @@ class TestSuitesTestReportTest {
               TestExecutionResult.failed(AssertionError("${classDescriptor.displayName} is supposed to fail"))
             } else {
               TestExecutionResult.successful()
+            }
+          listener.executionFinished(test, testResult)
+        }
+        listener.executionFinished(classDescriptor, TestExecutionResult.successful())
+      }
+      listener.executionFinished(root, TestExecutionResult.successful())
+    }
+  }
+
+  /**
+   * A JUnit engine that invokes comma-separated no-arg methods configured via the `test.methods.to.invoke` system property on the class
+   * configured via `test.class.to.invoke`.
+   *
+   * NOTE: This class avoids using lambdas, anonymous classes, or companion objects to simplify bundling into integration test JARs.
+   */
+  class MethodInvokingJunitEngine : TestEngine {
+
+    override fun getId(): String {
+      return "method-invoking-junit-engine"
+    }
+
+    override fun discover(discoveryRequest: EngineDiscoveryRequest, uniqueId: UniqueId): TestDescriptor {
+      val engineDescriptor = CustomEngineDescriptor(uniqueId)
+      val className = System.getProperty("test.class.to.invoke")
+      val methodsProp = System.getProperty("test.methods.to.invoke")
+      if (className != null && methodsProp != null) {
+        val classId = uniqueId.append("class", className)
+        val classDescriptor = CustomClassDescriptor(classId, className)
+        for (rawMethod in methodsProp.split(",")) {
+          val methodName = rawMethod.trim()
+          if (methodName.isEmpty()) continue
+          classDescriptor.addChild(CustomTestDescriptor(classId.append("test", methodName), methodName, className))
+        }
+        engineDescriptor.addChild(classDescriptor)
+      }
+      return engineDescriptor
+    }
+
+    override fun execute(request: ExecutionRequest) {
+      val listener: EngineExecutionListener = request.engineExecutionListener
+      val root = request.rootTestDescriptor
+      listener.executionStarted(root)
+      for (classDescriptor in root.children) {
+        listener.executionStarted(classDescriptor)
+        val classLoader = Thread.currentThread().contextClassLoader ?: javaClass.classLoader
+        val targetClass = Class.forName(classDescriptor.displayName, true, classLoader)
+        val targetInstance = targetClass.getDeclaredConstructor().newInstance()
+        for (test in classDescriptor.children) {
+          listener.executionStarted(test)
+          val testResult =
+            try {
+              targetClass.getMethod(test.displayName).invoke(targetInstance)
+              TestExecutionResult.successful()
+            } catch (t: Throwable) {
+              TestExecutionResult.failed(t)
             }
           listener.executionFinished(test, testResult)
         }

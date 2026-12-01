@@ -21,6 +21,7 @@ import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask.Co
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_FILE
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_MODULE_KEY
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_SUITE_KEY
+import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_TARGET_KEY
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_VARIANT_KEY
 import com.android.testutils.truth.PathSubject.assertThat
 import com.android.tools.coverage.proto.CoverageMetadataProto.BlockMetadata
@@ -38,6 +39,12 @@ import java.util.BitSet
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.Project
 import org.gradle.testfixtures.ProjectBuilder
+import org.jacoco.core.data.ExecutionDataStore
+import org.jacoco.core.data.ExecutionDataWriter
+import org.jacoco.core.data.SessionInfoStore
+import org.jacoco.core.instr.Instrumenter
+import org.jacoco.core.runtime.LoggerRuntime
+import org.jacoco.core.runtime.RuntimeData
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -426,6 +433,339 @@ class TestResultsCollectionTaskTest {
     assertThat(xmlReport).doesNotContain("FooTest")
   }
 
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_unionsJacocoCoverageOfTheTargetsOfATestSuite() {
+    val classFolder = temporaryFolder.newFolder("jacoco_classes")
+    val target1Dir = createSuiteTargetDir("suite_t1", suiteName = "mySuite", targetName = "t1")
+    val target2Dir = createSuiteTargetDir("suite_t2", suiteName = "mySuite", targetName = "t2")
+    val bothTargetsDir = createSuiteTargetDir("suite_both", suiteName = "mySuite", targetName = "both")
+    // The targets take different branches of methodA(), and only the second one runs methodB().
+    writeJacocoCoverage(File(target1Dir, "t1.exec"), classFolder) { it.methodA(true) }
+    writeJacocoCoverage(File(target2Dir, "t2.exec"), classFolder) {
+      it.methodA(false)
+      it.methodB(true)
+    }
+    writeJacocoCoverage(File(bothTargetsDir, "both.exec"), classFolder) {
+      it.methodA(true)
+      it.methodA(false)
+      it.methodB(true)
+    }
+    fun suiteCounters(folderName: String, vararg targetDirs: File): Map<String, Pair<Int, Int>> {
+      val reportOutputDir = temporaryFolder.newFolder(folderName)
+      coverageWorker(reportOutputDir, testSuiteCoverageDataDirs = targetDirs.asList(), classFolders = listOf(classFolder)).execute()
+      return readCounters(File(reportOutputDir, "debugAppMySuiteXmlReport.xml"))
+    }
+    val target1Counters = suiteCounters("out_t1", target1Dir)
+    val target2Counters = suiteCounters("out_t2", target2Dir)
+    val bothTargetsCounters = suiteCounters("out_both", bothTargetsDir)
+
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    coverageWorker(reportOutputDir, testSuiteCoverageDataDirs = listOf(target1Dir, target2Dir), classFolders = listOf(classFolder))
+      .execute()
+
+    // The test suite has a single report, with the same counters as a single run of what the two targets ran.
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(suiteReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, "mySuite")
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      val counters = readCounters(xmlReport)
+      assertThat(counters).isEqualTo(bothTargetsCounters)
+      for (type in listOf("INSTRUCTION", "BRANCH")) {
+        assertThat(counters.getValue(type).first).isGreaterThan(target1Counters.getValue(type).first)
+        assertThat(counters.getValue(type).first).isGreaterThan(target2Counters.getValue(type).first)
+      }
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_unionsOnDeviceCoverageOfTheTargetsOfATestSuite() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val target1Dir = createSuiteTargetDir("suite_connected", suiteName = "mySuite", targetName = "connected")
+    val target2Dir = createSuiteTargetDir("suite_connected2", suiteName = "mySuite", targetName = "connected2")
+    // Each target takes one branch of Foo.bar(), and its run numbers the blocks differently.
+    writeOnDeviceCoverage(File(target1Dir, "device-1/coverage_data"), listOf(fooWithIf(ifId = 10, thenId = 11, elseId = 12)), setOf(10, 11))
+    writeOnDeviceCoverage(File(target2Dir, "device-2/coverage_data"), listOf(fooWithIf(ifId = 3, thenId = 5, elseId = 9)), setOf(3, 9))
+
+    coverageWorker(reportOutputDir, testSuiteCoverageDataDirs = listOf(target1Dir, target2Dir)).execute()
+
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(suiteReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, "mySuite")
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      assertCoversBothBranchesOfFoo(xmlReport)
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_unionsOnDeviceCoverageOfTheDevicesOfConnectedTests() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val connectedDir = temporaryFolder.newFolder("connected")
+    writeOnDeviceCoverage(
+      File(connectedDir, "device-1/coverage_data"),
+      listOf(fooWithIf(ifId = 10, thenId = 11, elseId = 12)),
+      setOf(10, 11),
+    )
+    writeOnDeviceCoverage(File(connectedDir, "device-2/coverage_data"), listOf(fooWithIf(ifId = 3, thenId = 5, elseId = 9)), setOf(3, 9))
+
+    coverageWorker(reportOutputDir, connectedTestCoverageDirectory = connectedDir).execute()
+
+    val androidTestReport = File(reportOutputDir, "debugAppAndroidTestXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(androidTestReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(androidTestReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, "androidTest")
+    for (xmlReport in listOf(androidTestReport, aggregatedReport)) {
+      assertCoversBothBranchesOfFoo(xmlReport)
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_aggregatedReportUnionsOnDeviceCoverageOfTestSuites() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val connectedDir = temporaryFolder.newFolder("connected")
+    val suiteDir = createSuiteTargetDir("suite_coverage", suiteName = "mySuite", targetName = "connected")
+    // The connected tests take one branch of Foo.bar() and the test suite takes the other.
+    writeOnDeviceCoverage(
+      File(connectedDir, "device-1/coverage_data"),
+      listOf(fooWithIf(ifId = 10, thenId = 11, elseId = 12)),
+      setOf(10, 11),
+    )
+    writeOnDeviceCoverage(File(suiteDir, "coverage_data"), listOf(fooWithIf(ifId = 3, thenId = 5, elseId = 9)), setOf(3, 9))
+
+    coverageWorker(reportOutputDir, connectedTestCoverageDirectory = connectedDir, testSuiteCoverageData = suiteDir).execute()
+
+    for (suiteReportName in listOf("debugAppAndroidTestXmlReport.xml", "debugAppMySuiteXmlReport.xml")) {
+      val counters = readCounters(File(reportOutputDir, suiteReportName))
+      assertThat(counters["INSTRUCTION"]).isEqualTo(6 to 4)
+      assertThat(counters["BRANCH"]).isEqualTo(1 to 1)
+    }
+    assertCoversBothBranchesOfFoo(File(reportOutputDir, "debugAppAggregatedXmlReport.xml"))
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_mergesJacocoAndOnDeviceCoverageOfTheTargetsOfATestSuite() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val classFolder = temporaryFolder.newFolder("classes")
+    // A test suite with a host target, which has JaCoCo data, and a device target that uses the on-device agent.
+    val hostTargetDir = createSuiteTargetDir("suite_host_target", suiteName = "mySuite", targetName = "host")
+    val deviceTargetDir = createSuiteTargetDir("suite_device_target", suiteName = "mySuite", targetName = "device")
+    writeJacocoCoverage(File(hostTargetDir, "testDebugMySuiteHostTestSuite.exec"), classFolder) { it.methodA(true) }
+    writeOnDeviceCoverage(File(deviceTargetDir, "device-1/coverage_data"), listOf(fooWithIf(ifId = 0, thenId = 1, elseId = 2)), setOf(0, 1))
+
+    val hostOnlyOutputDir = temporaryFolder.newFolder("out_host")
+    coverageWorker(hostOnlyOutputDir, testSuiteCoverageData = hostTargetDir, classFolders = listOf(classFolder)).execute()
+    val sampleClass = MultiTargetSample::class.java.name.replace('.', '/')
+    val hostCounters = readCounters(File(hostOnlyOutputDir, "debugAppMySuiteXmlReport.xml"), className = sampleClass)
+
+    coverageWorker(reportOutputDir, testSuiteCoverageDataDirs = listOf(hostTargetDir, deviceTargetDir), classFolders = listOf(classFolder))
+      .execute()
+
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(suiteReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, "mySuite")
+    assertThat(hostCounters.getValue("INSTRUCTION").first).isGreaterThan(0)
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      // The class that only the host target ran has its JaCoCo coverage, and the one that only the device target ran its on-device one.
+      val sampleCounters = readCounters(xmlReport, className = sampleClass)
+      for (type in listOf("INSTRUCTION", "BRANCH")) {
+        assertThat(sampleCounters[type]).isEqualTo(hostCounters.getValue(type))
+      }
+      val fooCounters = readCounters(xmlReport, className = "com/example/app/Foo")
+      assertThat(fooCounters["INSTRUCTION"]).isEqualTo(6 to 4)
+      assertThat(fooCounters["BRANCH"]).isEqualTo(1 to 1)
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_targetWithoutCoverageDataIsLeftOutOfTheTestSuiteReport() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val emptyTargetDir = createSuiteTargetDir("suite_empty_target", suiteName = "mySuite", targetName = "t1")
+    val targetDir = createSuiteTargetDir("suite_target", suiteName = "mySuite", targetName = "t2")
+    writeOnDeviceCoverage(File(targetDir, "device-1/coverage_data"))
+
+    coverageWorker(reportOutputDir, testSuiteCoverageDataDirs = listOf(emptyTargetDir, targetDir)).execute()
+
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, "debugAppAggregatedXmlReport.xml")
+    assertThat(suiteReport.readText()).contains("<class name=\"com/example/app/Foo\"")
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_unreadableOnDeviceRunIsLeftOutOfTheTestSuiteReport() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val unreadableTargetDir = createSuiteTargetDir("suite_unreadable_target", suiteName = "mySuite", targetName = "connected")
+    val unreadableRunDir = File(unreadableTargetDir, "device-1/coverage_data").apply { mkdirs() }
+    File(unreadableRunDir, "coverage_metadata.pb").writeText("not a proto")
+    File(unreadableRunDir, "coverage_hits.pb").writeText("not a proto")
+    val targetDir = createSuiteTargetDir("suite_target", suiteName = "mySuite", targetName = "connected2")
+    writeOnDeviceCoverage(File(targetDir, "device-2/coverage_data"))
+
+    coverageWorker(reportOutputDir, testSuiteCoverageDataDirs = listOf(unreadableTargetDir, targetDir)).execute()
+
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      assertThat(xmlReport.readText()).contains("<class name=\"com/example/app/Foo\"")
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_testSuiteKeepsItsJacocoReportWhenItsOnDeviceCoverageFails() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    val suiteDir = createSuiteTargetDir("suite_coverage", suiteName = "mySuite", targetName = "t1")
+    File(suiteDir, "testDebugMySuiteT1TestSuite.exec").writeText("")
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeClass(classFolder, "com/example/app/Bar")
+    // The run can be read, but the hits can't have the id of its block, so its report can't be generated.
+    val invalidClass = onDeviceClass(className = "Lcom/example/app/Foo;", sourceFile = "Foo.kt", methodName = "bar", blockId = -1, line = 3)
+    writeOnDeviceCoverage(File(suiteDir, "device-1/coverage_data"), listOf(invalidClass), emptySet())
+
+    coverageWorker(reportOutputDir, testSuiteCoverageData = suiteDir, classFolders = listOf(classFolder)).execute()
+
+    // The reports are still the only ones of the test suite and of "Aggregated", under their names.
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(suiteReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, "mySuite")
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      assertThat(xmlReport.readText()).contains("<class name=\"com/example/app/Bar\"")
+      assertThat(xmlReport.readText()).doesNotContain("<class name=\"com/example/app/Foo\"")
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_onDeviceCoverageWithoutAReportIsLeftOutOfAggregated() {
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    // The run of the connected tests can be read, but the hits can't have the id of its block, so its report can't be generated.
+    val connectedDir = temporaryFolder.newFolder("connected")
+    val invalidClass = onDeviceClass(className = "Lcom/example/app/Foo;", sourceFile = "Foo.kt", methodName = "bar", blockId = -1, line = 3)
+    writeOnDeviceCoverage(File(connectedDir, "device-1/coverage_data"), listOf(invalidClass), emptySet())
+    val suiteDir = createSuiteTargetDir("suite_coverage", suiteName = "mySuite", targetName = "connected")
+    writeOnDeviceCoverage(File(suiteDir, "device-1/coverage_data"), listOf(fooWithIf(ifId = 0, thenId = 1, elseId = 2)), setOf(0, 1))
+
+    coverageWorker(reportOutputDir, connectedTestCoverageDirectory = connectedDir, testSuiteCoverageData = suiteDir).execute()
+
+    // The connected tests have no report, and "Aggregated" has the coverage of the test suite.
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      val counters = readCounters(xmlReport)
+      assertThat(counters["INSTRUCTION"]).isEqualTo(6 to 4)
+      assertThat(counters["BRANCH"]).isEqualTo(1 to 1)
+    }
+  }
+
+  /** Asserts that the on-device coverage of [fooWithIf] in [xmlReport] is that of a run of both branches, at every level of the report. */
+  private fun assertCoversBothBranchesOfFoo(xmlReport: File) {
+    for (counters in listOf(readCounters(xmlReport), readCounters(xmlReport, className = "com/example/app/Foo"))) {
+      assertThat(counters["INSTRUCTION"]).isEqualTo(10 to 0)
+      assertThat(counters["BRANCH"]).isEqualTo(2 to 0)
+      assertThat(counters["LINE"]).isEqualTo(3 to 0)
+    }
+    assertThat(readLines(xmlReport, "Foo.kt")).containsExactly(3, "ci=2 mi=0 cb=2 mb=0", 4, "ci=4 mi=0 cb=0 mb=0", 5, "ci=4 mi=0 cb=0 mb=0")
+  }
+
+  interface SampleSubject {
+    fun methodA(flag: Boolean): Int
+
+    fun methodB(flag: Boolean): Int
+  }
+
+  /** A class with two methods that each have two branches, which [writeJacocoCoverage] runs with JaCoCo's instrumentation. */
+  class MultiTargetSample : SampleSubject {
+    override fun methodA(flag: Boolean): Int {
+      return if (flag) 1 else 2
+    }
+
+    override fun methodB(flag: Boolean): Int {
+      return if (flag) 3 else 4
+    }
+  }
+
+  /** Creates the coverage directory of the target [targetName] of the test suite [suiteName], with its metadata and no coverage data. */
+  private fun createSuiteTargetDir(folderName: String, suiteName: String, targetName: String): File =
+    temporaryFolder.newFolder(folderName).apply {
+      File(this, TEST_SUITE_METADATA_FILE)
+        .writeText("$TEST_SUITE_METADATA_SUITE_KEY=$suiteName\n$TEST_SUITE_METADATA_TARGET_KEY=$targetName")
+    }
+
+  /**
+   * Writes the JaCoCo execution data of what [action] runs of [MultiTargetSample] to [execFile], as the JaCoCo agent does for the tested
+   * app, and copies the class file of [MultiTargetSample] into [classFolder] for the report.
+   */
+  private fun writeJacocoCoverage(execFile: File, classFolder: File, action: (SampleSubject) -> Unit) {
+    val className = MultiTargetSample::class.java.name
+    val classFileName = className.replace('.', '/') + ".class"
+    val classBytes = MultiTargetSample::class.java.classLoader.getResourceAsStream(classFileName)!!.use { it.readBytes() }
+    File(classFolder, classFileName).apply { parentFile.mkdirs() }.writeBytes(classBytes)
+
+    val runtime = LoggerRuntime()
+    val instrumentedBytes = Instrumenter(runtime).instrument(classBytes, className)
+    val runtimeData = RuntimeData()
+    val executionData = ExecutionDataStore()
+    val sessionInfos = SessionInfoStore()
+    runtime.startup(runtimeData)
+    try {
+      val classLoader =
+        object : ClassLoader(MultiTargetSample::class.java.classLoader) {
+          override fun loadClass(name: String, resolve: Boolean): Class<*> =
+            if (name == className) defineClass(name, instrumentedBytes, 0, instrumentedBytes.size) else super.loadClass(name, resolve)
+        }
+      action(classLoader.loadClass(className).getDeclaredConstructor().newInstance() as SampleSubject)
+      runtimeData.collect(executionData, sessionInfos, false)
+    } finally {
+      runtime.shutdown()
+    }
+    execFile.outputStream().use { output ->
+      val writer = ExecutionDataWriter(output)
+      sessionInfos.accept(writer)
+      executionData.accept(writer)
+    }
+  }
+
+  /** Writes the files of one on-device coverage run of [classes], which hit the blocks with [hitBlockIds]. */
+  private fun writeOnDeviceCoverage(runDir: File, classes: List<ClassMetadata>, hitBlockIds: Set<Int>) {
+    runDir.mkdirs()
+    val metadata = CoverageMetadata.newBuilder().setVersion(1).addAllClasses(classes).build()
+    File(runDir, "coverage_metadata.pb").outputStream().use { metadata.writeTo(it) }
+    val hitBlocks = BitSet().apply { hitBlockIds.forEach { set(it) } }
+    val hits = CoverageHits.newBuilder().setVersion(1).setHitMask(ByteString.copyFrom(hitBlocks.toByteArray())).build()
+    File(runDir, "coverage_hits.pb").outputStream().use { hits.writeTo(it) }
+  }
+
+  /**
+   * The metadata of `Foo`, whose `bar()` has an `if` of two instructions on line 3 that leads to a block of four instructions on line 4 or
+   * to another one on line 5. The agent gives the blocks other ids in each run.
+   */
+  private fun fooWithIf(ifId: Int, thenId: Int, elseId: Int): ClassMetadata =
+    ClassMetadata.newBuilder()
+      .setClassName("Lcom/example/app/Foo;")
+      .setSourceFile("Foo.kt")
+      .addMethods(
+        MethodMetadata.newBuilder()
+          .setName("bar")
+          .setSignature("(Z)V")
+          .addBlocks(
+            BlockMetadata.newBuilder()
+              .setBlockId(ifId)
+              .setBranchCount(2)
+              .addSuccessorBlockIds(thenId)
+              .addSuccessorBlockIds(elseId)
+              .addLines(LineMetadata.newBuilder().setLineNumber(3).setInstructionCount(2))
+          )
+          .addBlocks(
+            BlockMetadata.newBuilder().setBlockId(thenId).addLines(LineMetadata.newBuilder().setLineNumber(4).setInstructionCount(4))
+          )
+          .addBlocks(
+            BlockMetadata.newBuilder().setBlockId(elseId).addLines(LineMetadata.newBuilder().setLineNumber(5).setInstructionCount(4))
+          )
+      )
+      .build()
+
   /**
    * Writes the files of one on-device coverage run: `Foo.bar()` and the test method calling it were both hit, and the blocks of
    * [otherClasses] weren't.
@@ -491,6 +831,7 @@ class TestResultsCollectionTaskTest {
     unitTestCoverageFile: File? = null,
     connectedTestCoverageDirectory: File? = null,
     testSuiteCoverageData: File? = null,
+    testSuiteCoverageDataDirs: List<File> = emptyList(),
     classFolders: List<File> = emptyList(),
   ): CodeCoverageCollectionWorkerAction {
     val sourceFolder = File(temporaryFolder.root, "src/main/kotlin")
@@ -501,7 +842,7 @@ class TestResultsCollectionTaskTest {
           override val reportOutputDir = project.objects.directoryProperty().apply { set(reportOutputDir) }
           override val unitTestCoverageFile = project.files(listOfNotNull(unitTestCoverageFile))
           override val connectedTestCoverageDirectory = project.files(listOfNotNull(connectedTestCoverageDirectory))
-          override val testSuiteCoverageData = project.files(listOfNotNull(testSuiteCoverageData))
+          override val testSuiteCoverageData = project.files(listOfNotNull(testSuiteCoverageData) + testSuiteCoverageDataDirs)
           override val classFolders = project.files(classFolders)
           override val sourceFolders = project.files(sourceFolder)
           override val dependantModulesReports = project.files()
@@ -512,6 +853,37 @@ class TestResultsCollectionTaskTest {
       }
     }
   }
+
+  /** Returns the covered and missed counts of each counter of [xmlReport], or of the class [className] in it, by type of counter. */
+  private fun readCounters(xmlReport: File, className: String? = null): Map<String, Pair<Int, Int>> {
+    val root = parseReport(xmlReport)
+    val element = if (className == null) root else root.elements("class").single { it.getAttribute("name") == className }
+    return (0 until element.childNodes.length)
+      .mapNotNull { element.childNodes.item(it) as? Element }
+      .filter { it.tagName == "counter" }
+      .associate { counter ->
+        counter.getAttribute("type") to (counter.getAttribute("covered").toInt() to counter.getAttribute("missed").toInt())
+      }
+  }
+
+  /** Returns the coverage of each line of the source file [name] in [xmlReport], by line number. */
+  private fun readLines(xmlReport: File, name: String): Map<Int, String> =
+    parseReport(xmlReport)
+      .elements("sourcefile")
+      .single { it.getAttribute("name") == name }
+      .elements("line")
+      .associate { line ->
+        line.getAttribute("nr").toInt() to listOf("ci", "mi", "cb", "mb").joinToString(" ") { "$it=${line.getAttribute(it)}" }
+      }
+
+  private fun parseReport(xmlReport: File): Element {
+    val docFactory = DocumentBuilderFactory.newInstance()
+    docFactory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+    return docFactory.newDocumentBuilder().parse(xmlReport).documentElement
+  }
+
+  private fun Element.elements(tagName: String): List<Element> =
+    getElementsByTagName(tagName).let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
 
   private fun readReportProperties(xmlReport: File): Map<String, String> {
     val docFactory = DocumentBuilderFactory.newInstance()

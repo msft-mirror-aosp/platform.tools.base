@@ -17,8 +17,10 @@
 package com.android.build.gradle.integration.connected.application
 
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.GradleBuildDefinition
+import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.integration.connected.utils.getEmulator
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_NAME
@@ -27,13 +29,16 @@ import com.android.utils.FileUtils
 import com.google.common.truth.Truth.assertThat
 import com.google.gson.Gson
 import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.JavaVersion
+import org.gradle.api.Project
 import org.junit.ClassRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import org.w3c.dom.Element
 
 /**
  * Integration test for the unified coverage reports of `testAllSuites` and `testAllSuitesWithDependencies` when device tests collect
@@ -382,6 +387,119 @@ class OnDeviceCoverageReportTest(val runWithBuiltInPlatform: Boolean) {
       assertThat(module.coveredInstructions(CONNECTED_TEST_TEST_SUITE_NAME)).isGreaterThan(0)
       assertThat(module.coveredInstructions("Aggregated")).isGreaterThan(unitTest)
     }
+  }
+
+  @Test
+  fun testAllSuitesReportsWhatTheTargetsOfADeviceSuiteCoverTogether() {
+    // The device suite gets a second target. Each target only runs the test of one branch of AppKotlinClass.calculate(), in its own test
+    // run, whose agent numbers the blocks on its own.
+    val build = rule.build {
+      androidApplication(":app") {
+        pluginCallbacks += RunOneBranchOnEachTargetCallback::class.java
+        android { testOptions.customSuites.named(DEVICE_SUITE) { suite -> suite.targets.create("t2") {} } }
+        files.add(
+          "src/$DEVICE_SUITE/kotlin/com/example/app/AddTest.kt",
+          """
+          package com.example.app
+
+          import androidx.test.ext.junit.runners.AndroidJUnit4
+          import org.junit.Assert.assertEquals
+          import org.junit.Test
+          import org.junit.runner.RunWith
+
+          @RunWith(AndroidJUnit4::class)
+          class AddTest {
+              @Test
+              fun add() {
+                  assertEquals(5, AppKotlinClass().calculate(3, 2, "add"))
+              }
+          }
+          """
+            .trimIndent(),
+        )
+      }
+    }
+
+    val result = build.executor.run(":app:testAllSuites")
+    result.assertOutputDoesNotContain("Unable to generate")
+
+    val app = build.subProject(":app")
+    val sourceLines = app.resolve("src/main/java/com/example/app/AppKotlinClass.kt").toFile().readLines()
+    val addLine = sourceLines.indexOfFirst { "return n1+n2" in it } + 1
+    val subtractLine = sourceLines.indexOfFirst { "return n1-n2" in it } + 1
+    val appBuildDir = app.buildDir.toFile()
+
+    // The report of each target only has the branch that the target ran.
+    val t1 = AppKotlinClassCoverage(appBuildDir.resolve("reports/coverage/testSuites/$DEVICE_SUITE/debug/t1/report.xml"))
+    val t2 = AppKotlinClassCoverage(appBuildDir.resolve("reports/coverage/testSuites/$DEVICE_SUITE/debug/t2/report.xml"))
+    assertThat(t1.coveredLines).contains(subtractLine)
+    assertThat(t1.coveredLines).doesNotContain(addLine)
+    assertThat(t2.coveredLines).contains(addLine)
+    assertThat(t2.coveredLines).doesNotContain(subtractLine)
+    for (target in listOf(t1, t2)) {
+      assertThat(target.classInstructions).isEqualTo(target.lineInstructions)
+    }
+
+    // The test suite has a single XML report, of what the two targets cover together.
+    val collectedReports = appBuildDir.resolve("intermediates/code_coverage_data/global/testResultsCollectionDebug")
+    assertThat(collectedReports.list()?.filter { "DeviceSuite" in it }).containsExactly("debugAppDeviceSuiteXmlReport.xml")
+    val suite = AppKotlinClassCoverage(collectedReports.resolve("debugAppDeviceSuiteXmlReport.xml"))
+    assertThat(suite.coveredLines).containsAtLeast(addLine, subtractLine)
+    assertThat(suite.classInstructions.covered).isGreaterThan(maxOf(t1.classInstructions.covered, t2.classInstructions.covered))
+    assertThat(suite.classInstructions.total).isEqualTo(t1.classInstructions.total)
+    // The counters of the class are those of its lines, as in the report of a single run that takes both branches.
+    assertThat(suite.classInstructions).isEqualTo(suite.lineInstructions)
+
+    // The coverage report of testAllSuites shows the same for the test suite.
+    val appReport = coverageReport(":app", "testAllSuites").modules.single { it.name == ":app" }
+    val appKotlinClass = appReport.packages.flatMap { it.classes }.single { it.name == "AppKotlinClass" }
+    assertThat(appKotlinClass.instructions(DEVICE_SUITE)).isEqualTo(suite.classInstructions)
+    val reportLines = sourceFileReport(":app", "testAllSuites", appReport, "AppKotlinClass").linesCoverages
+    assertThat(reportLines.single { "return n1+n2" in it.lineText }.coveredInstructions(DEVICE_SUITE)).isGreaterThan(0)
+    assertThat(reportLines.single { "return n1-n2" in it.lineText }.coveredInstructions(DEVICE_SUITE)).isGreaterThan(0)
+  }
+
+  /** Runs the test of a different branch of `AppKotlinClass.calculate()` on each of the targets `t1` and `t2` of the device suite. */
+  class RunOneBranchOnEachTargetCallback : ApplicationComponentCallback {
+    override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
+      androidComponents.finalizeDsl { extension ->
+        val targets = extension.testOptions.customSuites.getByName(DEVICE_SUITE).targets
+        targets.getByName("t1").configureTestTasks { filter.includeTestsMatching("com.example.app.SubtractTest") }
+        targets.getByName("t2").configureTestTasks { filter.includeTestsMatching("com.example.app.AddTest") }
+      }
+    }
+  }
+
+  /** The coverage of `AppKotlinClass` in an XML report, from the counters of the class and from the lines of its source file. */
+  private class AppKotlinClassCoverage(xmlReport: File) {
+    val classInstructions: CoverageInfo
+    val lineInstructions: CoverageInfo
+    val coveredLines: Set<Int>
+
+    init {
+      assertThat(xmlReport).exists()
+      val docFactory = DocumentBuilderFactory.newInstance()
+      docFactory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+      val report = docFactory.newDocumentBuilder().parse(xmlReport).documentElement
+      val classCounter =
+        report
+          .elements("class")
+          .single { it.getAttribute("name") == "com/example/app/AppKotlinClass" }
+          .childElements("counter")
+          .single { it.getAttribute("type") == "INSTRUCTION" }
+      val covered = classCounter.getAttribute("covered").toInt()
+      classInstructions = CoverageInfo(covered, covered + classCounter.getAttribute("missed").toInt())
+      val lines = report.elements("sourcefile").single { it.getAttribute("name") == "AppKotlinClass.kt" }.childElements("line")
+      val coveredInstructions = lines.sumOf { it.getAttribute("ci").toInt() }
+      lineInstructions = CoverageInfo(coveredInstructions, coveredInstructions + lines.sumOf { it.getAttribute("mi").toInt() })
+      coveredLines = lines.filter { it.getAttribute("ci").toInt() > 0 }.map { it.getAttribute("nr").toInt() }.toSet()
+    }
+
+    private fun Element.elements(tagName: String): List<Element> =
+      getElementsByTagName(tagName).let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
+
+    private fun Element.childElements(tagName: String): List<Element> =
+      (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }.filter { it.tagName == tagName }
   }
 
   private fun reportDir(modulePath: String, taskName: String): File {

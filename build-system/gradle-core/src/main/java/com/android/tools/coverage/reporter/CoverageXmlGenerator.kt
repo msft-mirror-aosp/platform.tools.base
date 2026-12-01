@@ -48,8 +48,32 @@ class CoverageXmlGenerator {
     projectClasses: Set<String> = emptySet(),
     generatedCode: GeneratedCode = GeneratedCode(),
   ) {
-    val coverageData = decoder.decode(metadataFile, hitsFile)
+    generate(
+      decoder.decode(metadataFile, hitsFile),
+      outputFile,
+      reportName,
+      testPackageId,
+      exclusions,
+      sourceFolders,
+      projectClasses,
+      generatedCode,
+    )
+  }
 
+  /**
+   * Generates a JaCoCo-compatible XML report from coverage data that is already decoded, such as the union of several test runs that
+   * [CoverageDataMerger] returns. The other parameters are those of the report of a single run.
+   */
+  fun generate(
+    coverageData: CoverageData,
+    outputFile: File,
+    reportName: String = "debug",
+    testPackageId: String? = null,
+    exclusions: Set<String> = emptySet(),
+    sourceFolders: Collection<File> = emptyList(),
+    projectClasses: Set<String> = emptySet(),
+    generatedCode: GeneratedCode = GeneratedCode(),
+  ) {
     val reportModel =
       aggregator.aggregate(coverageData, reportName, testPackageId, exclusions, sourceFolders, projectClasses, generatedCode)
 

@@ -104,59 +104,39 @@ abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkPar
   }
 
   /**
-   * Writes the XML report of the on-device coverage runs into [xmlFile]. The reports of several runs, or of on-device and JaCoCo data (a
-   * suite with host and device tests), can only be merged as XML reports.
+   * Writes the XML report of the on-device coverage runs into [xmlFile]: the union of the runs, such as one per device. JaCoCo's execution
+   * data is about the class files and the agent's data about the DEX code, so the two can't be combined: a suite with host and device tests
+   * gets the XML report of each merged, which keeps the better covered of the two for each method and line.
    */
   private fun writeOnDeviceXmlReport(jacocoFiles: List<File>, onDeviceRuns: List<OnDeviceCoverageFiles>, xmlFile: File, logger: Logger) {
     xmlFile.parentFile?.mkdirs()
     val reportName = parameters.reportName.get()
     val sourceFolders = parameters.sourceFolders.files
-    if (jacocoFiles.isEmpty() && onDeviceRuns.size == 1) {
-      val run = onDeviceRuns.single()
-      generateOnTheFlyXml(
-        run.metadata,
-        run.hits,
-        xmlFile,
-        reportName,
-        testPackageId = null,
-        exclusions = emptySet(),
-        sourceFolders,
-        classFolders = parameters.classFolders.files,
-      )
+    val classFolders = parameters.classFolders.files
+    // A run that can't be read fails the report.
+    val onDeviceCoverage = checkNotNull(readOnDeviceCoverage(onDeviceRuns) { _, e -> throw e })
+    val projectClasses = findProjectClasses(classFolders)
+    val generatedCode = findGeneratedCode(classFolders)
+    if (jacocoFiles.isEmpty()) {
+      generateOnTheFlyXml(onDeviceCoverage, xmlFile, reportName, sourceFolders, projectClasses, generatedCode)
       return
     }
     val reportsDir = Files.createTempDirectory("coverage").toFile()
     try {
-      val reports = mutableListOf<File>()
-      if (jacocoFiles.isNotEmpty()) {
-        generateReport(
-          coverageFiles = jacocoFiles,
-          reportDir = reportsDir,
-          classFolders = parameters.classFolders.files,
-          sourceFolders = sourceFolders,
-          tabWidth = 4,
-          reportName = reportName,
-          logger = logger,
-          reportTypes = listOf(ReportType.XML),
-          xmlReportName = "jacoco",
-        )
-        reports += File(reportsDir, "jacoco.xml")
-      }
-      onDeviceRuns.forEachIndexed { index, run ->
-        val report = File(reportsDir, "on-device-$index.xml")
-        generateOnTheFlyXml(
-          run.metadata,
-          run.hits,
-          report,
-          reportName,
-          testPackageId = null,
-          exclusions = emptySet(),
-          sourceFolders,
-          classFolders = parameters.classFolders.files,
-        )
-        reports += report
-      }
-      CoverageXmlMerger().merge(reports, reportName, xmlFile)
+      generateReport(
+        coverageFiles = jacocoFiles,
+        reportDir = reportsDir,
+        classFolders = classFolders,
+        sourceFolders = sourceFolders,
+        tabWidth = 4,
+        reportName = reportName,
+        logger = logger,
+        reportTypes = listOf(ReportType.XML),
+        xmlReportName = "jacoco",
+      )
+      val onDeviceReport = File(reportsDir, "on-device.xml")
+      generateOnTheFlyXml(onDeviceCoverage, onDeviceReport, reportName, sourceFolders, projectClasses, generatedCode)
+      CoverageXmlMerger().merge(listOf(File(reportsDir, "jacoco.xml"), onDeviceReport), reportName, xmlFile)
     } finally {
       reportsDir.deleteRecursively()
     }

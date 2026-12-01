@@ -20,6 +20,9 @@ import com.android.build.gradle.internal.coverage.report.ReportType
 import com.android.build.gradle.internal.coverage.report.createHtmlReportVisitor
 import com.android.build.gradle.internal.coverage.report.createXmlReportVisitor
 import com.android.build.gradle.internal.instrumentation.ASM_API_VERSION
+import com.android.tools.coverage.reporter.BinaryDecoder
+import com.android.tools.coverage.reporter.CoverageData
+import com.android.tools.coverage.reporter.CoverageDataMerger
 import com.android.tools.coverage.reporter.CoverageXmlGenerator
 import com.android.tools.coverage.reporter.GeneratedCode
 import com.android.tools.coverage.reporter.isROrManifest
@@ -72,6 +75,33 @@ internal fun generateOnTheFlyXml(
       sourceFolders = sourceFolders,
       projectClasses = findProjectClasses(classFolders),
       generatedCode = findGeneratedCode(classFolders),
+    )
+}
+
+/**
+ * Generates the XML report of on-device [coverage] that is already read, such as the union of several test runs that [readOnDeviceCoverage]
+ * returns. It has the classes that the tested variant compiles or has a source for, which leaves out the test classes: [projectClasses] and
+ * [generatedCode] are what [findProjectClasses] and [findGeneratedCode] return for its class folders.
+ */
+@Throws(IOException::class)
+internal fun generateOnTheFlyXml(
+  coverage: CoverageData,
+  outputFile: File,
+  reportName: String,
+  sourceFolders: Collection<File>,
+  projectClasses: Set<String>,
+  generatedCode: GeneratedCode,
+) {
+  CoverageXmlGenerator()
+    .generate(
+      coverageData = coverage,
+      outputFile = outputFile,
+      reportName = reportName,
+      testPackageId = null,
+      exclusions = emptySet(),
+      sourceFolders = sourceFolders,
+      projectClasses = projectClasses,
+      generatedCode = generatedCode,
     )
 }
 
@@ -323,6 +353,27 @@ internal fun findOnDeviceCoverageFiles(roots: Collection<File>): List<OnDeviceCo
     }
     .distinct()
     .sortedBy { it.metadata.path }
+
+/**
+ * Reads the on-device coverage [runs], such as one per device or per target of a test suite, and returns their union: a block is hit when
+ * any of the runs hit it. A run that can't be read is left out after [onUnreadableRun] is called with it, and the result is null if no run
+ * is left.
+ */
+internal fun readOnDeviceCoverage(
+  runs: Collection<OnDeviceCoverageFiles>,
+  onUnreadableRun: (run: OnDeviceCoverageFiles, e: Exception) -> Unit,
+): CoverageData? {
+  val decoder = BinaryDecoder()
+  val coverage = runs.mapNotNull { run ->
+    try {
+      decoder.decode(run.metadata, run.hits)
+    } catch (e: Exception) {
+      onUnreadableRun(run, e)
+      null
+    }
+  }
+  return if (coverage.isEmpty()) null else CoverageDataMerger().merge(coverage)
+}
 
 /** Computes automated exclusions by scanning test class files. */
 internal fun computeAutomatedExclusions(testClassFiles: Set<File>): Set<String> {

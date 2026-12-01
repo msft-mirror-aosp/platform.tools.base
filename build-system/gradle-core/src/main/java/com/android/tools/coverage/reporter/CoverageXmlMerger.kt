@@ -23,6 +23,10 @@ import org.w3c.dom.Element
 /**
  * Merges JaCoCo-format XML coverage reports, for example a report built from JaCoCo's execution data and one built from the on-device
  * coverage agent's data, which can't be merged at the data level.
+ *
+ * For each method and each line, the merged report has the counters of the report that covers it most. That isn't the union of what the
+ * reports cover: a method that two reports each cover in part gets the coverage of one of them. Several runs of the on-device agent are
+ * therefore unioned by [CoverageDataMerger], before their report is generated.
  */
 class CoverageXmlMerger {
 
