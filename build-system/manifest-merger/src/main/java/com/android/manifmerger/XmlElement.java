@@ -34,6 +34,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Lists;
+import com.google.common.collect.Sets;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -43,6 +44,7 @@ import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.w3c.dom.Text;
+import org.w3c.dom.UserDataHandler;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -77,7 +79,36 @@ public class XmlElement extends OrphanXmlElement {
                     .map(Enum::name)
                     .collect(ImmutableSet.toImmutableSet());
 
+    // Android application component node types. See isAppOwnedComponent().
+    static final ImmutableSet<ManifestModel.NodeTypes> APP_OWNED_COMPONENT_NODE_TYPES =
+            Sets.immutableEnumSet(
+                    ManifestModel.NodeTypes.ACTIVITY,
+                    ManifestModel.NodeTypes.ACTIVITY_ALIAS,
+                    ManifestModel.NodeTypes.SERVICE,
+                    ManifestModel.NodeTypes.RECEIVER,
+                    ManifestModel.NodeTypes.PROVIDER);
+
+    private static final UserDataHandler ORIGIN_FILE_TYPE_USER_DATA_HANDLER =
+            new UserDataHandler() {
+                @Override
+                public void handle(short operation, String key, Object data, Node src, Node dst) {
+                    if (dst != null
+                            && (operation == NODE_CLONED
+                                    || operation == NODE_RENAMED
+                                    || operation == NODE_ADOPTED)) {
+                        dst.setUserData(key, data, this);
+                    }
+                }
+            };
+
     @NotNull private final XmlDocument mDocument;
+
+    // Origin file type of the document this element was authored in. Stored on the underlying DOM
+    // Element via a per-XmlDocument userData key only when it differs from the owning document's
+    // file type (or parent's origin), so it survives cloneNode(), renameNode(), and
+    // XmlDocument.resetRootNode() without mutating read-only cached DOMs or leaking across
+    // XmlDocuments.
+    @NotNull private final XmlDocument.Type mOriginFileType;
 
     @NotNull private ElementOperationsAndMergeRuleMarkers mSelectorsAndMergeRuleMarkers;
 
@@ -88,9 +119,36 @@ public class XmlElement extends OrphanXmlElement {
     @NotNull private Map<Element, XmlElement> mMergeableChildren = new LinkedHashMap();
 
     public XmlElement(@NotNull Element xml, @NotNull XmlDocument document) {
+        this(xml, document, document.getFileType(), false);
+    }
+
+    private XmlElement(
+            @NotNull Element xml,
+            @NotNull XmlDocument document,
+            @NotNull XmlDocument.Type defaultOriginFileType) {
+        this(xml, document, defaultOriginFileType, false);
+    }
+
+    private XmlElement(
+            @NotNull Element xml,
+            @NotNull XmlDocument document,
+            @NotNull XmlDocument.Type defaultOriginFileType,
+            boolean forceStoreOrigin) {
         super(xml, document.getModel());
 
         mDocument = Preconditions.checkNotNull(document);
+        XmlDocument.Type storedOrigin = getStoredOriginFileType(xml, mDocument);
+        mOriginFileType =
+                storedOrigin != null
+                        ? storedOrigin
+                        : Preconditions.checkNotNull(defaultOriginFileType);
+        if (storedOrigin == null
+                && (forceStoreOrigin || mOriginFileType != mDocument.getFileType())) {
+            xml.setUserData(
+                    mDocument.getOriginFileTypeUserDataKey(),
+                    mOriginFileType,
+                    ORIGIN_FILE_TYPE_USER_DATA_HANDLER);
+        }
         NamedNodeMap namedNodeMap = getXml().getAttributes();
         mSelectorsAndMergeRuleMarkers = extractOperationAndSelectors(namedNodeMap);
         mAttributes = buildXmlAttributes(namedNodeMap);
@@ -292,6 +350,49 @@ public class XmlElement extends OrphanXmlElement {
         return mDocument;
     }
 
+    @Nullable
+    private static XmlDocument.Type getStoredOriginFileType(
+            @NotNull Element xml, @NotNull XmlDocument document) {
+        Object stored = xml.getUserData(document.getOriginFileTypeUserDataKey());
+        return stored instanceof XmlDocument.Type ? (XmlDocument.Type) stored : null;
+    }
+
+    /** Returns the {@link XmlDocument.Type} of the document this element was authored in. */
+    @NotNull
+    XmlDocument.Type getOriginFileType() {
+        return mOriginFileType;
+    }
+
+    /**
+     * Returns true if this element's type represents an Android application component ({@code
+     * <activity>}, {@code <activity-alias>}, {@code <service>}, {@code <receiver>} or {@code
+     * <application><provider>}). Excludes {@code <queries><provider>} and any other non-{@code
+     * <application>} {@code <provider>} elements.
+     */
+    boolean isAppOwnedComponentType() {
+        if (!APP_OWNED_COMPONENT_NODE_TYPES.contains(getType())) {
+            return false;
+        }
+        if (getType() == ManifestModel.NodeTypes.PROVIDER) {
+            Node parent = getXml().getParentNode();
+            if (!(parent instanceof Element)) {
+                return false;
+            }
+            String parentName = parent.getNodeName();
+            String unprefixedParentName = parentName.substring(parentName.indexOf(':') + 1);
+            return SdkConstants.TAG_APPLICATION.equals(unprefixedParentName);
+        }
+        return true;
+    }
+
+    /**
+     * Returns true if this element is a {@code MAIN}/{@code OVERLAY}-authored Android application
+     * component (excluding {@code <queries><provider>}).
+     */
+    boolean isAppOwnedComponent() {
+        return mOriginFileType != XmlDocument.Type.LIBRARY && isAppOwnedComponentType();
+    }
+
     /** Returns the list of attributes for this xml element. */
     @NotNull
     public List<XmlAttribute> getAttributes() {
@@ -355,29 +456,58 @@ public class XmlElement extends OrphanXmlElement {
      */
     @Nullable
     public Node insertBefore(Node newChild, Node refChild) {
+        return insertBefore(newChild, refChild, mOriginFileType);
+    }
+
+    @Nullable
+    public Node insertBefore(XmlElement newChild, Node refChild) {
+        return insertBefore(newChild.getXml(), refChild, newChild.mOriginFileType);
+    }
+
+    @Nullable
+    private Node insertBefore(
+            Node newChild, Node refChild, @NotNull XmlDocument.Type defaultOriginFileType) {
         Node nodeBeingInserted = getXml().insertBefore(newChild, refChild);
         if (nodeBeingInserted instanceof Element) {
+            Element element = (Element) nodeBeingInserted;
+            if (!mMergeableChildren.containsKey(element)) {
+                boolean forceStoreOrigin = defaultOriginFileType != mOriginFileType;
+                mMergeableChildren.put(
+                        element,
+                        new XmlElement(
+                                element, mDocument, defaultOriginFileType, forceStoreOrigin));
+            }
             mMergeableChildren = initMergeableChildren();
         }
         return nodeBeingInserted;
     }
 
     @Nullable
-    public Node insertBefore(XmlElement newChild, Node refChild) {
-        return insertBefore(newChild.getXml(), refChild);
-    }
-
-    @Nullable
     public Node appendChild(XmlElement newChild) {
-        return appendChild(newChild.getXml());
+        // Re-wrap via appendChild(Node, Type) so attribute post-processing (such as FQCN expansion
+        // after placeholder substitution when PostValidator.reOrderApplication() moves
+        // <application>) still runs. Descendant provenance is preserved on the DOM Elements via
+        // the owning XmlDocument's origin userData key.
+        return appendChild(newChild.getXml(), newChild.mOriginFileType);
     }
 
     @Nullable
     public Node appendChild(Node newChild) {
+        return appendChild(newChild, mOriginFileType);
+    }
+
+    @Nullable
+    private Node appendChild(Node newChild, @NotNull XmlDocument.Type defaultOriginFileType) {
         Node nodeBeingAppended = getXml().appendChild(newChild);
         if (nodeBeingAppended instanceof Element) {
             Element element = (Element) nodeBeingAppended;
-            mMergeableChildren.put(element, new XmlElement(element, mDocument));
+            // Remove before re-inserting so mMergeableChildren stays in DOM order when
+            // re-appending an already-attached child.
+            mMergeableChildren.remove(element);
+            boolean forceStoreOrigin = defaultOriginFileType != mOriginFileType;
+            mMergeableChildren.put(
+                    element,
+                    new XmlElement(element, mDocument, defaultOriginFileType, forceStoreOrigin));
         }
         return nodeBeingAppended;
     }
@@ -1239,7 +1369,7 @@ public class XmlElement extends OrphanXmlElement {
         // documents (including disallowed library tools:* merge directives and removal markers)
         // and record matching actions before attaching the imported node.
         recordAndFilterAddedSubtree(elementToBeAdded, importedElement, mergingReport, true);
-        appendChild(importedElement);
+        appendChild(importedElement, elementToBeAdded.mOriginFileType);
 
         // also adopt the child's comments if any.
         for (Node comment : comments) {
@@ -1255,6 +1385,12 @@ public class XmlElement extends OrphanXmlElement {
             @NotNull Element importedElement,
             @NotNull MergingReport.Builder mergingReport,
             boolean recordActions) {
+        if (sourceElement.mOriginFileType != mDocument.getFileType()) {
+            importedElement.setUserData(
+                    mDocument.getOriginFileTypeUserDataKey(),
+                    sourceElement.mOriginFileType,
+                    ORIGIN_FILE_TYPE_USER_DATA_HANDLER);
+        }
         boolean isLibrary = sourceElement.getDocument().getFileType() == XmlDocument.Type.LIBRARY;
         boolean forceMergeNodeOp =
                 isLibrary && !isLibraryNodeOperationAllowed(sourceElement.getType());
@@ -1321,6 +1457,13 @@ public class XmlElement extends OrphanXmlElement {
                 }
                 importedElement.removeChild(importedChild);
             } else {
+                if (sourceChild.mOriginFileType != sourceElement.mOriginFileType
+                        && sourceChild.mOriginFileType == mDocument.getFileType()) {
+                    importedChild.setUserData(
+                            mDocument.getOriginFileTypeUserDataKey(),
+                            sourceChild.mOriginFileType,
+                            ORIGIN_FILE_TYPE_USER_DATA_HANDLER);
+                }
                 recordAndFilterAddedSubtree(
                         sourceChild, importedChild, mergingReport, recordCurrentAndChildren);
             }
@@ -1505,8 +1648,7 @@ public class XmlElement extends OrphanXmlElement {
     }
 
     private static Optional<String> checkAttributes(
-            @NotNull XmlElement expected,
-            @NotNull XmlElement actual) {
+            @NotNull XmlElement expected, @NotNull XmlElement actual) {
 
         for (XmlAttribute expectedAttr : expected.getAttributes()) {
             NodeName attributeName = expectedAttr.getName();
@@ -1541,7 +1683,12 @@ public class XmlElement extends OrphanXmlElement {
             if (node instanceof Element) {
                 XmlElement xmlElement =
                         Optional.ofNullable(mMergeableChildren.get(node))
-                                .orElseGet(() -> new XmlElement((Element) node, mDocument));
+                                .orElseGet(
+                                        () ->
+                                                new XmlElement(
+                                                        (Element) node,
+                                                        mDocument,
+                                                        mOriginFileType));
                 mergeableNodes.put(xmlElement.getXml(), xmlElement);
             }
         }
@@ -1570,7 +1717,7 @@ public class XmlElement extends OrphanXmlElement {
     /** Creates and return deep clone of an XML element */
     public XmlElement clone() {
         Element node = (Element) getXml().cloneNode(true);
-        return new XmlElement(node, getDocument());
+        return new XmlElement(node, getDocument(), mOriginFileType);
     }
 
     public Map<String, List<XmlElement>> getChildrenByTypeAndKey() {

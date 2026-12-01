@@ -5554,6 +5554,169 @@ public class ManifestMerger2SmallTest {
                                                                         + " manifest if needed.")));
     }
 
+    @Test
+    public void testManifestDocumentProviderCachedLibraryOriginProvenanceAndNoMutation()
+            throws Exception {
+        String libMainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".LibMainActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String libOverlayXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <application>\n"
+                        + "        <service android:name=\".LibOverlayService\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String appMainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".AppActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String appNoApplicationXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app2\" />";
+
+        File libMainFile = TestUtils.inputAsFile("cachedOriginLibMain", libMainXml);
+        File libOverlayFile = TestUtils.inputAsFile("cachedOriginLibOverlay", libOverlayXml);
+        File appMainFile = TestUtils.inputAsFile("cachedOriginAppMain", appMainXml);
+        File appNoAppFile = TestUtils.inputAsFile("cachedOriginAppNoApp", appNoApplicationXml);
+
+        // First merge the in-project library module as its own LIBRARY merge (producing a merged
+        // DOM whose elements have MAIN and OVERLAY provenance from the library's own merge).
+        MergingReport libReport =
+                ManifestMerger2.newMerger(
+                                libMainFile, new MockLog(), ManifestMerger2.MergeType.LIBRARY)
+                        .addFlavorAndBuildTypeManifest(libOverlayFile)
+                        .merge();
+        assertTrue(libReport.getResult().isSuccess());
+        XmlDocument libMergedDoc = libReport.getMergedXmlDocument(MergedManifestKind.MERGED);
+        Document cachedLibDom = libMergedDoc.getXml();
+
+        ManifestMerger2.ManifestDocumentProvider provider =
+                file ->
+                        libMainFile.toPath().equals(file.toPath())
+                                ? java.util.Optional.of(cachedLibDom)
+                                : java.util.Optional.empty();
+
+        // Merge an app that declares <application> using the cached library DOM directly.
+        MergingReport appReport =
+                ManifestMerger2.newMerger(
+                                appMainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":cached-lib", libMainFile)
+                        .withManifestDocumentProvider(provider)
+                        .merge();
+        assertTrue(appReport.getResult().isSuccess());
+        XmlDocument appMergedDoc = appReport.getMergedXmlDocument(MergedManifestKind.MERGED);
+
+        XmlElement appElem =
+                appMergedDoc
+                        .getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement appAct =
+                appElem.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.app.AppActivity")
+                        .orElseThrow();
+        XmlElement libAct =
+                appElem.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.lib.LibMainActivity")
+                        .orElseThrow();
+        XmlElement libSvc =
+                appElem.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.SERVICE,
+                                "com.example.lib.LibOverlayService")
+                        .orElseThrow();
+
+        assertEquals(XmlDocument.Type.MAIN, appAct.getOriginFileType());
+        assertTrue(appAct.isAppOwnedComponent());
+        assertEquals(XmlDocument.Type.LIBRARY, libAct.getOriginFileType());
+        assertFalse(libAct.isAppOwnedComponent());
+        assertEquals(XmlDocument.Type.LIBRARY, libSvc.getOriginFileType());
+        assertFalse(libSvc.isAppOwnedComponent());
+
+        // Provenance must also survive resetRootNode() and clone() on the merged app document.
+        appMergedDoc.resetRootNode();
+        XmlElement clonedAppRoot = appMergedDoc.getRootNode().clone();
+        XmlElement clonedAppElem =
+                clonedAppRoot
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertTrue(
+                clonedAppElem
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.app.AppActivity")
+                        .orElseThrow()
+                        .isAppOwnedComponent());
+        assertFalse(
+                clonedAppElem
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.lib.LibMainActivity")
+                        .orElseThrow()
+                        .isAppOwnedComponent());
+        assertFalse(
+                clonedAppElem
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.SERVICE,
+                                "com.example.lib.LibOverlayService")
+                        .orElseThrow()
+                        .isAppOwnedComponent());
+
+        // Also test when the library contributes the entire <application> subtree.
+        MergingReport app2Report =
+                ManifestMerger2.newMerger(
+                                appNoAppFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":cached-lib", libMainFile)
+                        .withManifestDocumentProvider(provider)
+                        .merge();
+        assertTrue(app2Report.getResult().isSuccess());
+        XmlDocument app2MergedDoc = app2Report.getMergedXmlDocument(MergedManifestKind.MERGED);
+        XmlElement app2Elem =
+                app2MergedDoc
+                        .getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertEquals(XmlDocument.Type.LIBRARY, app2Elem.getOriginFileType());
+        assertFalse(
+                app2Elem.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.lib.LibMainActivity")
+                        .orElseThrow()
+                        .isAppOwnedComponent());
+        assertFalse(
+                app2Elem.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.SERVICE,
+                                "com.example.lib.LibOverlayService")
+                        .orElseThrow()
+                        .isAppOwnedComponent());
+
+        // The cached library XmlDocument's own provenance must remain untouched.
+        libMergedDoc.resetRootNode();
+        XmlElement cachedLibApp =
+                libMergedDoc
+                        .getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertEquals(
+                XmlDocument.Type.MAIN,
+                cachedLibApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.example.lib.LibMainActivity")
+                        .orElseThrow()
+                        .getOriginFileType());
+        assertEquals(
+                XmlDocument.Type.OVERLAY,
+                cachedLibApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.SERVICE,
+                                "com.example.lib.LibOverlayService")
+                        .orElseThrow()
+                        .getOriginFileType());
+    }
+
     public static void validateFeatureName(
             ManifestMerger2.Invoker invoker, String featureName, boolean isValid) throws Exception {
         invoker.setFeatureName(featureName);

@@ -45,6 +45,7 @@ import org.xml.sax.SAXParseException;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringReader;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -2527,6 +2528,413 @@ public class XmlDocumentTest extends TestCase {
                 provider.getNodeByTypeAndKey(
                                 ManifestModel.NodeTypes.META_DATA, "com.example.lib.META")
                         .isPresent());
+    }
+
+    public void testClonePreservesMergedLibraryDescendantProvenance()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".MainAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.thirdparty.lib.LibAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement clonedRoot = merged.getRootNode().clone();
+        XmlElement clonedApp =
+                clonedRoot
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement clonedMainAct =
+                clonedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.MainAct")
+                        .orElseThrow();
+        XmlElement clonedLibAct =
+                clonedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibAct")
+                        .orElseThrow();
+        assertTrue(clonedMainAct.isAppOwnedComponent());
+        assertFalse(clonedLibAct.isAppOwnedComponent());
+    }
+
+    public void
+            testPostValidatorReOrderApplicationExpandsPlaceholderActivityNameAndKeepsProvenance()
+                    throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <application android:label=\"Minimal\">\n"
+                        + "        <activity android:name=\"${MyName}\""
+                        + " android:exported=\"true\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.thirdparty.lib.LibAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "main"),
+                        main,
+                        XmlDocument.Type.MAIN,
+                        "com.example.recipes.placeholder",
+                        mModel);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        PlaceholderHandler.visit(
+                MergingReport.Record.Severity.ERROR,
+                mainDoc,
+                key -> "MyName".equals(key) ? "debugActivity" : null,
+                reportBuilder);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        PostValidator.validate(merged, reportBuilder, ImmutableList.of());
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement app =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement expandedAct =
+                app.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY,
+                                "com.example.recipes.placeholder.debugActivity")
+                        .orElseThrow();
+        assertTrue(expandedAct.isAppOwnedComponent());
+        XmlElement libAct =
+                app.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibAct")
+                        .orElseThrow();
+        assertFalse(libAct.isAppOwnedComponent());
+    }
+
+    public void testQueriesProviderIsNotAppOwnedComponent()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <queries>\n"
+                        + "        <provider android:authorities=\"com.other.provider\" />\n"
+                        + "    </queries>\n"
+                        + "    <application>\n"
+                        + "        <provider\n"
+                        + "            android:name=\".AppProvider\"\n"
+                        + "            android:authorities=\"com.victim.app.provider\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+
+        List<XmlElement> providers =
+                getAllElementsOfType(mainDoc, ManifestModel.NodeTypes.PROVIDER);
+        assertEquals(2, providers.size());
+        for (XmlElement provider : providers) {
+            String parentName = provider.getXml().getParentNode().getNodeName();
+            boolean inQueries = SdkConstants.TAG_QUERIES.equals(parentName);
+            assertEquals(!inQueries, provider.isAppOwnedComponentType());
+            assertEquals(!inQueries, provider.isAppOwnedComponent());
+            if (inQueries) {
+                // Detached/cloned <queries><provider> must not become an app-owned component.
+                XmlElement clonedQueriesProvider = provider.clone();
+                assertFalse(clonedQueriesProvider.isAppOwnedComponentType());
+                assertFalse(clonedQueriesProvider.isAppOwnedComponent());
+            }
+        }
+    }
+
+    public void testPrefixedQueriesAndApplicationProviderClassification()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <android:queries>\n"
+                        + "        <provider android:authorities=\"com.other.provider\" />\n"
+                        + "    </android:queries>\n"
+                        + "    <android:application>\n"
+                        + "        <provider\n"
+                        + "            android:name=\".AppProvider\"\n"
+                        + "            android:authorities=\"com.victim.app.provider\" />\n"
+                        + "    </android:application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+
+        List<XmlElement> providers =
+                getAllElementsOfType(mainDoc, ManifestModel.NodeTypes.PROVIDER);
+        assertEquals(2, providers.size());
+        for (XmlElement provider : providers) {
+            String parentName = provider.getXml().getParentNode().getNodeName();
+            boolean inApplication = parentName.endsWith(SdkConstants.TAG_APPLICATION);
+            assertEquals(inApplication, provider.isAppOwnedComponentType());
+            assertEquals(inApplication, provider.isAppOwnedComponent());
+        }
+    }
+
+    public void testClearNodeNamespacesAndResetRootNodePreserveOriginProvenance()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <android:activity android:name=\".MainAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.thirdparty.lib.LibAct\" />\n"
+                        + "        <android:service android:name=\"com.thirdparty.lib.LibSvc\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        merged.clearNodeNamespaces();
+
+        XmlElement app =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement mainAct =
+                app.getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.MainAct")
+                        .orElseThrow();
+        XmlElement libAct =
+                app.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibAct")
+                        .orElseThrow();
+        XmlElement libSvc =
+                app.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.SERVICE, "com.thirdparty.lib.LibSvc")
+                        .orElseThrow();
+        assertEquals(XmlDocument.Type.MAIN, mainAct.getOriginFileType());
+        assertTrue(mainAct.isAppOwnedComponent());
+        assertEquals(XmlDocument.Type.LIBRARY, libAct.getOriginFileType());
+        assertFalse(libAct.isAppOwnedComponent());
+        assertEquals(XmlDocument.Type.LIBRARY, libSvc.getOriginFileType());
+        assertFalse(libSvc.isAppOwnedComponent());
+    }
+
+    public void testAppendChildAndInsertBeforeInheritParentOriginForRawElements()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.thirdparty.lib.LibAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement libAct =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibAct")
+                        .orElseThrow();
+
+        Element appendedRaw = merged.getXml().createElement(SdkConstants.TAG_INTENT_FILTER);
+        libAct.appendChild(appendedRaw);
+        Element insertedRaw = merged.getXml().createElement(SdkConstants.TAG_INTENT_FILTER);
+        libAct.insertBefore(insertedRaw, null);
+        XmlElement addedChild = libAct.addChildElement(SdkConstants.TAG_INTENT_FILTER);
+
+        assertEquals(
+                XmlDocument.Type.LIBRARY,
+                libAct.findMergeableChild(appendedRaw).orElseThrow().getOriginFileType());
+        assertEquals(
+                XmlDocument.Type.LIBRARY,
+                libAct.findMergeableChild(insertedRaw).orElseThrow().getOriginFileType());
+        assertEquals(XmlDocument.Type.LIBRARY, addedChild.getOriginFileType());
+    }
+
+    public void testReAppendingExistingChildPreservesDomOrderAndProvenanceAcrossClone()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".MainAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.thirdparty.lib.LibAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement app =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement mainAct =
+                app.getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.MainAct")
+                        .orElseThrow();
+
+        // Re-append an already-attached child without removeChild() to move it after LibAct.
+        app.appendChild(mainAct.getXml());
+
+        List<XmlElement> children = app.getMergeableElements();
+        assertEquals(2, children.size());
+        assertEquals("com.thirdparty.lib.LibAct", children.get(0).getKey());
+        assertEquals("com.victim.app.MainAct", children.get(1).getKey());
+
+        XmlElement clonedApp = app.clone();
+        XmlElement clonedMainAct =
+                clonedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.MainAct")
+                        .orElseThrow();
+        XmlElement clonedLibAct =
+                clonedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibAct")
+                        .orElseThrow();
+        assertTrue(clonedMainAct.isAppOwnedComponent());
+        assertFalse(clonedLibAct.isAppOwnedComponent());
+    }
+
+    public void testLoadingExternalDocumentDoesNotMutateUserDataOrInheritStaleProvenance()
+            throws ParserConfigurationException, SAXException, IOException {
+        String libMain =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".LibMainAct\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String libOverlay =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <application>\n"
+                        + "        <service android:name=\".LibOverlaySvc\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument libMainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "libMain"), libMain);
+        XmlDocument libOverlayDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "libOverlay"),
+                        libOverlay,
+                        XmlDocument.Type.OVERLAY,
+                        "com.thirdparty.lib",
+                        mModel);
+        MergingReport.Builder libMergeReport = new MergingReport.Builder(mLogger);
+        XmlDocument mergedLib =
+                libOverlayDoc.merge(libMainDoc, libMergeReport, () -> {}).orElseThrow();
+        assertFalse(libMergeReport.hasErrors());
+
+        // Wrap mergedLib's DOM elements in proxies that fail if setUserData() is called.
+        Element readOnlyRoot = createNoSetUserDataElementProxy(mergedLib.getRootNode().getXml());
+        XmlDocument wrappedAsLibrary =
+                new XmlDocument(
+                        TestUtils.sourceFile(getClass(), "cachedLib"),
+                        new ManifestMerger2.SelectorResolver(),
+                        key -> null,
+                        readOnlyRoot,
+                        XmlDocument.Type.LIBRARY,
+                        "com.thirdparty.lib",
+                        mModel,
+                        new MergingReport.Builder(mLogger));
+
+        XmlElement wrappedApp =
+                wrappedAsLibrary
+                        .getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement wrappedAct =
+                wrappedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibMainAct")
+                        .orElseThrow();
+        XmlElement wrappedSvc =
+                wrappedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.SERVICE, "com.thirdparty.lib.LibOverlaySvc")
+                        .orElseThrow();
+
+        assertEquals(XmlDocument.Type.LIBRARY, wrappedAsLibrary.getRootNode().getOriginFileType());
+        assertEquals(XmlDocument.Type.LIBRARY, wrappedAct.getOriginFileType());
+        assertFalse(wrappedAct.isAppOwnedComponent());
+        assertEquals(XmlDocument.Type.LIBRARY, wrappedSvc.getOriginFileType());
+        assertFalse(wrappedSvc.isAppOwnedComponent());
+    }
+
+    private static Element createNoSetUserDataElementProxy(Element delegate) {
+        return (Element)
+                Proxy.newProxyInstance(
+                        Element.class.getClassLoader(),
+                        new Class<?>[] {Element.class},
+                        (proxy, method, args) -> {
+                            if ("setUserData".equals(method.getName())) {
+                                throw new AssertionError(
+                                        "Unexpected setUserData() mutation on external DOM"
+                                                + " element: "
+                                                + delegate.getTagName());
+                            }
+                            if ("getChildNodes".equals(method.getName())) {
+                                NodeList rawList = delegate.getChildNodes();
+                                return (NodeList)
+                                        Proxy.newProxyInstance(
+                                                NodeList.class.getClassLoader(),
+                                                new Class<?>[] {NodeList.class},
+                                                (listProxy, listMethod, listArgs) -> {
+                                                    Object result =
+                                                            listMethod.invoke(rawList, listArgs);
+                                                    if ("item".equals(listMethod.getName())
+                                                            && result instanceof Element) {
+                                                        return createNoSetUserDataElementProxy(
+                                                                (Element) result);
+                                                    }
+                                                    return result;
+                                                });
+                            }
+                            return method.invoke(delegate, args);
+                        });
     }
 
     private static List<XmlElement> getAllElementsOfType(

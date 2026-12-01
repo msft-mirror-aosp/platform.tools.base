@@ -51,6 +51,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -67,6 +68,9 @@ public class XmlDocument {
 
     private static final String DEFAULT_SDK_VERSION = "1";
     private static final int INVALID_SDK_VERSION = -1;
+    private static final AtomicLong NEXT_ORIGIN_FILE_TYPE_USER_DATA_KEY_ID = new AtomicLong();
+    private static final String ORIGIN_FILE_TYPE_USER_DATA_KEY_PREFIX =
+            XmlElement.class.getName() + ".originFileType#";
 
     /**
      * Clones and transforms an XML document.
@@ -116,6 +120,15 @@ public class XmlDocument {
     private boolean mIgnoreLibraryInstrumentation;
     @NotNull private final DocumentModel<ManifestModel.NodeTypes> mModel;
     @NotNull private final MergingReport.Builder mReportBuilder;
+
+    // Per-XmlDocument userData key so stored element provenance cannot leak across distinct
+    // XmlDocuments sharing or reusing the same underlying DOM Document (e.g. cached library
+    // manifests supplied by ManifestDocumentProvider).
+    @NotNull
+    private final String mOriginFileTypeUserDataKey =
+            ORIGIN_FILE_TYPE_USER_DATA_KEY_PREFIX
+                    + NEXT_ORIGIN_FILE_TYPE_USER_DATA_KEY_ID.getAndIncrement();
+
     @NotNull public Map<Element, NodeOperationType> originalNodeOperation = new HashMap<>();
 
     public XmlDocument(
@@ -145,6 +158,11 @@ public class XmlDocument {
     @NotNull
     public Type getFileType() {
         return mType;
+    }
+
+    @NotNull
+    String getOriginFileTypeUserDataKey() {
+        return mOriginFileTypeUserDataKey;
     }
 
     void setIgnoreLibraryInstrumentation(boolean ignoreLibraryInstrumentation) {
