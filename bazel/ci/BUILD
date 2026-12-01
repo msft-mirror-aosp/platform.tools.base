@@ -195,6 +195,15 @@ py_binary(
 )
 
 py_test(
+    name = "bazel_test",
+    srcs = ["bazel_test.py"],
+    deps = [
+        ":bazel",
+        "@absl-py//absl/testing:absltest",
+    ],
+)
+
+py_test(
     name = "ci_test",
     srcs = ["ci_test.py"],
     deps = [

@@ -120,9 +120,9 @@ def make_build_env(
     dist_dir = tempfile.mkdtemp('dist-dir')
   tmp_dir = os.environ.get("TMPDIR", "")
   bazel_path = os.path.normpath(bazel_path)
-  # Assuming the workspace root is the name of the branch.
-  # Ideally, buildbot provides a concerete environment variable.
-  branch = workspace_dir.split("/")[-1]
+  # Prefer the explicit branch name passed from Busytown configs; fall back to
+  # the workspace root directory name for local runs or older branch configs.
+  branch = os.environ.get("BUILD_BRANCH_NAME") or workspace_dir.split("/")[-1]
   if is_studio_only_release is None:
     match = None
     with open(os.path.join(workspace_dir, "tools/base/common/release_version.bzl")) as f:
