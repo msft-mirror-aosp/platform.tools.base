@@ -171,6 +171,12 @@ enum class BooleanOption(
     false,
     ApiStage.Experimental,
   ),
+  /**
+   * Ignores the R8 major-version compatibility check when specifying a custom R8 version via `android.r8.versionOverride` or `android { r8
+   * { version = ... } }` in `settings.gradle`, allowing cross-major overrides without failing at configuration time (builds may still fail
+   * at execution time due to binary incompatibility).
+   */
+  R8_IGNORE_VERSION_COMPATIBILITY_CHECK("android.r8.ignoreVersionCompatibilityCheck", false, ApiStage.Experimental),
   /** If the user has not specified a minAgpVersion in the aarMetadata DSL, we will infer it based on the compileSdk version. */
   AUTO_ENCODE_MINIMUM_AGP_VERSION_IN_AAR_METADATA(
     "android.aar.metadata.autoEncodeMinAgpVersion",

@@ -25,8 +25,8 @@ interface SettingsR8 {
    * The version of the R8 compiler to use, resolved from the project's configured repositories as `com.android.tools:r8:<version>`.
    *
    * If set, overrides the default R8 version shipped with the Android Gradle Plugin (and takes precedence over the
-   * `android.r8.versionOverride` Gradle property). The specified version must not be older than the R8 version shipped with this version of
-   * the Android Gradle Plugin.
+   * `android.r8.versionOverride` Gradle property). The specified version must share the same major version as the R8 version shipped with
+   * AGP; set `android.r8.ignoreVersionCompatibilityCheck=true` to bypass this check (may fail at execution time if binary incompatible).
    */
   @get:Incubating @set:Incubating var version: String?
 }
