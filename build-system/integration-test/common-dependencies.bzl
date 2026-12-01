@@ -69,27 +69,6 @@ KGP_2_3_10 = [
     "@maven//:org.jetbrains.kotlin.multiplatform.org.jetbrains.kotlin.multiplatform.gradle.plugin_2.3.10",
 ]
 
-KGP_2_3_21 = [
-    "@maven//:org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.3.21",
-    "@maven//:org.jetbrains.kotlin.android.org.jetbrains.kotlin.android.gradle.plugin_2.3.21",
-    "@maven//:org.jetbrains.kotlin.jvm.org.jetbrains.kotlin.jvm.gradle.plugin_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-build-tools-impl_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-compiler_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-gradle-plugin_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-reflect_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-script-runtime_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-stdlib_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-build-tools-compat_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-scripting-compiler-embeddable_2.3.21",
-    "@maven//:org.jetbrains.kotlin.multiplatform.org.jetbrains.kotlin.multiplatform.gradle.plugin_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-test_2.3.21",
-    "@maven//:org.jetbrains.kotlin.kotlin-test-junit_2.3.21",
-]
-
 KGP_2_4_0 = [
     "@maven//:org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.4.0",
     "@maven//:org.jetbrains.kotlin.android.org.jetbrains.kotlin.android.gradle.plugin_2.4.0",
