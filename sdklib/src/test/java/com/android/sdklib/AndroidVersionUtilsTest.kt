@@ -91,6 +91,23 @@ class AndroidVersionUtilsTest {
       AndroidVersion(99, "Foo").getApiNameAndDetails(includeReleaseName = true, includeCodeName = true),
     )
 
+    assertEquals(
+      NameDetails("API Canary Preview", "20261004"),
+      AndroidVersion(36, 1).withCanaryNumber(20261004).getApiNameAndDetails(includeReleaseName = true, includeCodeName = true),
+    )
+
+    assertEquals(
+      NameDetails("API 37.2-beta3", null),
+      AndroidVersion(37, 2).withBetaNumber(3).getApiNameAndDetails(includeReleaseName = true, includeCodeName = true),
+    )
+
+    assertEquals(
+      NameDetails("API 37.2-beta3", null),
+      AndroidVersion(37, 2, "CinnamonBun", null, true)
+        .withBetaNumber(3)
+        .getApiNameAndDetails(includeReleaseName = true, includeCodeName = true, includeMinorVersion = false),
+    )
+
     // Future: if we don't have a name, don't include "null" as a name
     assertEquals(NameDetails("API 500.0", null), AndroidVersion(500).getApiNameAndDetails())
     assertEquals(NameDetails("API 500.0 ext. 12", null), AndroidVersion(500).withExtensionLevel(12).getApiNameAndDetails())
@@ -124,6 +141,20 @@ class AndroidVersionUtilsTest {
     )
 
     assertEquals("API Foo Preview", AndroidVersion(99, "Foo").getFullApiName(includeReleaseName = true, includeCodeName = true))
+    assertEquals(
+      "API Canary Preview (20261004)",
+      AndroidVersion(36, 1).withCanaryNumber(20261004).getFullApiName(includeReleaseName = true, includeCodeName = true),
+    )
+    assertEquals(
+      "API 37.2-beta3",
+      AndroidVersion(37, 2).withBetaNumber(3).getFullApiName(includeReleaseName = true, includeCodeName = true),
+    )
+    assertEquals(
+      "API 37.2-beta3",
+      AndroidVersion(37, 2, "DEV", null, true)
+        .withBetaNumber(3)
+        .getFullApiName(includeReleaseName = true, includeCodeName = true, includeMinorVersion = false),
+    )
   }
 
   @Test
@@ -185,6 +216,23 @@ class AndroidVersionUtilsTest {
       AndroidVersion(99, "Foo").getReleaseNameAndDetails(includeApiLevel = true, includeCodeName = true),
     )
 
+    assertEquals(
+      NameDetails("Android Preview", "Canary 20261004"),
+      AndroidVersion(36, 1).withCanaryNumber(20261004).getReleaseNameAndDetails(includeApiLevel = false, includeCodeName = true),
+    )
+
+    assertEquals(
+      NameDetails("Android Preview", "API 37.2-beta3"),
+      AndroidVersion(37, 2).withBetaNumber(3).getReleaseNameAndDetails(includeApiLevel = false, includeCodeName = true),
+    )
+
+    assertEquals(
+      NameDetails("Android Preview", "API 37.2-beta3"),
+      AndroidVersion(37, 2, "CinnamonBun", null, true)
+        .withBetaNumber(3)
+        .getReleaseNameAndDetails(includeApiLevel = true, includeCodeName = true),
+    )
+
     // Future: if we don't have a name, don't include "null" as a name
     assertEquals(NameDetails("Android API 500.0", null), AndroidVersion(500).getReleaseNameAndDetails())
     assertEquals(NameDetails("Android API 500.0", null), AndroidVersion(500).withExtensionLevel(12).getReleaseNameAndDetails())
@@ -229,5 +277,21 @@ class AndroidVersionUtilsTest {
     assertEquals("Android API 99.1", AndroidVersion(99, 1).getFullReleaseName(includeApiLevel = true, includeCodeName = true))
 
     assertEquals("Android Foo Preview", AndroidVersion(99, "Foo").getFullReleaseName(includeApiLevel = true, includeCodeName = true))
+    assertEquals(
+      "Android Preview (Canary 20261004)",
+      AndroidVersion(36, 1).withCanaryNumber(20261004).getFullReleaseName(includeApiLevel = false, includeCodeName = true),
+    )
+    assertEquals(
+      "Android Preview (API 37.2-beta3)",
+      AndroidVersion(37, 2).withBetaNumber(3).getFullReleaseName(includeApiLevel = false, includeCodeName = true),
+    )
+    assertEquals(
+      "Android Preview (API 37.2-beta3)",
+      AndroidVersion(37, 2, "DEV", null, true).withBetaNumber(3).getFullReleaseName(includeApiLevel = false, includeCodeName = true),
+    )
+    assertEquals(
+      "Android Preview (API 38.0-beta1)",
+      AndroidVersion(38, 0).withBetaNumber(1).getFullReleaseName(includeApiLevel = false, includeCodeName = true),
+    )
   }
 }

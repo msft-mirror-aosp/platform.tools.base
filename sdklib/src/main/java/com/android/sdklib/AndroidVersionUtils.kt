@@ -29,9 +29,10 @@ data class NameDetails(val name: String, val details: String?)
 /**
  * Returns the API name, and optionally includes the marketing version and codename.
  *
- * For preview versions, returns the codename only (since no API level or release name has been set at that time). The string will look
- * like:
+ * For preview versions, the string will look like:
  * - API Tiramisu Preview
+ * - API Canary Preview (20261004)
+ * - API 37.2-beta3
  *
  * For non-preview versions, the rendering will look like:
  * - API 33 (includeReleaseName == false, includeCodeName == false)
@@ -66,9 +67,10 @@ fun AndroidVersion.getFullApiName(
 /**
  * Returns a NameDetails containing the API level and extension as "name", and the marketing version and/or the codename as "details".
  *
- * For preview versions, returns the codename only (since no API level or release name has been set at that time). The string will look
- * like:
- * - API Tiramisu Preview
+ * For preview versions, the returned NameDetails will look like:
+ * - API Tiramisu Preview / null
+ * - API Canary Preview / 20261004
+ * - API 37.2-beta3 / null
  *
  * For non-preview versions, the rendering will look like this:
  * - API 33 / null (includeReleaseName == false, includeCodeName == false)
@@ -94,6 +96,14 @@ fun AndroidVersion.getApiNameAndDetails(
   includeMinorVersion: Boolean = true,
 ): NameDetails {
   // See http://source.android.com/source/build-numbers.html
+
+  if (canaryNumber != null) {
+    return NameDetails("API Canary Preview", canaryNumber.toString())
+  }
+
+  if (betaNumber != null) {
+    return NameDetails("API $apiStringWithoutExtension", null)
+  }
 
   if (codename != null) {
     return NameDetails("API $codename Preview", null)
@@ -164,9 +174,10 @@ fun AndroidVersion.getApiNameAndDetails(
 /**
  * Returns the Android release name, and optionally the API level and/or codename.
  *
- * For preview versions, returns the codename only (since no API level or release name has been set at that time). The string will look
- * like:
+ * For preview versions, the string will look like:
  * - Android Tiramisu Preview
+ * - Android Preview (Canary 20261004)
+ * - Android Preview (API 37.2-beta3)
  *
  * For non-previews, the rendering will look like:
  * - Android 12.0
@@ -200,9 +211,10 @@ fun AndroidVersion.getFullReleaseName(includeApiLevel: Boolean = false, includeC
 /**
  * Returns a NameDetails containing the Android release as "name", and the API level and/or codename as "details".
  *
- * For preview versions, returns the codename only (since no API level or release name has been set at that time). The returned NameDetails
- * will look like:
+ * For preview versions, the returned NameDetails will look like:
  * - Android Tiramisu Preview / null
+ * - Android Preview / Canary 20261004
+ * - Android Preview / API 37.2-beta3
  *
  * For non-preview versions, the returned NameDetails will look like:
  * - Android 12.0 / null
@@ -225,6 +237,14 @@ fun AndroidVersion.getFullReleaseName(includeApiLevel: Boolean = false, includeC
  */
 fun AndroidVersion.getReleaseNameAndDetails(includeApiLevel: Boolean = false, includeCodeName: Boolean = false): NameDetails {
   // See http://source.android.com/source/build-numbers.html
+
+  if (canaryNumber != null) {
+    return NameDetails("Android Preview", "Canary $canaryNumber")
+  }
+
+  if (betaNumber != null) {
+    return NameDetails("Android Preview", "API $apiStringWithoutExtension")
+  }
 
   if (codename != null) {
     return NameDetails("Android $codename Preview", null)
