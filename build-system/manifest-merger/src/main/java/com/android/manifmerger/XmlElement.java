@@ -674,6 +674,9 @@ public class XmlElement extends OrphanXmlElement {
         } else {
             // record rejection of the lower priority node's children .
             for (XmlElement lowerPriorityChild : lowerPriorityNode.getMergeableElements()) {
+                if (lowerPriorityChild.isIgnoredLibraryInstrumentation()) {
+                    continue;
+                }
                 mergingReport
                         .getActionRecorder()
                         .recordNodeAction(this, Actions.ActionType.REJECTED, lowerPriorityChild);
@@ -770,6 +773,11 @@ public class XmlElement extends OrphanXmlElement {
     @NotNull
     public ImmutableList<XmlElement> getMergeableElements() {
         return ImmutableList.copyOf(mMergeableChildren.values());
+    }
+
+    boolean isIgnoredLibraryInstrumentation() {
+        return isA(ManifestModel.NodeTypes.INSTRUMENTATION)
+                && getDocument().isIgnoreLibraryInstrumentation();
     }
 
     /**
@@ -1029,6 +1037,10 @@ public class XmlElement extends OrphanXmlElement {
         // See if the lowerPriorityChild's XmlDocument.Type is mergeable. For example, <dist:module>
         // elements are only mergeable from OVERLAY or MAIN types, not LIBRARY types.
         if (!lowerPriorityChild.getType().canMergeWithLowerPriority(lowerPriorityChild)) {
+            return true;
+        }
+
+        if (lowerPriorityChild.isIgnoredLibraryInstrumentation()) {
             return true;
         }
 
@@ -1297,6 +1309,7 @@ public class XmlElement extends OrphanXmlElement {
             Element importedChild = importedChildren.get(i);
             boolean isDisallowedLibraryRemoval = isLibraryDisallowedNodeRemovalElement(sourceChild);
             if (isDisallowedLibraryRemoval
+                    || sourceChild.isIgnoredLibraryInstrumentation()
                     || sourceChild.getType().getMergeType() == MergeType.IGNORE
                     || !sourceChild.getType().canMergeWithLowerPriority(sourceChild)) {
                 if (isDisallowedLibraryRemoval) {
@@ -1561,6 +1574,7 @@ public class XmlElement extends OrphanXmlElement {
 
     public Map<String, List<XmlElement>> getChildrenByTypeAndKey() {
         return getMergeableElements().stream()
+                .filter(child -> !child.isIgnoredLibraryInstrumentation())
                 .collect(
                         Collectors.groupingBy(
                                 child -> child.getType() + child.getKey(),

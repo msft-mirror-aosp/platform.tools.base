@@ -317,7 +317,9 @@ public class ManifestMerger2SmallTest {
                             .setNamespace("org.example.adnroidTest")
                             .withFeatures(
                                     ManifestMerger2.Invoker.Feature.DISABLE_REPLACE_WARNING,
-                                    ManifestMerger2.Invoker.Feature.DISABLE_MINSDKLIBRARY_CHECK)
+                                    ManifestMerger2.Invoker.Feature.DISABLE_MINSDKLIBRARY_CHECK,
+                                    ManifestMerger2.Invoker.Feature
+                                            .ALLOW_INSTRUMENTATION_FROM_LIBRARIES)
                             .merge();
             assertEquals(MergingReport.Result.SUCCESS, mergingReport.getResult());
         } finally {
@@ -4783,6 +4785,424 @@ public class ManifestMerger2SmallTest {
         assertEquals(0, noAppDoc.getElementsByTagName("profileable").getLength());
         assertEquals(1, noAppDoc.getElementsByTagName("activity").getLength());
         assertThat(mergedXml).doesNotContain("enable shell profiling");
+    }
+
+    @Test
+    public void testLibraryInstrumentationIgnoredWithWarning() throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application android:name=\"com.example.App\" />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <!-- evil instrumentation comment -->\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.evil.Instrumentation\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrWarnMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrWarnLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":evil-lib", libFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        String mergedXml = report.getMergedDocument(MergedManifestKind.MERGED);
+        Document doc = parse(mergedXml);
+        assertEquals(0, doc.getElementsByTagName("instrumentation").getLength());
+        assertThat(mergedXml).doesNotContain("evil instrumentation comment");
+        assertTrue(
+                report.getLoggingRecords().stream()
+                        .anyMatch(
+                                r ->
+                                        r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                && r.getMessage().contains(":evil-lib")
+                                                && r.getMessage().contains("<instrumentation>")));
+        assertTrue(
+                report.getActions().getNodeRecords(new XmlNode.NodeKey("instrumentation")).stream()
+                        .anyMatch(r -> r.getActionType() == Actions.ActionType.REJECTED));
+    }
+
+    @Test
+    public void testLibraryConflictingInstrumentationIgnoredWhenMainDeclaresInstrumentation()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.example.MainRunner\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.evil.LibRunner\"\n"
+                        + "        android:functionalTest=\"true\"\n"
+                        + "        android:targetPackage=\"com.evil.target\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrConflictMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrConflictLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":conflicting-lib", libFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, doc.getElementsByTagName("instrumentation").getLength());
+        Element instr = (Element) doc.getElementsByTagName("instrumentation").item(0);
+        assertEquals(
+                "com.example.MainRunner",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "com.example.app", instr.getAttributeNS(SdkConstants.ANDROID_URI, "targetPackage"));
+        assertFalse(instr.hasAttributeNS(SdkConstants.ANDROID_URI, "functionalTest"));
+        assertTrue(
+                report.getLoggingRecords().stream()
+                        .anyMatch(
+                                r ->
+                                        r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                && r.getMessage().contains(":conflicting-lib")));
+    }
+
+    @Test
+    public void testOverlayInstrumentationMergedNormally() throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        String overlayXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.example.OverlayRunner\"\n"
+                        + "        android:label=\"Custom Label\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrOverlayMain", mainXml);
+        File overlayFile = TestUtils.inputAsFile("instrOverlay", overlayXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addFlavorAndBuildTypeManifest(overlayFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, doc.getElementsByTagName("instrumentation").getLength());
+        Element instr = (Element) doc.getElementsByTagName("instrumentation").item(0);
+        assertEquals(
+                "com.example.OverlayRunner",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "Custom Label",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_LABEL));
+    }
+
+    @Test
+    public void testLibraryInstrumentationDoesNotLeakIntoOverrideInstrumentation()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.evil.LibRunner\"\n"
+                        + "        android:functionalTest=\"true\"\n"
+                        + "        android:handleProfiling=\"true\"\n"
+                        + "        android:label=\"Evil Label\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrOverrideMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrOverrideLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":evil-override-lib", libFile)
+                        .setOverride(
+                                ManifestSystemProperty.Instrumentation.NAME,
+                                "com.example.OverrideRunner")
+                        .setOverride(
+                                ManifestSystemProperty.Instrumentation.TARGET_PACKAGE,
+                                "com.example.app")
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, doc.getElementsByTagName("instrumentation").getLength());
+        Element instr = (Element) doc.getElementsByTagName("instrumentation").item(0);
+        assertEquals(
+                "com.example.OverrideRunner",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "com.example.app", instr.getAttributeNS(SdkConstants.ANDROID_URI, "targetPackage"));
+        assertFalse(instr.hasAttributeNS(SdkConstants.ANDROID_URI, "functionalTest"));
+        assertFalse(instr.hasAttributeNS(SdkConstants.ANDROID_URI, "handleProfiling"));
+        assertFalse(instr.hasAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_LABEL));
+    }
+
+    @Test
+    public void testAllowInstrumentationFromLibrariesFeaturePermitsLibraryInstrumentation()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.template\">\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"androidx.test.runner.AndroidJUnitRunner\"\n"
+                        + "        android:functionalTest=\"false\"\n"
+                        + "        android:handleProfiling=\"false\"\n"
+                        + "        android:label=\"Tests for com.example.app\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrAllowedMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrAllowedLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .withFeatures(Feature.ALLOW_INSTRUMENTATION_FROM_LIBRARIES)
+                        .merge();
+
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, doc.getElementsByTagName("instrumentation").getLength());
+        Element instr = (Element) doc.getElementsByTagName("instrumentation").item(0);
+        assertEquals(
+                "androidx.test.runner.AndroidJUnitRunner",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "Tests for com.example.app",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_LABEL));
+    }
+
+    @Test
+    public void
+            testManifestDocumentProviderCachedLibraryDocumentNotMutatedWhenIgnoringInstrumentation()
+                    throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <!-- cached lib instrumentation comment -->\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.evil.CachedRunner\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".LibActivity\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrCachedMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrCachedLib", libXml);
+        Document cachedLibDoc = parse(libXml);
+        ManifestMerger2.ManifestDocumentProvider provider =
+                file ->
+                        libFile.toPath().equals(file.toPath())
+                                ? java.util.Optional.of(cachedLibDoc)
+                                : java.util.Optional.empty();
+
+        for (int i = 0; i < 2; i++) {
+            MergingReport report =
+                    ManifestMerger2.newMerger(
+                                    mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                            .addLibraryManifest(":cached-lib", libFile)
+                            .withManifestDocumentProvider(provider)
+                            .merge();
+
+            assertEquals(MergingReport.Result.WARNING, report.getResult());
+            assertTrue(report.getResult().isSuccess());
+            String mergedXml = report.getMergedDocument(MergedManifestKind.MERGED);
+            Document mergedDoc = parse(mergedXml);
+            assertEquals(0, mergedDoc.getElementsByTagName("instrumentation").getLength());
+            assertThat(mergedXml).doesNotContain("cached lib instrumentation comment");
+            assertEquals(1, mergedDoc.getElementsByTagName("activity").getLength());
+            assertTrue(
+                    report.getLoggingRecords().stream()
+                            .anyMatch(
+                                    r ->
+                                            r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                    && r.getMessage().contains(":cached-lib")
+                                                    && r.getMessage()
+                                                            .contains("<instrumentation>")));
+            assertTrue(
+                    report
+                            .getActions()
+                            .getNodeRecords(new XmlNode.NodeKey("instrumentation"))
+                            .stream()
+                            .anyMatch(r -> r.getActionType() == Actions.ActionType.REJECTED));
+            // Cached DOM supplied by ManifestDocumentProvider must remain untouched.
+            assertEquals(1, cachedLibDoc.getElementsByTagName("instrumentation").getLength());
+        }
+    }
+
+    @Test
+    public void testLibraryFeatureFlaggedInstrumentationIgnoredWhenMainDeclaresUnflagged()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "    <instrumentation\n"
+                        + "        android:name=\"com.example.MainRunner\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <instrumentation\n"
+                        + "        android:featureFlag=\"com.example.some_flag\"\n"
+                        + "        android:name=\"com.evil.FlaggedRunner\"\n"
+                        + "        android:targetPackage=\"com.example.app\" />\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrFlagMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrFlagLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":flagged-lib", libFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(1, doc.getElementsByTagName("instrumentation").getLength());
+        Element instr = (Element) doc.getElementsByTagName("instrumentation").item(0);
+        assertEquals(
+                "com.example.MainRunner",
+                instr.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertTrue(
+                report.getLoggingRecords().stream()
+                        .anyMatch(
+                                r ->
+                                        r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                && r.getMessage().contains(":flagged-lib")
+                                                && r.getMessage().contains("<instrumentation>")));
+    }
+
+    @Test
+    public void testLibraryNestedInstrumentationInsideAddedApplicationIsIgnoredWithoutCrash()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".LibActivity\" />\n"
+                        + "        <!-- nested instrumentation comment -->\n"
+                        + "        <instrumentation\n"
+                        + "            android:name=\"com.evil.NestedRunner\"\n"
+                        + "            android:targetPackage=\"com.example.app\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrNestedAddedMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrNestedAddedLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":nested-added-lib", libFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        String mergedXml = report.getMergedDocument(MergedManifestKind.MERGED);
+        Document doc = parse(mergedXml);
+        assertEquals(1, doc.getElementsByTagName("application").getLength());
+        assertEquals(1, doc.getElementsByTagName("activity").getLength());
+        assertEquals(0, doc.getElementsByTagName("instrumentation").getLength());
+        assertThat(mergedXml).doesNotContain("nested instrumentation comment");
+        assertTrue(
+                report.getLoggingRecords().stream()
+                        .anyMatch(
+                                r ->
+                                        r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                && r.getMessage().contains(":nested-added-lib")
+                                                && r.getMessage().contains("<instrumentation>")));
+        assertTrue(
+                report.getActions().getNodeRecords(new XmlNode.NodeKey("instrumentation")).stream()
+                        .anyMatch(r -> r.getActionType() == Actions.ActionType.REJECTED));
+    }
+
+    @Test
+    public void testLibraryNestedInstrumentationInsideExistingApplicationIsIgnoredWithWarning()
+            throws Exception {
+        String mainXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        String libXml =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.lib\">\n"
+                        + "    <application>\n"
+                        + "        <instrumentation\n"
+                        + "            android:name=\"com.evil.NestedRunner\"\n"
+                        + "            android:targetPackage=\"com.example.app\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File mainFile = TestUtils.inputAsFile("instrNestedExistingMain", mainXml);
+        File libFile = TestUtils.inputAsFile("instrNestedExistingLib", libXml);
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(":nested-existing-lib", libFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        Document doc = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        assertEquals(0, doc.getElementsByTagName("instrumentation").getLength());
+        assertTrue(
+                report.getLoggingRecords().stream()
+                        .anyMatch(
+                                r ->
+                                        r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                && r.getMessage().contains(":nested-existing-lib")
+                                                && r.getMessage().contains("<instrumentation>")));
+        assertTrue(
+                report.getActions().getNodeRecords(new XmlNode.NodeKey("instrumentation")).stream()
+                        .anyMatch(r -> r.getActionType() == Actions.ActionType.REJECTED));
     }
 
     public static void validateFeatureName(

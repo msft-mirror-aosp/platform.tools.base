@@ -443,6 +443,9 @@ public class ManifestMerger2 {
         }
         for (LoadedManifestInfo libraryDocument : loadedLibraryDocuments) {
             mLogger.verbose("Merging library manifest " + libraryDocument.getLocation());
+            if (!mOptionalFeatures.contains(Invoker.Feature.ALLOW_INSTRUMENTATION_FROM_LIBRARIES)) {
+                ignoreLibraryInstrumentationElements(libraryDocument, mergingReportBuilder);
+            }
             newMergedDocument = merge(xmlDocumentOptional, libraryDocument, mergingReportBuilder);
             if (!newMergedDocument.isPresent()
                     && !mOptionalFeatures.contains(Invoker.Feature.KEEP_GOING_AFTER_ERRORS)) {
@@ -1685,6 +1688,56 @@ public class ManifestMerger2 {
     }
 
     /**
+     * Marks a {@link XmlDocument.Type#LIBRARY} manifest so its {@code <instrumentation>} elements
+     * are ignored during merge without mutating its underlying DOM (which may be a cached {@link
+     * Document} from {@link ManifestDocumentProvider}), and records a warning naming the library.
+     */
+    private static void ignoreLibraryInstrumentationElements(
+            @NotNull LoadedManifestInfo libraryDocument,
+            @NotNull MergingReport.Builder mergingReportBuilder) {
+        XmlDocument xmlDocument = libraryDocument.getXmlDocument();
+        ImmutableList.Builder<XmlElement> instrumentationBuilder = ImmutableList.builder();
+        collectNodesByType(
+                xmlDocument.getRootNode(),
+                ManifestModel.NodeTypes.INSTRUMENTATION,
+                instrumentationBuilder);
+        ImmutableList<XmlElement> instrumentationElements = instrumentationBuilder.build();
+        xmlDocument.setIgnoreLibraryInstrumentation(true);
+        if (instrumentationElements.isEmpty()) {
+            return;
+        }
+        String libraryName =
+                !Strings.isNullOrEmpty(libraryDocument.getName())
+                        ? libraryDocument.getName()
+                        : libraryDocument.getLocation().getName();
+        for (XmlElement instrumentationElement : instrumentationElements) {
+            mergingReportBuilder
+                    .getActionRecorder()
+                    .recordNodeAction(instrumentationElement, Actions.ActionType.REJECTED);
+            mergingReportBuilder.addMessage(
+                    instrumentationElement,
+                    MergingReport.Record.Severity.WARNING,
+                    String.format(
+                            "Element <instrumentation> from library %1$s is ignored because"
+                                    + " libraries cannot declare <instrumentation>.",
+                            libraryName));
+        }
+    }
+
+    private static void collectNodesByType(
+            @NotNull XmlElement element,
+            @NotNull ManifestModel.NodeTypes type,
+            @NotNull ImmutableList.Builder<XmlElement> result) {
+        for (XmlElement child : element.getMergeableElements()) {
+            if (child.isA(type)) {
+                result.add(child);
+            } else {
+                collectNodesByType(child, type, result);
+            }
+        }
+    }
+
+    /**
      * This class will hold all invocation parameters for the manifest merging tool.
      *
      * <p>There are broadly three types of input to the merging tool :
@@ -1944,10 +1997,20 @@ public class ManifestMerger2 {
              * manifest triggering false warnings.
              */
             DISABLE_REPLACE_WARNING,
+
+            /**
+             * Allows {@code <instrumentation>} elements declared in {@link
+             * XmlDocument.Type#LIBRARY} manifests to be merged. By default, library {@code
+             * <instrumentation>} elements are dropped with a warning. Used by {@code
+             * ProcessTestManifest}'s intermediate merge where the AGP-generated test manifest is
+             * passed as a library input.
+             */
+            ALLOW_INSTRUMENTATION_FROM_LIBRARIES,
         }
 
         /**
          * Creates a new builder with the mandatory main manifest file.
+         *
          * @param mainManifestFile application main manifest file.
          * @param logger the logger interface to use.
          */

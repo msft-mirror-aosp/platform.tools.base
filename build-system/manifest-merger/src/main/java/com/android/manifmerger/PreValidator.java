@@ -110,6 +110,9 @@ public class PreValidator {
         // create a temporary hash map of children indexed by key to ensure key uniqueness.
         Map<NodeKey, XmlElement> childrenKeys = new HashMap<>();
         for (XmlElement childElement : xmlElement.getMergeableElements()) {
+            if (childElement.isIgnoredLibraryInstrumentation()) {
+                continue;
+            }
 
             // if this element is tagged with 'tools:node=removeAll', ensure it has no other
             // attributes.

@@ -39,6 +39,7 @@ import com.android.manifmerger.MergingReport
 import com.android.manifmerger.PlaceholderHandler
 import com.android.utils.FileUtils
 import com.android.utils.ILogger
+import com.google.common.annotations.VisibleForTesting
 import com.google.common.base.Charsets
 import com.google.common.base.Preconditions
 import com.google.common.io.Files
@@ -143,7 +144,8 @@ abstract class ProcessTestManifest : ManifestProcessorTask() {
    * @param outManifest the output location for the merged manifest
    * @param tmpDir temporary dir used for processing
    */
-  private fun mergeManifestsForTestVariant(
+  @VisibleForTesting
+  internal fun mergeManifestsForTestVariant(
     testApplicationId: String,
     namespace: String,
     minSdkVersion: String,
@@ -267,6 +269,7 @@ abstract class ProcessTestManifest : ManifestProcessorTask() {
                     disallowSdkVersionsInUsesSdkInManifest.get()
                   },
                   ManifestMerger2.Invoker.Feature.DISABLE_REPLACE_WARNING,
+                  ManifestMerger2.Invoker.Feature.ALLOW_INSTRUMENTATION_FROM_LIBRARIES,
                 )
                 .toTypedArray()
             )

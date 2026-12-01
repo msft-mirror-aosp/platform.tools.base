@@ -113,6 +113,7 @@ public class XmlDocument {
     @NotNull
     private final Type mType;
     @Nullable private final String mNamespace;
+    private boolean mIgnoreLibraryInstrumentation;
     @NotNull private final DocumentModel<ManifestModel.NodeTypes> mModel;
     @NotNull private final MergingReport.Builder mReportBuilder;
     @NotNull public Map<Element, NodeOperationType> originalNodeOperation = new HashMap<>();
@@ -144,6 +145,14 @@ public class XmlDocument {
     @NotNull
     public Type getFileType() {
         return mType;
+    }
+
+    void setIgnoreLibraryInstrumentation(boolean ignoreLibraryInstrumentation) {
+        mIgnoreLibraryInstrumentation = ignoreLibraryInstrumentation;
+    }
+
+    boolean isIgnoreLibraryInstrumentation() {
+        return mIgnoreLibraryInstrumentation;
     }
 
     @NotNull
