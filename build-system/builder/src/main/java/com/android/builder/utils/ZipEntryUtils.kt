@@ -23,13 +23,14 @@ import java.util.zip.ZipEntry
 
 /** Validates the raw zip entry name string to prevent traversal attacks. */
 fun isValidZipEntryName(name: String): Boolean {
-  return !name.contains(":") && name.split('/', '\\').none { it == ".." } && name.none { it < ' ' }
+  return !name.contains(':') && !name.contains('\\') && name.split('/').none { it == ".." } && name.none { it < ' ' }
 }
 
 /**
  * Validates the name of a zip entry to prevent directory traversal attacks (e.g., Zip-Slip).
  *
  * This function returns true if the entry is safe. It specifically rejects:
+ * - Backslashes (`\`), as the ZIP specification (4.4.17) requires forward slashes (`/`) as path separators.
  * - Traversal sequences (`..`) components.
  * - Absolute Windows paths with drives (`:`).
  * - Control characters (e.g., line feeds), which can be used for command injection.

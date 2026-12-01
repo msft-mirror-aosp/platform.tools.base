@@ -31,13 +31,18 @@ class ZipEntryUtilsTest {
     assertThat(isValidZipEntryName("./goodfile.txt")).isTrue()
     assertThat(isValidZipEntryName("../../../mybadfile.txt")).isFalse()
     assertThat(isValidZipEntryName("..\\..\\..\\mybadfile.txt")).isFalse()
+    assertThat(isValidZipEntryName("bad\\backslash\\file.txt")).isFalse()
+    assertThat(isValidZipEntryName("lib/x86\\nested/foo.so")).isFalse()
+    assertThat(isValidZipEntryName("\\Users\\victim\\file.txt")).isFalse()
     assertThat(isValidZipEntryName("C:\\mybadfile.txt")).isFalse()
     assertThat(isValidZipEntryName("mybadfile\n.txt")).isFalse()
 
     val invalidEntry = ZipEntry("../../../mybadfile.txt")
+    val invalidBackslashEntry = ZipEntry("lib/x86\\nested/foo.so")
     val validEntry = ZipEntry("good/file/path/file.txt")
     assertThat(isValidZipEntryName(validEntry)).isTrue()
     assertThat(isValidZipEntryName(invalidEntry)).isFalse()
+    assertThat(isValidZipEntryName(invalidBackslashEntry)).isFalse()
   }
 
   @Test

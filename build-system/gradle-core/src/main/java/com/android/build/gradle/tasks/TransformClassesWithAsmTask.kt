@@ -42,7 +42,9 @@ import com.android.build.gradle.internal.utils.setDisallowChanges
 import com.android.buildanalyzer.common.TaskCategory
 import com.android.builder.files.SerializableFileChanges
 import com.android.builder.utils.isValidZipEntryName
+import com.android.builder.utils.isValidZipEntryPath
 import com.android.utils.FileUtils
+import com.google.common.annotations.VisibleForTesting
 import com.google.common.io.ByteStreams
 import com.google.common.io.Files
 import java.io.File
@@ -218,35 +220,41 @@ abstract class TransformClassesWithAsmTask : NewIncrementalTask() {
     }
 
     /** Extract profiler dependency jars and add them to the project jars as they need to be packaged with the rest of the classes. */
-    private fun extractProfilerDependencyJars() {
+    @VisibleForTesting
+    internal fun extractProfilerDependencyJars() {
       if (parameters.shouldPackageProfilerDependencies.getOrElse(false)) {
+        val profilerDepsDir = FileUtils.join(parameters.jarsOutputDir.get().asFile, "profiler-deps")
         parameters.profilingTransforms.get().forEach { path ->
           val profilingTransformFile = File(path)
-          extractDependencyJars(profilingTransformFile) { name: String ->
-            FileUtils.join(
-              parameters.jarsOutputDir.get().asFile,
-              "profiler-deps",
-              profilingTransformFile.nameWithoutExtension,
-              name + DOT_JAR,
-            )
+          val stem = profilingTransformFile.nameWithoutExtension
+          if (stem.isEmpty() || stem == "." || stem == "..") {
+            return@forEach
+          }
+          val outputDir = FileUtils.join(profilerDepsDir, stem)
+          if (isValidZipEntryPath(outputDir, profilerDepsDir) && !FileUtils.isSameFile(outputDir, profilerDepsDir)) {
+            extractDependencyJars(profilingTransformFile, outputDir)
           }
         }
       }
     }
 
-    private fun extractDependencyJars(inputJar: File, outputLocation: (String) -> File) {
+    private fun extractDependencyJars(inputJar: File, outputDir: File) {
       // To avoid https://bugs.openjdk.java.net/browse/JDK-7183373
       // we extract the resources directly as a zip file.
+      val pattern = Pattern.compile("dependencies/(.*)\\.jar")
       ZipInputStream(FileInputStream(inputJar)).use { zis ->
-        val pattern = Pattern.compile("dependencies/(.*)\\.jar")
         var entry: ZipEntry? = zis.nextEntry
-        while (entry != null && isValidZipEntryName(entry)) {
-          val matcher = pattern.matcher(entry.name)
-          if (matcher.matches()) {
-            val name = matcher.group(1)
-            val outputJar: File = outputLocation.invoke(name)
-            Files.createParentDirs(outputJar)
-            FileOutputStream(outputJar).use { fos -> ByteStreams.copy(zis, fos) }
+        while (entry != null) {
+          if (isValidZipEntryName(entry)) {
+            val matcher = pattern.matcher(entry.name)
+            if (matcher.matches()) {
+              val name = matcher.group(1)
+              val outputJar = File(outputDir, FileUtils.toSystemDependentPath(name + DOT_JAR))
+              if (isValidZipEntryPath(outputJar, outputDir) && !FileUtils.isSameFile(outputJar, outputDir)) {
+                Files.createParentDirs(outputJar)
+                FileOutputStream(outputJar).use { fos -> ByteStreams.copy(zis, fos) }
+              }
+            }
           }
           zis.closeEntry()
           entry = zis.nextEntry

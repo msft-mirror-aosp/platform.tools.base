@@ -178,17 +178,41 @@ class ExtractProfilerNativeDependenciesTaskTest {
     val tempFolder = temp.newFolder()
     val outputDir = temp.newFolder().canonicalFile
 
+    val evilInnerJar =
+      tempFolder.resolve("evilInnerJar.jar").also {
+        TestInputsGenerator.writeJarWithEmptyEntries(it.toPath(), listOf("lib/x86/shouldNotBeExtracted.so"))
+      }
+
     val maliciousLibJar =
       tempFolder.resolve("maliciousLibJar.jar").also {
         TestInputsGenerator.writeJarWithEmptyEntries(
           it.toPath(),
-          listOf("lib/x86/foo.so", "lib/x86/../../evil.so", "lib/x86/..\\..\\evil2.so"),
+          listOf(
+            "lib/x86/../../evil.so",
+            "lib/x86/..\\..\\evil2.so",
+            "lib/..\\..\\Users\\victim\\x86/evil3.so",
+            "lib/x86\\nested/evil4.so",
+            "lib/x86/nested\\evil5.so",
+            "lib/\\Users\\victim/evil6.so",
+            "lib\\x86\\evil7.so",
+            "lib/x86/foo.so",
+          ),
         )
       }
 
     val jarWithMaliciousDep =
       tempFolder.resolve("jarWithMaliciousDep.jar").also { jarJar ->
         ZipOutputStream(FileOutputStream(jarJar)).use { zip ->
+          for (badOuterEntry in
+            listOf(
+              "dependencies/../../evilDep.jar",
+              "dependencies/..\\..\\evilDep2.jar",
+              "dependencies/sub\\evilDep3.jar",
+              "dependencies\\evilDep4.jar",
+            )) {
+            zip.putNextEntry(ZipEntry(badOuterEntry))
+            BufferedInputStream(FileInputStream(evilInnerJar)).use { ByteStreams.copy(it, zip) }
+          }
           zip.putNextEntry(ZipEntry("dependencies/maliciousLibJar.jar"))
           BufferedInputStream(FileInputStream(maliciousLibJar)).use { ByteStreams.copy(it, zip) }
         }

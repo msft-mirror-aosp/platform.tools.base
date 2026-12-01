@@ -110,12 +110,31 @@ class ExtractJniTransformTest {
 
   @Test
   fun testZipSlipMaliciousPathRejected() {
-    val jarFile = createZip("lib/x86/foo.so" to "x86 foo", "lib/x86/../../evil.so" to "x86 evil", "lib/x86/..\\..\\evil2.so" to "x86 evil2")
+    val jarFile =
+      createZip(
+        "lib/x86/foo.so" to "x86 foo",
+        "lib/x86/../../evil.so" to "x86 evil",
+        "lib/x86/..\\..\\evil2.so" to "x86 evil2",
+        "lib/..\\..\\Users\\victim\\x86/evil3.so" to "x86 evil3",
+        "lib/x86\\nested/evil4.so" to "x86 evil4",
+        "lib/x86/nested\\evil5.so" to "x86 evil5",
+        "lib/\\Users\\victim/evil6.so" to "x86 evil6",
+        "lib\\x86\\evil7.so" to "x86 evil7",
+      )
     val transformOutputs = FakeTransformOutputs(tmp)
     createTransform(jarFile).transform(transformOutputs)
 
     assertThat(getProducedFileNames(transformOutputs.outputDirectory)).containsExactly("x86/foo.so")
     assertThat(File(transformOutputs.outputDirectory, "x86/foo.so")).hasContents("x86 foo")
+  }
+
+  @Test
+  fun testOnlyBackslashEntriesProducesNoOutput() {
+    val jarFile = createZip("lib/x86\\nested/evil.so" to "evil", "lib\\x86\\evil2.so" to "evil2")
+    val transformOutputs = FakeTransformOutputs(tmp)
+    createTransform(jarFile).transform(transformOutputs)
+
+    assertThat(getProducedFileNames(transformOutputs.rootDir)).isEmpty()
   }
 
   private fun getProducedFileNames(rootDir: File): List<String> =

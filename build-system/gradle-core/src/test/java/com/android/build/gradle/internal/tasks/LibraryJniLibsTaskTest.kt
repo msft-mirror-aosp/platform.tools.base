@@ -21,6 +21,7 @@ import com.android.build.gradle.internal.fixtures.FakeNoOpAnalyticsService
 import com.android.testutils.TestInputsGenerator
 import com.android.testutils.truth.PathSubject.assertThat
 import com.android.utils.FileUtils
+import com.google.common.truth.Truth
 import java.io.File
 import org.gradle.testfixtures.ProjectBuilder
 import org.gradle.workers.WorkerExecutor
@@ -80,13 +81,25 @@ class LibraryJniLibsTaskTest {
     val jarFile = File(tmpDir.root, "malicious.jar")
     TestInputsGenerator.writeJarWithEmptyEntries(
       jarFile.toPath(),
-      listOf("lib/x86/foo.so", "lib/x86/../../evil.so", "lib/x86/..\\..\\evil2.so"),
+      listOf(
+        "lib/x86/foo.so",
+        "lib/x86/../../evil.so",
+        "lib/x86/..\\..\\evil2.so",
+        "lib/..\\..\\Users\\victim\\x86/evil3.so",
+        "lib/x86\\nested/evil4.so",
+        "lib/x86/nested\\evil5.so",
+        "lib/\\Users\\victim/evil6.so",
+        "lib\\x86\\evil7.so",
+      ),
     )
 
     LibraryJniLibsTask.LibraryJniLibsDelegate(dir1, listOf(jarFile), outputDirectory, workers, task).copyFiles()
 
     assertThat(outputDirectory).isDirectory()
     assertThat(File(outputDirectory, "x86/foo.so")).isFile()
+    val producedFiles =
+      outputDirectory.walk().filter { it.isFile }.map { FileUtils.toSystemIndependentPath(it.relativeTo(outputDirectory).path) }.toList()
+    Truth.assertThat(producedFiles).containsExactly("x86/foo.so")
     // Malicious files should not be written (either rejected by isValidZipEntryName or isValidZipEntryPath)
     assertThat(File(outputDirectory, "x86/../../evil.so")).doesNotExist()
     assertThat(File(outputDirectory, "x86/..\\..\\evil2.so")).doesNotExist()
