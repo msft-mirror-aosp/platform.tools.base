@@ -68,6 +68,9 @@ constexpr int kReplacedBranchesNextLine = 55;
 // declaration of synchronizedMethod().
 constexpr int kSynchronizedBlockEndLine = 102;
 constexpr int kSynchronizedMethodLine = 107;
+// The call in synchronizedMethod(), on its first line, and its closing brace.
+constexpr int kSynchronizedMethodCallLine = 108;
+constexpr int kSynchronizedMethodEndLine = 109;
 // The try-with-resources statement of firstChar(), followed by the read.
 constexpr int kTryWithResourcesLine = 211;
 constexpr int kTryWithResourcesReadLine = 212;
@@ -87,6 +90,12 @@ constexpr int kBreakLine = 274;
 // The switches of sharedCases() and sizeIndex().
 constexpr int kSharedCasesSwitchLine = 64;
 constexpr int kSizeIndexSwitchLine = 271;
+// The synchronized block of nestedSynchronized(), the return in it, the end of
+// the block and the return after it.
+constexpr int kNestedBlockLine = 287;
+constexpr int kNestedReturnInBlockLine = 289;
+constexpr int kNestedBlockEndLine = 292;
+constexpr int kNestedReturnLine = 293;
 // Lines of InstrumenterTestKotlinTarget.kt: the call in namedArguments() and
 // its named arguments, and the same in namedArgumentsInCondition().
 constexpr int kNamedArgumentsCallLine = 202;
@@ -944,6 +953,55 @@ TEST(InstrumenterTest, HandlerOfSynchronizedMethodIsNotReported) {
   std::set<int32_t> lines = ReportedLines(*method, &instructions);
   EXPECT_FALSE(lines.empty());
   EXPECT_EQ(lines.count(kSynchronizedMethodLine), 0u);
+}
+
+TEST(InstrumenterTest, MonitorCodeOfSynchronizedMethodIsNotCounted) {
+  // D8 enters the monitor of synchronizedMethod() before its first line,
+  // whose number that code gets, and exits it before the return. The class
+  // file has no such code.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("synchronizedMethod");
+  ASSERT_NE(method, nullptr);
+  ASSERT_EQ(
+      OpcodesOnLine(kTargetClass, "synchronizedMethod",
+                    kSynchronizedMethodCallLine),
+      (std::vector<dex::Opcode>{dex::OP_CONST_CLASS, dex::OP_MONITOR_ENTER,
+                                dex::OP_INVOKE_STATIC}))
+      << "d8 enters the monitor of synchronizedMethod() differently now";
+  ASSERT_EQ(
+      OpcodesOnLine(kTargetClass, "synchronizedMethod",
+                    kSynchronizedMethodEndLine),
+      (std::vector<dex::Opcode>{dex::OP_MONITOR_EXIT, dex::OP_RETURN_VOID}))
+      << "d8 exits the monitor of synchronizedMethod() differently now";
+  EXPECT_EQ(InstructionsOnLine(*method, kSynchronizedMethodCallLine), 1u);
+  EXPECT_EQ(InstructionsOnLine(*method, kSynchronizedMethodEndLine), 1u);
+}
+
+TEST(InstrumenterTest, MonitorCodeOfBlockInSynchronizedMethodIsCounted) {
+  // The block of nestedSynchronized() enters the monitor of `this` after D8
+  // does, and exits it right before D8's exits.
+  const proto::MethodMetadata* method =
+      InstrumentedMethod("nestedSynchronized");
+  ASSERT_NE(method, nullptr);
+  ASSERT_EQ(
+      OpcodesOnLine(kTargetClass, "nestedSynchronized", kNestedBlockLine),
+      (std::vector<dex::Opcode>{dex::OP_MONITOR_ENTER, dex::OP_MONITOR_ENTER}))
+      << "d8 enters the monitors of nestedSynchronized() differently now";
+  ASSERT_EQ(
+      OpcodesOnLine(kTargetClass, "nestedSynchronized",
+                    kNestedReturnInBlockLine),
+      (std::vector<dex::Opcode>{dex::OP_MONITOR_EXIT, dex::OP_MONITOR_EXIT,
+                                dex::OP_CONST_4, dex::OP_RETURN}))
+      << "d8 exits the monitors of nestedSynchronized() differently now";
+  ASSERT_EQ(
+      OpcodesOnLine(kTargetClass, "nestedSynchronized", kNestedReturnLine),
+      (std::vector<dex::Opcode>{dex::OP_MONITOR_EXIT, dex::OP_CONST_4,
+                                dex::OP_RETURN}))
+      << "d8 exits the monitor of nestedSynchronized() differently now";
+  EXPECT_EQ(InstructionsOnLine(*method, kNestedBlockLine), 1u);
+  EXPECT_EQ(InstructionsOnLine(*method, kNestedReturnInBlockLine), 3u);
+  EXPECT_EQ(InstructionsOnLine(*method, kNestedBlockEndLine), 1u);
+  EXPECT_EQ(InstructionsOnLine(*method, kNestedReturnLine), 2u);
 }
 
 TEST(InstrumenterTest, HandlerOfKotlinSynchronizedBlockIsNotReported) {

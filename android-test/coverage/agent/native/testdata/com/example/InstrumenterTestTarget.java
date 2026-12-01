@@ -278,4 +278,18 @@ class InstrumenterTestTarget {
         }
         return index;
     }
+
+    // A synchronized method with a synchronized block on the same object,
+    // which returns inside the block, and a number after it. D8 exits the
+    // monitor of the method after the exit of the block and before the number
+    // that each return returns.
+    synchronized int nestedSynchronized(boolean early) {
+        synchronized (this) {
+            if (early) {
+                return 1;
+            }
+            user();
+        }
+        return -1;
+    }
 }
