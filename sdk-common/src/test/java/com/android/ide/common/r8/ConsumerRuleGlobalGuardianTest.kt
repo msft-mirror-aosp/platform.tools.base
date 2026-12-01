@@ -104,7 +104,10 @@ internal class ConsumerRuleGlobalGuardianTest {
     assertThat(getExceptionsFromConsumerContent("-repackageclasses ''").single()).contains("without specifying a package")
     assertThat(getExceptionsFromConsumerContent("-repackageclasses \"\"").single()).contains("without specifying a package")
     assertThat(getExceptionsFromConsumerContent("-repackageclasses\"\"").single()).contains("without specifying a package")
-    assertThat(getExceptionsFromConsumerContent("-repackageclasses @other.pro").single()).contains("without specifying a package")
+    val repackageAtOther = getExceptionsFromConsumerContent("-repackageclasses @other.pro")
+    assertThat(repackageAtOther).hasSize(2)
+    assertThat(repackageAtOther[0]).contains("without specifying a package")
+    assertThat(repackageAtOther[1]).contains("Global keep option @ (shorthand for -include) was specified")
     assertThat(getExceptionsFromConsumerContent("-include\"/etc/passwd\"").single()).contains("Global keep option -include was specified")
     assertThat(getExceptionsFromConsumerContent("-dump\"/tmp/out.txt\"").single()).contains("Global keep option -dump was specified")
     assertThat(getExceptionsFromConsumerContent("-keepattributes \"X\"-dontoptimize").single())
@@ -214,9 +217,14 @@ internal class ConsumerRuleGlobalGuardianTest {
     assertThat(getExceptionsFromConsumerContent("-dump/tmp/out.txt").single()).contains("Global keep option -dump was specified")
     assertThat(getExceptionsFromConsumerContent("-include<java.io.tmpdir>/evil.pro").single())
       .contains("Global keep option -include was specified")
-    assertThat(getExceptionsFromConsumerContent("-dontoptimize@other.pro").single())
-      .contains("Global keep option -dontoptimize was specified")
-    assertThat(getExceptionsFromConsumerContent("-repackageclasses@other.pro").single()).contains("without specifying a package")
+    val dontOptimizeAtOther = getExceptionsFromConsumerContent("-dontoptimize@other.pro")
+    assertThat(dontOptimizeAtOther).hasSize(2)
+    assertThat(dontOptimizeAtOther[0]).contains("Global keep option -dontoptimize was specified")
+    assertThat(dontOptimizeAtOther[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    val repackageAttachedAtOther = getExceptionsFromConsumerContent("-repackageclasses@other.pro")
+    assertThat(repackageAttachedAtOther).hasSize(2)
+    assertThat(repackageAttachedAtOther[0]).contains("without specifying a package")
+    assertThat(repackageAttachedAtOther[1]).contains("Global keep option @ (shorthand for -include) was specified")
     assertThat(getExceptionsFromConsumerContent("-include\\secret.pro").single()).contains("Global keep option -include was specified")
     assertThat(getExceptionsFromConsumerContent("-include\\\\host\\share\\evil.pro").single())
       .contains("Global keep option -include was specified")
@@ -530,6 +538,489 @@ internal class ConsumerRuleGlobalGuardianTest {
           "-assumevalues class C { String m() return \"x\"; }$lineSep"
       )
   }
+
+  @Test
+  fun `at-filename include shorthand is banned`() {
+    val bannedCases =
+      listOf(
+        "@/etc/passwd",
+        "  @/etc/passwd # trailing comment",
+        "@ /etc/passwd",
+        "@ rules.pro",
+        "@./rules.pro",
+        "@../rules.pro",
+        "@\"/etc/passwd\"",
+        "@'/etc/passwd'",
+        "@rules.pro",
+        "@rules.pro -keep class com.example.Foo",
+        "@\n/etc/passwd",
+        "@ # comment\n/etc/passwd",
+        "-keep class com.example.Foo { *; } @/etc/passwd",
+        "-keep class com.example.Foo { *; }@/etc/passwd",
+        "-keep class com.example.Foo { *; } @rules.pro",
+        "-keep class com.example.Foo { *; } @\n/etc/passwd",
+        "-keep class com.example.Foo {\n  *;\n} @/etc/passwd",
+        "-keep class com.example.Foo @/etc/passwd",
+        "-keep class com.example.Foo @rules.pro",
+        "-keep class com.example.Foo@/etc/passwd",
+        "-keep class com.example.Foo@rules.pro",
+        "-keep class* @/etc/passwd",
+        "-keep class? @/etc/passwd",
+        "-keep class!com.example.Foo\n@/etc/passwd",
+        "-keep classcom.example.Foo @/etc/passwd",
+        "-keep classFoo { *; } @/etc/passwd",
+        "-keep interfaceFoo @/etc/passwd",
+        "-keep enumFoo @/etc/passwd",
+        "-keep publicclass Foo @/etc/passwd",
+        "-keep !publicfinalabstractclasscom.example.Foo @/etc/passwd",
+        "-keep,allowshrinkingclass com.example.Foo @/etc/passwd",
+        "-keep,includedescriptorclassesclass com.example.Foo @/etc/passwd",
+        "-keep,disallowaccessmodificationclass com.example.Foo { *; }\n@/etc/passwd",
+        "-keep,disallowfinalmodificationclass com.example.Foo @/etc/passwd",
+        "-keep,disallowcodereplacementclass com.example.Foo @/etc/passwd",
+        "-if class * -keep class<1> @/etc/passwd",
+        "-keep !@interfacecom.example.Foo @/etc/passwd",
+        "-keep !@ interfacecom.example.Foo @/etc/passwd",
+        "-keep !@\ninterfacecom.example.Foo @/etc/passwd",
+        "-keep @ interface com.example.MyAnno @/etc/passwd",
+        "-keep @\ninterface com.example.MyAnno @/etc/passwd",
+        "-keep @interface!com.example.Foo @/etc/passwd",
+        "-keep @interface* class com.example.Foo @/etc/passwd",
+        "-keep class Foo extends @\"com.example.Anno\" com.example.Bar @/etc/passwd",
+        "-keep class Foo extends @\ncom.example.Anno com.example.Bar @/etc/passwd",
+        "-keep class com.example.Foo extends* @/etc/passwd",
+        "-keep class com.example.Foo extendscom.example.Bar @/etc/passwd",
+        "-keep class com.example.Foo implementscom.example.Bar @/etc/passwd",
+        "-keep @com.example.Anno!class Foo\n@/etc/passwd",
+        "-keep class \"C:\\libs\\\" @/etc/passwd",
+        "-keep class com.example.Foo\n@/etc/passwd",
+        "-keep class com.example.Foo\n@rules.pro",
+        "-keep @interface com.example.MyAnno @rules.pro",
+        "-keep class extends @/etc/passwd",
+        "-keep class com.example.Foo, extends @/etc/passwd",
+        "-keep class !extends @/etc/passwd",
+        "-keep class { @/etc/passwd",
+        "-ifclass com.example.Foo { *; } @/etc/passwd",
+        "-keep class com.example.Foo extends @com.example.Anno com.example.Bar @/etc/passwd",
+        "-keep class com.example.Foo extends com.example.Bar\n@rules.pro",
+        "-dontwarn com.example.Foo @/etc/passwd",
+        "-dontwarn com.example.Foo @rules.pro",
+        "-repackageclasses com.foo @/etc/passwd",
+        "-keepdirectories { @/etc/passwd",
+        "-keepdirectories dir#1 @/etc/passwd",
+        "-target 1#2 @/etc/passwd",
+        "-target \" @/etc/passwd",
+        "-target \"17 @/etc/passwd",
+        "-target -keep @/etc/passwd",
+        "-target17#foo @/etc/passwd",
+        "-target17\" @/etc/passwd",
+        "-runtype @/etc/passwd",
+        "-runtype \" @/etc/passwd",
+        "-runtype17#foo @/etc/passwd",
+        "-runtype17\" @/etc/passwd",
+        "-runtype@/etc/passwd",
+        "-dontshrinkduringoptimization @/etc/passwd",
+        "-adaptresourcefilenames { @/etc/passwd",
+        "-adaptresourcefilenames foo.txt,-keep @/etc/passwd",
+        "-adaptresourcefilenames !-keep\n@/etc/passwd",
+        "-adaptresourcefilenames assets/don't.txt # -keep\n@/etc/passwd",
+        "-adaptresourcefilenames @/etc/passwd",
+        "-adaptresourcefilenames foo.txt @/etc/passwd",
+        "-assumenosideeffects class com.example.Foo {\n  java.lang.String a() return \"\\\"\"; }\n@/etc/passwd",
+        "-assumenosideeffects class com.example.Foo {\n  java.lang.String a() return \"\\\"#\\\"\"; }\n@/etc/passwd",
+        "-assumenosideeffects class com.example.Foo {\n  java.lang.String a() return \"\\\\\"; }\n@/etc/passwd",
+      )
+    for (case in bannedCases) {
+      assertThat(getExceptionsFromConsumerContent(case).single()).contains("Global keep option @ (shorthand for -include) was specified")
+    }
+    val multipleAtIncludes = getExceptionsFromConsumerContent("@rules1.pro @rules2.pro")
+    assertThat(multipleAtIncludes).hasSize(2)
+    multipleAtIncludes.forEach { assertThat(it).contains("Global keep option @ (shorthand for -include) was specified") }
+    val dumpAndAtCases =
+      listOf(
+        "-dump @/etc/passwd",
+        "-dump \" @/etc/passwd",
+        "-dump17#foo @/etc/passwd",
+        "-dump17\" @/etc/passwd",
+        "-dump@/etc/passwd",
+      )
+    for (case in dumpAndAtCases) {
+      val errors = getExceptionsFromConsumerContent(case)
+      assertThat(errors).hasSize(2)
+      assertThat(errors[0]).contains("Global keep option -dump was specified")
+      assertThat(errors[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    }
+    assertThat(getExceptionsFromConsumerContent("@/etc/passwd", isDynamicFeature = true).single())
+      .contains("Global keep option @ (shorthand for -include) was specified")
+  }
+
+  @Test
+  fun `mid-line banned options are caught and filtered`() {
+    val sep = System.lineSeparator()
+
+    val repackageAtPasswd = getExceptionsFromConsumerContent("-repackageclasses @/etc/passwd")
+    assertThat(repackageAtPasswd).hasSize(2)
+    assertThat(repackageAtPasswd[0]).contains("without specifying a package")
+    assertThat(repackageAtPasswd[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    assertEquals(
+      "# REMOVED CONSUMER RULE: -repackageclasses$sep# REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-repackageclasses @/etc/passwd"),
+    )
+
+    val repackageAtRules = getExceptionsFromConsumerContent("-repackageclasses @rules.pro")
+    assertThat(repackageAtRules).hasSize(2)
+    assertThat(repackageAtRules[0]).contains("without specifying a package")
+    assertThat(repackageAtRules[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    assertThat(getExceptionsFromConsumerContent("-repackageclasses \"\"").single()).contains("without specifying a package")
+
+    val keepRepackageAtPasswd = getExceptionsFromConsumerContent("-keep class com.example.Foo { *; } -repackageclasses @/etc/passwd")
+    assertThat(keepRepackageAtPasswd).hasSize(2)
+    assertThat(keepRepackageAtPasswd[0]).contains("without specifying a package")
+    assertThat(keepRepackageAtPasswd[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    assertEquals(
+      "-keep class com.example.Foo { *; }$sep# REMOVED CONSUMER RULE: -repackageclasses$sep# REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-keep class com.example.Foo { *; } -repackageclasses @/etc/passwd"),
+    )
+
+    val keepDontOptimizeAtPasswd = getExceptionsFromConsumerContent("-keep class com.example.Foo { *; } -dontoptimize @/etc/passwd")
+    assertThat(keepDontOptimizeAtPasswd).hasSize(2)
+    assertThat(keepDontOptimizeAtPasswd[0]).contains("Global keep option -dontoptimize was specified")
+    assertThat(keepDontOptimizeAtPasswd[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    assertEquals(
+      "-keep class com.example.Foo { *; }$sep# REMOVED CONSUMER RULE: -dontoptimize$sep# REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-keep class com.example.Foo { *; } -dontoptimize @/etc/passwd"),
+    )
+
+    assertThat(getExceptionsFromConsumerContent("-keep class com.example.Foo { *; } -include /etc/passwd").single())
+      .contains("Global keep option -include was specified")
+    assertEquals(
+      "-keep class com.example.Foo { *; } # REMOVED CONSUMER RULE: -include /etc/passwd$sep",
+      filterConsumerContent("-keep class com.example.Foo { *; } -include /etc/passwd"),
+    )
+
+    val keepInjarsAtPasswd = getExceptionsFromConsumerContent("-keep class com.example.Foo { *; } -injars \"C:\\libs\\\" @/etc/passwd")
+    assertThat(keepInjarsAtPasswd).hasSize(2)
+    assertThat(keepInjarsAtPasswd[0]).contains("Global keep option -injars was specified")
+    assertThat(keepInjarsAtPasswd[1]).contains("Global keep option @ (shorthand for -include) was specified")
+    assertEquals(
+      "-keep class com.example.Foo { *; }$sep# REMOVED CONSUMER RULE: -injars \"C:\\libs\\\"$sep# REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-keep class com.example.Foo { *; } -injars \"C:\\libs\\\" @/etc/passwd"),
+    )
+
+    assertThat(getExceptionsFromConsumerContent("-keep class com.example.Foo {\n  *;\n} -dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertEquals(
+      "-keep class com.example.Foo {$sep  *;$sep} # REMOVED CONSUMER RULE: -dontoptimize$sep",
+      filterConsumerContent("-keep class com.example.Foo {\n  *;\n} -dontoptimize"),
+    )
+
+    assertEquals(
+      "-repackageclasses com.foo # REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-repackageclasses com.foo @/etc/passwd"),
+    )
+
+    // Prefix-matched banned options without separating whitespace (R8 acceptString semantics)
+    assertThat(getExceptionsFromConsumerContent("-includerules.pro").single()).contains("Global keep option -include was specified")
+    assertThat(getExceptionsFromConsumerContent("-injarsapp.jar").single()).contains("Global keep option -injars was specified")
+    assertThat(getExceptionsFromConsumerContent("-applymappingmap.txt").single()).contains("Global keep option -applymapping was specified")
+    assertThat(getExceptionsFromConsumerContent("-processkotlinnullcheckskeep").single())
+      .contains("Global keep option -processkotlinnullchecks was specified")
+
+    // Hyphen-attached banned options after integer arguments
+    assertThat(getExceptionsFromConsumerContent("-optimizationpasses 5-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizationpasses 5-include /etc/passwd").single())
+      .contains("Global keep option -include was specified")
+    assertThat(getExceptionsFromConsumerContent("-maximumremovedandroidloglevel 3-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+
+    // UTF-8 BOM (\uFEFF) treated as whitespace by R8
+    assertThat(getExceptionsFromConsumerContent("\uFEFF-include /etc/passwd").single())
+      .contains("Global keep option -include was specified")
+    assertThat(getExceptionsFromConsumerContent("\uFEFF-dontoptimize").single()).contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("\uFEFF@/etc/passwd").single())
+      .contains("Global keep option @ (shorthand for -include) was specified")
+    assertThat(getExceptionsFromConsumerContent("-keep class com.example.Foo { *; }\uFEFF-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+
+    // Multi-line quoted directives must close the quote across lines and scan trailing directives
+    assertThat(getExceptionsFromConsumerContent("-optimizations \"foo\n\" @/etc/passwd").single())
+      .contains("Global keep option @ (shorthand for -include) was specified")
+    assertEquals(
+      "-optimizations \"foo$sep\" # REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-optimizations \"foo\n\" @/etc/passwd"),
+    )
+    assertThat(getExceptionsFromConsumerContent("-optimizations \"foo\nbar\n\" -dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizations foo/bar-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizations foo/bar-include /etc/passwd").single())
+      .contains("Global keep option -include was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizationscode/allocation/variable-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizations \"foo\nbar\",baz/qux-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizations \"foo\n-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertThat(getExceptionsFromConsumerContent("-optimizations \"foo\n@/etc/passwd").single())
+      .contains("Global keep option @ (shorthand for -include) was specified")
+    assertThat(getExceptionsFromConsumerContent("-dontshrinkduringoptimization-dontoptimize").single())
+      .contains("Global keep option -dontoptimize was specified")
+    val dumpDontOptimize = getExceptionsFromConsumerContent("-dump-dontoptimize")
+    assertThat(dumpDontOptimize).hasSize(2)
+    assertThat(dumpDontOptimize[0]).contains("Global keep option -dump was specified")
+    assertThat(dumpDontOptimize[1]).contains("Global keep option -dontoptimize was specified")
+
+    // Preserving pre-match class-spec state across mid-line banned directive removal
+    assertThat(getExceptionsFromConsumerContent("-keep class com.example.Foo -dontoptimize\n{ @androidx.annotation.Keep *; }").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertEquals(
+      "-keep class com.example.Foo # REMOVED CONSUMER RULE: -dontoptimize$sep{ @androidx.annotation.Keep *; }$sep",
+      filterConsumerContent("-keep class com.example.Foo -dontoptimize\n{ @androidx.annotation.Keep *; }"),
+    )
+    assertThat(getExceptionsFromConsumerContent("-keep -dontoptimize\n@androidx.annotation.Keep\nclass com.example.Foo { *; }").single())
+      .contains("Global keep option -dontoptimize was specified")
+    assertEquals(
+      "-keep # REMOVED CONSUMER RULE: -dontoptimize$sep@androidx.annotation.Keep${sep}class com.example.Foo { *; }$sep",
+      filterConsumerContent("-keep -dontoptimize\n@androidx.annotation.Keep\nclass com.example.Foo { *; }"),
+    )
+  }
+
+  @Test
+  fun `banned lines do not poison scanner state for subsequent lines`() {
+    val atInclude = "@ (shorthand for -include)"
+    val cases =
+      listOf(
+        "@/dev/null {\n@/etc/passwd" to listOf(atInclude, atInclude),
+        "-dontoptimize {\n@/etc/passwd" to listOf("-dontoptimize", atInclude),
+        "@-keep\n@/etc/passwd" to listOf(atInclude, atInclude),
+        "@ -keep\n@/etc/passwd" to listOf(atInclude, atInclude),
+        "@dummy.pro -keep class com.example.Foo\n@/etc/passwd" to listOf(atInclude, atInclude),
+        "-keep class com.example.Foo { *; } @/dev/null {\n@/etc/passwd" to listOf(atInclude, atInclude),
+        "@\n\"C:\\rules\\\" @/etc/passwd" to listOf(atInclude, atInclude),
+        "@\"foo\nbar\" @/etc/passwd" to listOf(atInclude, atInclude),
+        "@\"foo\nbar\" -dontoptimize \"x\"" to listOf(atInclude, "-dontoptimize"),
+        "@\"foo {\nbar\" -dontoptimize \"x\"" to listOf(atInclude, "-dontoptimize"),
+        "@\"foo}\nbar\" -dontoptimize \"x\"" to listOf(atInclude, "-dontoptimize"),
+        "@\"foo\n-dontoptimize" to listOf(atInclude, "-dontoptimize"),
+        "@\"foo\nbar\" @\"baz" to listOf(atInclude, atInclude),
+        "@\"foo\n# still inside quote\nbar\" -dontoptimize \"x\"" to listOf(atInclude, "-dontoptimize"),
+        "@\n\"foo\nbar\" @/etc/passwd" to listOf(atInclude, atInclude),
+        "@\n\"foo\nbar\" -dontoptimize \"x\"" to listOf(atInclude, "-dontoptimize"),
+        "-include \"foo\nbar\"\n@/etc/passwd" to listOf("-include", atInclude),
+        "-include \"foo\nbar\" -dontoptimize \"x\"" to listOf("-include", "-dontoptimize"),
+        "-include \"foo }\nbar\" -dontoptimize \"x\"" to listOf("-include", "-dontoptimize"),
+        "-injars \"foo\nbar\"\n@/etc/passwd" to listOf("-injars", atInclude),
+        "-injars \"foo}\nbar\"(!META-INF/**) -dontoptimize \"x\"" to listOf("-injars", "-dontoptimize"),
+        "-printmapping \"foo\nbar\" -dontoptimize \"x\"" to listOf("-printmapping", "-dontoptimize"),
+        "-repackageclasses \"\nbar\"\n@/etc/passwd" to listOf("-repackageclasses", atInclude),
+        "-repackageclasses \"\n\" @/etc/passwd" to listOf("-repackageclasses", atInclude),
+        "-repackageclasses\n@/etc/passwd" to listOf("-repackageclasses", atInclude),
+        "-repackageclasses\n\"\n\" @/etc/passwd" to listOf("-repackageclasses", atInclude),
+        "-include assets/don't.pro\n@/etc/passwd" to listOf("-include", atInclude),
+      )
+    for ((content, expectedOptions) in cases) {
+      val errors = getExceptionsFromConsumerContent(content)
+      assertThat(errors).hasSize(expectedOptions.size)
+      expectedOptions.forEachIndexed { index, option ->
+        assertThat(errors[index]).contains("Global keep option $option was specified")
+      }
+    }
+  }
+
+  @Test
+  fun `filtered output preserves valid syntax around at-includes`() {
+    val sep = System.lineSeparator()
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: @$sep# REMOVED CONSUMER RULE ARGUMENT: /etc/passwd$sep",
+      filterConsumerContent("@\n/etc/passwd"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: @ # comment$sep# note$sep# REMOVED CONSUMER RULE ARGUMENT: /etc/passwd$sep",
+      filterConsumerContent("@ # comment\n# note\n/etc/passwd"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: @$sep# REMOVED CONSUMER RULE ARGUMENT: \"C:\\rules\\\"$sep-keep class com.example.Foo { *; }$sep",
+      filterConsumerContent("@\n\"C:\\rules\\\" -keep class com.example.Foo { *; }"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: @rules.pro$sep-keep class com.example.Foo$sep",
+      filterConsumerContent("@rules.pro -keep class com.example.Foo"),
+    )
+
+    assertEquals(
+      "-keep class com.example.Foo {$sep  *;$sep} # REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-keep class com.example.Foo {\n  *;\n} @/etc/passwd"),
+    )
+
+    assertEquals(
+      "-keep class com.example.Foo {$sep  *;$sep} # REMOVED CONSUMER RULE: @$sep# REMOVED CONSUMER RULE ARGUMENT: /etc/passwd$sep",
+      filterConsumerContent("-keep class com.example.Foo {\n  *;\n} @\n/etc/passwd"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: -include$sep# REMOVED CONSUMER RULE ARGUMENT: /etc/passwd$sep",
+      filterConsumerContent("-include\n/etc/passwd"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: -include # comment$sep# REMOVED CONSUMER RULE ARGUMENT: /etc/passwd$sep",
+      filterConsumerContent("-include # comment\n/etc/passwd"),
+    )
+
+    assertEquals(
+      "-repackageclasses${sep}com.example.pkg # REMOVED CONSUMER RULE: @/etc/passwd$sep",
+      filterConsumerContent("-repackageclasses\ncom.example.pkg @/etc/passwd"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: -repackageclasses$sep-keep class com.example.Foo { *; }$sep",
+      filterConsumerContent("-repackageclasses\n-keep class com.example.Foo { *; }"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: -repackageclasses$sep# REMOVED CONSUMER RULE ARGUMENT: \"\"$sep-keep class com.example.Foo { *; }$sep",
+      filterConsumerContent("-repackageclasses\n\"\"\n-keep class com.example.Foo { *; }"),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: @\"foo$sep# REMOVED CONSUMER RULE ARGUMENT: bar\"$sep# REMOVED CONSUMER RULE: -dontoptimize$sep\"x\"$sep",
+      filterConsumerContent("@\"foo\nbar\" -dontoptimize \"x\""),
+    )
+
+    assertEquals(
+      "# REMOVED CONSUMER RULE: @\"foo}$sep# REMOVED CONSUMER RULE ARGUMENT: bar\"$sep# REMOVED CONSUMER RULE: -dontoptimize$sep\"x\"$sep",
+      filterConsumerContent("@\"foo}\nbar\" -dontoptimize \"x\""),
+    )
+
+    assertEquals(
+      "-keep class com.example.Foo # REMOVED CONSUMER RULE: -repackageclasses$sep{ @androidx.annotation.Keep *; }$sep",
+      filterConsumerContent("-keep class com.example.Foo -repackageclasses\n{ @androidx.annotation.Keep *; }"),
+    )
+  }
+
+  @Test
+  fun `annotation filters and commented at-includes are allowed`() {
+    val allowedCases =
+      listOf(
+        "# @/etc/passwd",
+        "-keep class com.example.Foo { *; } # @/etc/passwd",
+        "-keep @androidx.annotation.Keep class * { *; }",
+        "-keep !@com.example.MyAnnotation class * { *; }",
+        "-keep @!com.example.MyAnnotation class * { *; }",
+        "-keep @com.example.Anno!class Foo { @androidx.annotation.Keep *; }",
+        "-keep @** class * { *; }",
+        "-keep @* class * { *; }",
+        "-keep @? class * { *; }",
+        "-keep,allowobfuscation @interface retrofit2.http.**",
+        "-keep !@interface com.example.NotAnAnnotation",
+        "-keep @interfaces.MyAnno class * { *; }",
+        "-keep @ interfaces.MyAnno class * { *; }",
+        "-keep @interface* @androidx.annotation.Keep class com.example.Foo { *; }",
+        "-keep @interface? @androidx.annotation.Keep class com.example.Foo { *; }",
+        "-keep @interface-foo @androidx.annotation.Keep class com.example.Foo { *; }",
+        "-keep @\"com.example.Anno\" @com.example.Anno2 class com.example.Foo { *; }",
+        "-keep class Foo extends @\"com.example.Anno\" @com.example.Anno2 com.example.Bar { *; }",
+        "-keep class Foo extends @!'com.example.Anno' @com.example.Anno2 com.example.Bar { *; }",
+        "-keep class Foo extends @\ncom.example.Anno @com.example.Anno2 com.example.Bar { *; }",
+        "-keep class Foo extends @ # comment\n# note\ncom.example.Anno @com.example.Anno2 com.example.Bar { *; }",
+        "-keep class Foo extends @!\ncom.example.Anno @com.example.Anno2 com.example.Bar { *; }",
+        "-keep class Foo extends @\n\"com.example.Anno\" @com.example.Anno2 com.example.Bar { *; }",
+        "-keep @\nclass.MyAnno @androidx.annotation.Keep class com.example.Foo { *; }",
+        "-keep @\ninterfaces.MyAnno @androidx.annotation.Keep class com.example.Foo { *; }",
+        "-keep @ class.MyAnno @androidx.annotation.Keep class * { *; }",
+        "-keep classcom.example.Foo { @androidx.annotation.Keep *; }",
+        "-keep class com.example.Foo extends@com.example.MyAnnotation com.example.Bar { *; }",
+        "-keep class com.example.Foo implementscom.example.Iface { @androidx.annotation.Keep *; }",
+        "-keep class com.example.Foo extends @com.example.MyAnnotation com.example.Bar { *; }",
+        "-keep class com.example.Foo extends @** @com.example.MyAnnotation com.example.Bar { *; }",
+        "-keep class com.example.Foo implements @com.example.A @com.example.B com.example.Iface",
+        "-keep class extends extends @com.example.MyAnnotation com.example.Bar { *; }",
+        "-keep class com.example.Foo, com.example.Bar extends @com.example.MyAnnotation com.example.Baz { *; }",
+        "-ifclass com.example.Foo { @androidx.annotation.Keep *; }",
+        "-assumenosideeffectsclass com.example.Foo { @androidx.annotation.Keep *; }",
+        "-if@androidx.annotation.Keep class com.example.Foo { *; }",
+        "-repackageclasses 'com.foo'",
+        "-repackageclasses\ncom.example.pkg",
+        "-repackageclasses # comment\n# note\n'com.example.pkg'",
+        "-flattenpackagehierarchy\ncom.example.pkg",
+        "-adaptresourcefilenames foo@2x.png, bar@3x.png",
+        "-adaptresourcefilenames foo@2x.png, @3x.png",
+        "-adaptresourcefilenames !@2x.png",
+        "-adaptresourcefilenames ! @2x.png",
+        "-adaptresourcefilenames assets/don't.txt # @/etc/passwd",
+        "-keepdirectoriesfoo,@bar",
+        "-dontshrinkduringoptimization",
+        "-optimizations !code/simplification/arithmetic,!field/*",
+        "-optimizations \"foo/bar\", \"baz/*\"",
+        "-maximumremovedandroidloglevel 3 @com.example.MyAnnotation class * { *; }",
+        "-checkenumstringsdiscarded @com.example.MyAnnotation class *",
+        "-isclassnamestring @com.example.MyAnnotation class *",
+        "-whyarenotsimple @com.example.MyAnnotation class *",
+        "-trace @com.example.MyAnnotation class *",
+        "-keepunusedarguments @com.example.MyAnnotation class *",
+        """
+        -keep class * {
+          @android.webkit.JavascriptInterface <methods>;
+          @androidx.annotation.Keep
+          public void keepMe();
+        }
+        """
+          .trimIndent(),
+        """
+        -keep
+          @androidx.annotation.Keep
+          class * { *; }
+        """
+          .trimIndent(),
+        """
+        -keep,allowshrinking
+          @androidx.annotation.Keep
+          class * { *; }
+        """
+          .trimIndent(),
+        """
+        -keep
+          @interface
+          com.example.MyAnno
+        """
+          .trimIndent(),
+        """
+        -keep class com.example.Foo extends
+          @com.example.MyAnnotation
+          com.example.Bar { *; }
+        """
+          .trimIndent(),
+        """
+        -if @com.example.Trigger class *
+        -keep @com.example.Keep class * { *; }
+        """
+          .trimIndent(),
+        "-keep class com.example.Foo { *; } -keep @androidx.annotation.Keep class com.example.Bar { *; }",
+        "-keep class com.example.Foo -keep @androidx.annotation.Keep class com.example.Bar",
+        "-keep class com.example.package-info { @androidx.annotation.Keep *; }",
+        """
+        -assumevalues class com.example.Foo {
+          int getCode() return -1;
+          @androidx.annotation.Keep
+          void bar();
+        }
+        """
+          .trimIndent(),
+      )
+    for (case in allowedCases) {
+      assertThat(getExceptionsFromConsumerContent(case)).isEmpty()
+    }
+  }
+
+  private fun filterConsumerContent(content: String): String =
+    content.byteInputStream().use {
+      ConsumerRuleGlobalGuardian.readConsumerKeepRulesRemovingBannedGlobals(it, shouldRemoveBannedGlobals = true)
+    }
 
   private fun getExceptionsFromConsumerContent(content: String, isDynamicFeature: Boolean = false): List<String> {
     val consumerFile = temporaryFolder.newFile().also { it.writeText(content) }

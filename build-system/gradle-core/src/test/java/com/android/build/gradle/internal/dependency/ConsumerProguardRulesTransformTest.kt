@@ -73,6 +73,7 @@ class ConsumerProguardRulesTransformTest(
       -keep class com.example.MyClass { *; }
       -dontoptimize # comment1
       -repackageclasses # comment2
+      @/path/to/rules.pro
       """
         .trimIndent() + "\n"
 
@@ -81,6 +82,7 @@ class ConsumerProguardRulesTransformTest(
       -keep class com.example.MyClass { *; }
       # REMOVED CONSUMER RULE: -dontoptimize # comment1
       # REMOVED CONSUMER RULE: -repackageclasses # comment2
+      # REMOVED CONSUMER RULE: @/path/to/rules.pro
       """
         .trimIndent() + "\n"
 
