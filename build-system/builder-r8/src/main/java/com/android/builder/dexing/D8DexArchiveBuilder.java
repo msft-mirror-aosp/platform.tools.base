@@ -98,8 +98,9 @@ final class D8DexArchiveBuilder extends DexArchiveBuilder {
                                             ? DexFilePerClassFile.INSTANCE
                                             : DexIndexed.INSTANCE)
                                     .getOutputMode())
-                    .setIncludeClassesChecksum(dexParams.getDebuggable())
-                    .setEnableVerboseSyntheticNames(true);
+                    .setIncludeClassesChecksum(dexParams.getDebuggable());
+            R8ApiSupport.runIfR8ApiSupported(
+                    "verbose synthetic names", () -> builder.setEnableVerboseSyntheticNames(true));
 
             if (dexParams.getDebuggable()) {
                 builder.addAssertionsConfiguration(

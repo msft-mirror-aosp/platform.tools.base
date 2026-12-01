@@ -16,6 +16,7 @@
 
 package com.android.build.gradle.integration.r8
 
+import com.android.build.gradle.integration.common.fixture.DESUGAR_DEPENDENCY_VERSION
 import com.android.build.gradle.integration.common.fixture.LoggingLevel
 import com.android.build.gradle.integration.common.fixture.project.GradleBuild
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
@@ -57,23 +58,26 @@ class R8FromMavenIntegrationTest {
   fun testInvalidR8VersionFailsResolution() {
     val build = rule.build
     build.addVerifyR8ResolutionTask()
-    val nonExistentVersion = "999.999.0-nonexistent"
+    val nonExistentVersion = "${R8Version.VERSION_AGP_WAS_SHIPPED_WITH}-nonexistent"
 
     val result = build.executor.expectFailure().with(StringOption.R8_VERSION_OVERRIDE, nonExistentVersion).run("verifyR8Resolution")
 
-    result.assertErrorContains("Could not find com.android.tools:r8:999.999.0-nonexistent")
+    result.assertErrorContains("Could not find com.android.tools:r8:$nonExistentVersion")
   }
 
   @Test
-  fun testR8VersionOverrideOlderThanMinimumFails() {
+  fun testR8VersionOverrideDifferentMajorFails() {
     val build = rule.build
+    val shippedVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
 
-    // Fails at configuration time, before com.android.tools:r8:8.2.47 would be resolved.
-    val result = build.executor.expectFailure().with(StringOption.R8_VERSION_OVERRIDE, "8.2.47").run("help")
+    val olderResult = build.executor.expectFailure().with(StringOption.R8_VERSION_OVERRIDE, "1.0.0").run("help")
+    olderResult.assertErrorContains(
+      "Gradle property android.r8.versionOverride=1.0.0 uses R8 major version 1, which is older than R8 $shippedVersion"
+    )
 
-    result.assertErrorContains(
-      "Gradle property android.r8.versionOverride=8.2.47 is older than R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH}, the minimum R8 " +
-        "version supported by this version of the Android Gradle Plugin."
+    val newerResult = build.executor.expectFailure().with(StringOption.R8_VERSION_OVERRIDE, "99.0.0").run("help")
+    newerResult.assertErrorContains(
+      "Gradle property android.r8.versionOverride=99.0.0 uses R8 major version 99, which is newer than R8 $shippedVersion"
     )
   }
 
@@ -194,19 +198,23 @@ class R8FromMavenIntegrationTest {
   }
 
   @Test
-  fun testR8SettingsDslVersionOverrideOlderThanMinimumFails() {
+  fun testR8SettingsDslVersionOverrideDifferentMajorFails() {
     val build = rule.build
+    val shippedVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
 
     build.reconfigureSettings {
       applyPlugin(PluginType.ANDROID_SETTINGS)
-      android { r8 { version = "8.2.47" } }
+      android { r8 { version = "1.0.0" } }
     }
+    val olderResult = build.executor.expectFailure().run("help")
+    olderResult.assertErrorContains(
+      "android { r8 { version = \"1.0.0\" } } in settings.gradle uses R8 major version 1, which is older than R8 $shippedVersion"
+    )
 
-    val result = build.executor.expectFailure().run("help")
-
-    result.assertErrorContains(
-      "android { r8 { version = \"8.2.47\" } } in settings.gradle is older than R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH}, the " +
-        "minimum R8 version supported by this version of the Android Gradle Plugin."
+    build.reconfigureSettings { android { r8 { version = "99.0.0" } } }
+    val newerResult = build.executor.expectFailure().run("help")
+    newerResult.assertErrorContains(
+      "android { r8 { version = \"99.0.0\" } } in settings.gradle uses R8 major version 99, which is newer than R8 $shippedVersion"
     )
   }
 
@@ -266,11 +274,13 @@ class R8FromMavenIntegrationTest {
   @Test
   fun testTargetedConsumerRulesFilteredByVersionOverride() {
     val build = rule.build
+    val shippedMajor = R8Version.VERSION_AGP_WAS_SHIPPED_WITH.substringBefore('.')
+    val futureVersion = "$shippedMajor.99.0"
     val targetedRulesJar =
       ZipContents(
           mapOf(
-            "META-INF/com.android.tools/r8-upto-99.0.0/upto-99.pro" to "# rules for R8 < 99.0.0".toByteArray(),
-            "META-INF/com.android.tools/r8-from-99.0.0/from-99.pro" to "# rules for R8 >= 99.0.0".toByteArray(),
+            "META-INF/com.android.tools/r8-upto-$futureVersion/below.pro" to "# rules for R8 < $futureVersion".toByteArray(), // NOTYPO
+            "META-INF/com.android.tools/r8-from-$futureVersion/above.pro" to "# rules for R8 >= $futureVersion".toByteArray(),
           )
         )
         .toByteArray()
@@ -312,12 +322,81 @@ class R8FromMavenIntegrationTest {
     }
 
     val defaultResult = build.executor.run(":app:printFilteredShrinkerRules")
-    defaultResult.assertOutputContains("filtered shrinker rules: [upto-99.pro]")
+    defaultResult.assertOutputContains("filtered shrinker rules: [below.pro]")
 
-    // com.android.tools:r8:99.0.0 does not exist in the test repository and is never resolved here, because printFilteredShrinkerRules
-    // only resolves the FILTERED_PROGUARD_RULES artifact view (which uses the version string) and never runs R8.
-    val overrideResult = build.executor.with(StringOption.R8_VERSION_OVERRIDE, "99.0.0").run(":app:printFilteredShrinkerRules")
-    overrideResult.assertOutputContains("filtered shrinker rules: [from-99.pro]")
+    // com.android.tools:r8:$futureVersion does not exist in the test repository and is never resolved here, because
+    // printFilteredShrinkerRules only resolves the FILTERED_PROGUARD_RULES artifact view (which uses the version string) and never runs R8.
+    val overrideResult = build.executor.with(StringOption.R8_VERSION_OVERRIDE, futureVersion).run(":app:printFilteredShrinkerRules")
+    overrideResult.assertOutputContains("filtered shrinker rules: [above.pro]")
+  }
+
+  @Test
+  fun testOlderSameMajorR8VersionDowngrade() {
+    // TODO(b/591745288): Replace pinned Maven artifact with a custom/synthetic R8 JAR so this
+    // doesn't break when VERSION_AGP_WAS_SHIPPED_WITH bumps major version.
+    val olderVersion = "9.1.31"
+    val build = rule.build
+
+    build.androidApplication().files.apply {
+      add(
+        "src/main/java/com/example/UsesOptional.java",
+        // language=java
+        """
+        package com.example;
+
+        public class UsesOptional {
+            public static Object get() { return java.util.Optional.empty(); }
+        }
+        """
+          .trimIndent(),
+      )
+      add("proguard-rules.pro", "-keep class com.example.UsesOptional { *; }")
+      update("build.gradle.kts") {
+        append(
+          """
+
+          android {
+              compileOptions.isCoreLibraryDesugaringEnabled = true
+              defaultConfig {
+                  minSdk = 21
+                  versionCode = 1
+              }
+              buildTypes {
+                  release {
+                      isMinifyEnabled = true
+                      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+                  }
+              }
+          }
+          dependencies {
+              coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:$DESUGAR_DEPENDENCY_VERSION")
+          }
+          """
+            .trimIndent()
+        )
+      }
+    }
+
+    val result =
+      build.executor
+        .withLoggingLevel(LoggingLevel.INFO)
+        .with(StringOption.R8_VERSION_OVERRIDE, olderVersion)
+        .run(":app:dexBuilderDebug", ":app:minifyReleaseWithR8", ":app:analyzeReleaseR8Config", ":app:bundleRelease")
+
+    assertThat(result.didWorkTasks)
+      .containsAtLeast(
+        ":app:dexBuilderDebug",
+        ":app:minifyReleaseWithR8",
+        ":app:analyzeReleaseR8Config",
+        ":app:l8DexDesugarLibRelease",
+        ":app:packageReleaseBundle",
+      )
+    result.assertOutputContains("Using custom R8 version $olderVersion")
+    result.assertOutputContains("R8 $olderVersion does not support configuration analysis reports; ignoring")
+
+    val mappingFile = build.androidApplication().buildDir.resolve("outputs/mapping/release/mapping.txt")
+    assertThat(mappingFile).exists()
+    assertThat(mappingFile.toFile().readText()).contains("# compiler_version: $olderVersion")
   }
 
   /** Adds a `verifyR8Resolution` task to `:app` that resolves R8 with [StringOption.R8_VERSION_OVERRIDE]. */

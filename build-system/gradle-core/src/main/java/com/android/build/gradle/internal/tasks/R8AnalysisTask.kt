@@ -264,7 +264,13 @@ abstract class R8AnalysisTask @Inject constructor(projectLayout: ProjectLayout) 
           )
         }
 
-        logger.lifecycle("R8 Keep Rules analysis report generated: ${parameters.reportUrl.get()}")
+        if (parameters.r8ConfigurationAnalyzerReportOutput.get().asFile.exists()) {
+          logger.lifecycle("R8 Keep Rules analysis report generated: ${parameters.reportUrl.get()}")
+        } else {
+          logger.warning(
+            "R8 Keep Rules analysis report was not generated; the configured R8 version may not support configuration analysis."
+          )
+        }
       } finally {
         if (isolationMode) {
           r8ThreadPool.doClose()

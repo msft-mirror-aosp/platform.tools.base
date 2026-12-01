@@ -21,6 +21,8 @@ import com.android.build.gradle.internal.services.R8ClassloaderBuildService
 import com.android.builder.dexing.R8Tools
 import com.android.builder.dexing.R8Version
 import java.io.File
+import java.util.Collections
+import java.util.IdentityHashMap
 import org.gradle.api.provider.Property
 
 /**
@@ -61,19 +63,36 @@ internal fun createR8Tools(r8ClassLoader: ClassLoader): R8Tools =
 /**
  * Runs [block], which calls into [R8Tools] created for [r8ClassLoader].
  *
- * Linkage and reflection failures from inside R8 are reported as a likely R8 version mismatch; everything else is rethrown unchanged.
+ * Linkage and reflection failures (including those wrapped by R8) are reported as a likely R8 version mismatch; everything else is rethrown
+ * unchanged.
  */
 internal inline fun <T> wrapIsolatedR8Failures(block: () -> T): T {
   try {
     return block()
   } catch (e: Throwable) {
-    if (e is LinkageError || e is NoSuchMethodException || e is NoSuchFieldException) {
-      throw RuntimeException(
-        "Failed to execute R8 via isolated ClassLoader. The configured R8 version may be " +
-          "incompatible with this version of the Android Gradle Plugin: ${e.message}",
-        e,
-      )
-    }
-    throw e
+    throw wrapR8CompatibilityFailure(e) ?: e
   }
+}
+
+internal fun wrapR8CompatibilityFailure(error: Throwable): RuntimeException? {
+  val compatibilityCause = findR8CompatibilityCause(error) ?: return null
+  val shippedVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
+  return RuntimeException(
+    "Failed to execute R8 via isolated ClassLoader (likely an incompatible R8 version; " +
+      "AGP was compiled against R8 $shippedVersion). If you overrode the R8 version, remove the override or " +
+      "use a compatible R8 version from the same major version: $compatibilityCause",
+    error,
+  )
+}
+
+private fun findR8CompatibilityCause(error: Throwable): Throwable? {
+  val visited = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+  var current: Throwable? = error
+  while (current != null && visited.add(current)) {
+    if (current is LinkageError || current is NoSuchMethodException || current is NoSuchFieldException) {
+      return current
+    }
+    current = current.cause
+  }
+  return null
 }

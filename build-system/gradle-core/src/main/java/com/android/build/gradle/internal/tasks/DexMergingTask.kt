@@ -763,6 +763,7 @@ abstract class DexMergingWorkAction : ProfileAwareWorkAction<DexMergingWorkActio
     val globalSynthetics = parameters.globalSynthetics.asFileTree.files.map { it.toPath() }
 
     if (dexArchiveEntries.isEmpty() && globalSynthetics.isEmpty()) {
+      parameters.d8Metadata.asFile.orNull?.let { FileUtils.deleteIfExists(it) }
       return
     }
 

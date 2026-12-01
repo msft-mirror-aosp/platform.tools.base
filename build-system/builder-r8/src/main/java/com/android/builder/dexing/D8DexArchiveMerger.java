@@ -109,6 +109,15 @@ final class D8DexArchiveMerger implements DexArchiveMerger {
                                     .collect(Collectors.joining(", ")));
         }
 
+        if (d8Metadata != null) {
+            try {
+                Files.deleteIfExists(d8Metadata);
+            } catch (IOException e) {
+                throw new DexArchiveMergerException(
+                        "Failed to prepare D8 metadata file " + d8Metadata, e);
+            }
+        }
+
         if (dexArchiveEntries.isEmpty() && globalSynthetics.isEmpty()) {
             return;
         }
@@ -116,18 +125,9 @@ final class D8DexArchiveMerger implements DexArchiveMerger {
         D8DiagnosticsHandler d8DiagnosticsHandler = new InterceptingDiagnosticsHandler();
         D8Command.Builder builder = D8Command.builder(d8DiagnosticsHandler);
         builder.setDisableDesugaring(true);
-        builder.setEnableVerboseSyntheticNames(true);
+        R8ApiSupport.runIfR8ApiSupported(
+                "verbose synthetic names", () -> builder.setEnableVerboseSyntheticNames(true));
         builder.setIncludeClassesChecksum(compilationMode == CompilationMode.DEBUG);
-        if (d8Metadata != null) {
-            builder.setBuildMetadataConsumer(
-                    d8BuildMetadata -> {
-                        try {
-                            Files.writeString(d8Metadata, d8BuildMetadata.toJson());
-                        } catch (IOException e) {
-                            throw new UncheckedIOException(e);
-                        }
-                    });
-        }
 
         for (DexArchiveEntry dexArchiveEntry : dexArchiveEntries) {
             builder.addDexProgramData(
@@ -138,6 +138,20 @@ final class D8DexArchiveMerger implements DexArchiveMerger {
         builder.addGlobalSyntheticsFiles(globalSynthetics);
 
         try {
+            if (d8Metadata != null) {
+                R8ApiSupport.runIfR8ApiSupported(
+                        "D8 build metadata",
+                        () ->
+                                builder.setBuildMetadataConsumer(
+                                        d8BuildMetadata -> {
+                                            try {
+                                                Files.writeString(
+                                                        d8Metadata, d8BuildMetadata.toJson());
+                                            } catch (IOException e) {
+                                                throw new UncheckedIOException(e);
+                                            }
+                                        }));
+            }
             // Tracing for legacy multi dex is enabled by setting mainDexRules or mainDexRulesFiles
             if (mainDexRules != null) {
                 builder.addMainDexRules(mainDexRules, Origin.unknown());

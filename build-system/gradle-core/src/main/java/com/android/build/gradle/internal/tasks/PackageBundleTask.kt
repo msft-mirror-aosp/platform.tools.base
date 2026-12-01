@@ -102,9 +102,9 @@ abstract class PackageBundleTask : NonIncrementalTask() {
 
   @get:InputFile @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val appMetadata: RegularFileProperty
 
-  @get:InputFile @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val d8Metadata: RegularFileProperty
+  @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val d8Metadata: RegularFileProperty
 
-  @get:InputFile @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val r8Metadata: RegularFileProperty
+  @get:InputFiles @get:Optional @get:PathSensitive(PathSensitivity.NAME_ONLY) abstract val r8Metadata: RegularFileProperty
 
   @get:Input abstract val aaptOptionsNoCompress: ListProperty<String>
 
@@ -385,13 +385,19 @@ abstract class PackageBundleTask : NonIncrementalTask() {
 
       command.addMetadataFile("com.android.tools.build.gradle", APP_METADATA_FILE_NAME, parameters.appMetadata.asFile.get().toPath())
 
-      parameters.d8Metadata.orNull?.let { d8Metadata ->
-        command.addMetadataFile("com.android.tools", "d8.json", d8Metadata.asFile.toPath())
-      }
+      // Older R8 versions may not support BuildMetadataConsumer and omit d8.json.
+      parameters.d8Metadata.orNull
+        ?.asFile
+        ?.takeIf { it.isFile }
+        ?.let { d8Metadata -> command.addMetadataFile("com.android.tools", "d8.json", d8Metadata.toPath()) }
 
-      parameters.r8Metadata.orNull?.let { r8Metadata ->
-        command.addMetadataFile("com.android.tools", "r8.json", r8Metadata.asFile.toPath())
-      }
+      // Older R8 versions may not support BuildMetadataConsumer and omit r8.json.
+      parameters.r8Metadata.orNull
+        ?.asFile
+        ?.takeIf { it.isFile }
+        ?.let { r8Metadata ->
+          command.addMetadataFile("com.android.tools", "r8.json", r8Metadata.toPath())
+        }
 
       // all metadata files added through the Variant API
       val directories = parameters.metadataDirectories.get().iterator()

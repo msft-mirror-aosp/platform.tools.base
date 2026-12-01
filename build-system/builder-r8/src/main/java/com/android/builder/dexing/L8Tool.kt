@@ -171,7 +171,7 @@ fun runL8(
     } else null
 
   if (tempL8PartitionMapping != null) {
-    l8CommandBuilder.setPartitionMapOutputPath(tempL8PartitionMapping)
+    runIfR8ApiSupported("partition map output") { l8CommandBuilder.setPartitionMapOutputPath(tempL8PartitionMapping) }
   }
 
   l8CommandBuilder
@@ -293,21 +293,45 @@ internal class NonShuttingDownExecutorService(private val delegate: ExecutorServ
 }
 
 /**
- * Merges R8's minified app partition mappings with L8's desugared library partition mappings. If both inputs are valid and an R8 map ID is
- * found, they are merged using R8's [PartitionCommand] API. Otherwise, the sole valid partition mapping file is copied to the final
- * destination, or an empty Zip archive is written to satisfy the Gradle task's output property contracts.
+ * Merges R8's minified app partition mappings with L8's desugared library partition mappings. If both inputs are valid, merges them with
+ * [PartitionCommand] when supported and `r8MapId` is present, or omits `outputPartitionMappingFile` so consumers fall back to `mapping.txt`
+ * rather than dropping L8 mappings. Otherwise copies the sole valid input, or deletes any stale output when neither exists.
  */
 private fun mergePartitionMappings(inputPrt: Path?, tempL8Prt: Path?, outputPartitionMappingFile: Path, r8MapId: String?, logger: Logger) {
-  val inputPrtValid = inputPrt?.exists() == true && Files.size(inputPrt) > 0
-  val tempL8PrtValid = tempL8Prt?.exists() == true && Files.size(tempL8Prt) > 0
+  val validInputPrt = inputPrt?.takeIf { it.exists() && Files.size(it) > 0 }
+  val validTempL8Prt = tempL8Prt?.takeIf { it.exists() && Files.size(it) > 0 }
 
-  if (inputPrtValid && tempL8PrtValid && r8MapId != null) {
-    if (logger.isLoggable(Level.FINE)) {
-      logger.fine("Merging L8 partition mapping into main partition mapping file")
+  if (validInputPrt != null && validTempL8Prt != null) {
+    val merged =
+      r8MapId != null &&
+        runIfR8ApiSupported("partition map merging") {
+          if (logger.isLoggable(Level.FINE)) {
+            logger.fine("Merging L8 partition mapping into main partition mapping file")
+          }
+          PartitionMapMergeHelper.merge(validInputPrt, validTempL8Prt, outputPartitionMappingFile, r8MapId)
+        }
+    if (!merged) {
+      // Omit @Optional output instead of dropping L8 mappings or writing an empty ZIP without METADATA.
+      Files.deleteIfExists(outputPartitionMappingFile)
     }
+    return
+  }
+
+  val fallbackPrt = validInputPrt ?: validTempL8Prt
+  if (fallbackPrt != null) {
+    fallbackPrt.toFile().copyTo(outputPartitionMappingFile.toFile(), overwrite = true)
+  } else {
+    // Omit @Optional output instead of writing an empty ZIP without METADATA, so Studio falls back to mapping.txt (matching R8Task).
+    Files.deleteIfExists(outputPartitionMappingFile)
+  }
+}
+
+// Separate class defers JVM bytecode verification of optional R8 partition-merge APIs until invoked inside the catch.
+private object PartitionMapMergeHelper {
+  fun merge(inputPrt: Path, tempL8Prt: Path, outputPartitionMappingFile: Path, r8MapId: String) {
     ZipOutputStream(BufferedOutputStream(Files.newOutputStream(outputPartitionMappingFile))).use { zos ->
-      ZipFile(inputPrt!!.toFile()).use { inputZip ->
-        ZipFile(tempL8Prt!!.toFile()).use { l8Zip ->
+      ZipFile(inputPrt.toFile()).use { inputZip ->
+        ZipFile(tempL8Prt.toFile()).use { l8Zip ->
           val partitionCommand =
             PartitionCommand.builder()
               .addPartitionMapSupplier(createLazyPartitionMappingSupplier(inputZip, true))
@@ -343,47 +367,38 @@ private fun mergePartitionMappings(inputPrt: Path?, tempL8Prt: Path?, outputPart
         }
       }
     }
-  } else if (inputPrtValid) {
-    inputPrt!!.toFile().copyTo(outputPartitionMappingFile.toFile(), overwrite = true)
-  } else if (tempL8PrtValid) {
-    tempL8Prt!!.toFile().copyTo(outputPartitionMappingFile.toFile(), overwrite = true)
-  } else {
-    if (!outputPartitionMappingFile.exists()) {
-      // Write a structurally valid empty Zip archive to satisfy the @OutputFile contract.
-      ZipOutputStream(BufferedOutputStream(Files.newOutputStream(outputPartitionMappingFile))).use { zos -> }
+  }
+
+  /**
+   * Wraps an open [ZipFile] and returns a [PartitionMappingSupplier] that lazily reads partition payloads. The caller is responsible for
+   * ensuring the [ZipFile] is closed after use. This avoids OOMs on large mapping files while ensuring file handles are not leaked by R8
+   * internals.
+   */
+  private fun createLazyPartitionMappingSupplier(zipFile: ZipFile, includeMetadata: Boolean): PartitionMappingSupplier {
+    val keySupplier = MappingPartitionFromKeySupplier { key ->
+      zipFile.getEntry(key)?.let { entry -> zipFile.getInputStream(entry).use { it.readBytes() } }
     }
-  }
-}
 
-/**
- * Wraps an open [ZipFile] and returns a [PartitionMappingSupplier] that lazily reads partition payloads. The caller is responsible for
- * ensuring the [ZipFile] is closed after use. This avoids OOMs on large mapping files while ensuring file handles are not leaked by R8
- * internals.
- */
-private fun createLazyPartitionMappingSupplier(zipFile: ZipFile, includeMetadata: Boolean): PartitionMappingSupplier {
-  val keySupplier = MappingPartitionFromKeySupplier { key ->
-    zipFile.getEntry(key)?.let { entry -> zipFile.getInputStream(entry).use { it.readBytes() } }
-  }
+    val metadataBytes =
+      if (includeMetadata) {
+        zipFile.getEntry("METADATA")?.let { entry -> zipFile.getInputStream(entry).use { it.readBytes() } }
+      } else {
+        null
+      }
 
-  val metadataBytes =
-    if (includeMetadata) {
-      zipFile.getEntry("METADATA")?.let { entry -> zipFile.getInputStream(entry).use { it.readBytes() } }
+    return if (metadataBytes != null) {
+      PartitionMappingSupplier.builder()
+        .setMetadata(metadataBytes)
+        .setRegisterMappingPartitionCallback { _ -> }
+        .setPrepareMappingPartitionsCallback {}
+        .setMappingPartitionFromKeySupplier(keySupplier)
+        .build()
     } else {
-      null
+      PartitionMappingSupplier.noMetadataBuilder(com.android.tools.r8.naming.MapVersion.MAP_VERSION_NONE)
+        .setRegisterMappingPartitionCallback { _ -> }
+        .setPrepareMappingPartitionsCallback {}
+        .setMappingPartitionFromKeySupplier(keySupplier)
+        .build()
     }
-
-  return if (metadataBytes != null) {
-    PartitionMappingSupplier.builder()
-      .setMetadata(metadataBytes)
-      .setRegisterMappingPartitionCallback { _ -> }
-      .setPrepareMappingPartitionsCallback {}
-      .setMappingPartitionFromKeySupplier(keySupplier)
-      .build()
-  } else {
-    PartitionMappingSupplier.noMetadataBuilder(com.android.tools.r8.naming.MapVersion.MAP_VERSION_NONE)
-      .setRegisterMappingPartitionCallback { _ -> }
-      .setPrepareMappingPartitionsCallback {}
-      .setMappingPartitionFromKeySupplier(keySupplier)
-      .build()
   }
 }

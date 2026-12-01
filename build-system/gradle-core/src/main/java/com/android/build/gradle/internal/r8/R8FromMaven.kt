@@ -21,6 +21,7 @@ import com.android.build.gradle.internal.services.RunOnceBuildServiceImpl
 import com.android.build.gradle.options.ProjectOptions
 import com.android.build.gradle.options.StringOption
 import com.android.builder.dexing.R8Version
+import com.android.ide.common.gradle.Version
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
 import org.gradle.api.file.FileCollection
@@ -51,13 +52,10 @@ class R8FromMaven(val r8Classpath: FileCollection, val version: String) {
      * Resolves the R8 compiler JARs, prioritizing [settingsR8Version] (from `android { r8 { version = ... } }` in `settings.gradle`) over
      * [StringOption.R8_VERSION_OVERRIDE], falling back to [R8Version.VERSION_AGP_WAS_SHIPPED_WITH].
      *
-     * An override must not be older than [R8Version.VERSION_AGP_WAS_SHIPPED_WITH], the minimum R8 version this version of AGP supports,
-     * because AGP calls R8 APIs that older versions lack. An older override fails with an [InvalidUserDataException]. Overrides that cannot
-     * be parsed as a version are not checked.
+     * Same-major overrides (including downgrades) are allowed, unparseable versions skip validation, and a custom version is logged at info
+     * level once per build.
      *
-     * A custom version is logged at info level once per build.
-     *
-     * @throws InvalidUserDataException if the override is older than [R8Version.VERSION_AGP_WAS_SHIPPED_WITH]
+     * @throws InvalidUserDataException if the override's major version differs from [R8Version.VERSION_AGP_WAS_SHIPPED_WITH]
      */
     @JvmStatic
     fun create(
@@ -77,7 +75,7 @@ class R8FromMaven(val r8Classpath: FileCollection, val version: String) {
           else -> null
         }
       if (overrideSource != null) {
-        checkMinimumR8Version(version, overrideSource)
+        checkR8VersionCompatibility(version, overrideSource)
         // Once per build rather than once per project. Keyed by version in case included builds use different versions.
         RunOnceBuildServiceImpl.RegistrationAction(project).execute().get().runOnce(version, R8FromMaven::class.java.name) {
           project.logger.info("Using custom R8 version $version")
@@ -95,14 +93,17 @@ class R8FromMaven(val r8Classpath: FileCollection, val version: String) {
       return R8FromMaven(configuration, version)
     }
 
-    private fun checkMinimumR8Version(versionOverride: String, overrideSource: String) {
-      val minimumVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
-      val parsedOverride = ShrinkerVersion.tryParse(versionOverride) ?: return
-      val parsedMinimum = ShrinkerVersion.tryParse(minimumVersion) ?: return
-      if (parsedOverride < parsedMinimum) {
+    private fun checkR8VersionCompatibility(versionOverride: String, overrideSource: String) {
+      val shippedVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
+      val shippedMajor = ShrinkerVersion.tryParse(shippedVersion)?.let { Version.parse(it.asString()).major } ?: return
+      val overrideMajor = ShrinkerVersion.tryParse(versionOverride)?.let { Version.parse(it.asString()).major } ?: return
+      if (overrideMajor != shippedMajor) {
+        val direction = if (overrideMajor < shippedMajor) "older" else "newer"
         throw InvalidUserDataException(
-          "$overrideSource is older than R8 $minimumVersion, the minimum R8 version " +
-            "supported by this version of the Android Gradle Plugin. Remove the override or use version $minimumVersion or newer."
+          "$overrideSource uses R8 major version $overrideMajor, which is $direction than R8 $shippedVersion (major version " +
+            "$shippedMajor) that this version of the Android Gradle Plugin was compiled against. Only $shippedMajor.x versions are " +
+            "binary compatible; remove the override or use an R8 $shippedMajor.x version ($shippedVersion or newer for tested " +
+            "compatibility)."
         )
       }
     }

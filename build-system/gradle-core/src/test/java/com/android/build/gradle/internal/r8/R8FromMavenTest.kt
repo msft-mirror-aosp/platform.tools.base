@@ -24,6 +24,7 @@ import com.android.build.gradle.internal.services.RunOnceBuildServiceImpl
 import com.android.build.gradle.options.ProjectOptions
 import com.android.build.gradle.options.StringOption
 import com.android.builder.dexing.R8Version
+import com.android.ide.common.gradle.Version
 import com.google.common.truth.Truth.assertThat
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.Project
@@ -36,6 +37,7 @@ import org.junit.Test
 /** Unit tests for [R8FromMaven]. */
 class R8FromMavenTest {
 
+  private val shippedMajor = Version.parse(ShrinkerVersion.R8.asString()).major
   private lateinit var project: Project
 
   @Before
@@ -65,7 +67,7 @@ class R8FromMavenTest {
 
   @Test
   fun testR8VersionOverrideViaStringOption() {
-    val customVersion = "9.9.9-custom-test"
+    val customVersion = "$shippedMajor.99.0"
     val r8FromMaven = R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) customVersion else null }
 
     assertThat(r8FromMaven.version).isEqualTo(customVersion)
@@ -78,7 +80,7 @@ class R8FromMavenTest {
 
   @Test
   fun testR8VersionOverrideViaProjectOptions() {
-    val customVersion = "10.0.1-override"
+    val customVersion = "$shippedMajor.99.0-override"
     val providerFactory =
       FakeProviderFactory(FakeProviderFactory.factory, mapOf(StringOption.R8_VERSION_OVERRIDE.propertyName to customVersion))
     val projectOptions = ProjectOptions(providerFactory)
@@ -93,6 +95,19 @@ class R8FromMavenTest {
   }
 
   @Test
+  fun testR8VersionOverrideViaSettings() {
+    val settingsVersion = "$shippedMajor.99.0-settings"
+    val r8FromMaven = R8FromMaven.create(project, { null }, settingsVersion)
+
+    assertThat(r8FromMaven.version).isEqualTo(settingsVersion)
+    val configuration = r8FromMaven.r8Classpath as Configuration
+    val dependency = configuration.dependencies.first()
+    assertThat(dependency.group).isEqualTo("com.android.tools")
+    assertThat(dependency.name).isEqualTo("r8")
+    assertThat(dependency.version).isEqualTo(settingsVersion)
+  }
+
+  @Test
   fun testConfigurationIsDetached() {
     val r8FromMaven = R8FromMaven.create(project) { null }
     val configuration = r8FromMaven.r8Classpath as Configuration
@@ -100,34 +115,77 @@ class R8FromMavenTest {
   }
 
   @Test
-  fun testVersionOverrideOlderThanMinimumFails() {
-    val olderVersion = "8.2.47"
-    val optionException =
+  fun testDifferentMajorVersionOverrideViaGradlePropertyFails() {
+    val olderException =
       assertThrows(InvalidUserDataException::class.java) {
-        R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) olderVersion else null }
+        R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) "1.0.0" else null }
       }
-    assertThat(optionException)
+    assertThat(olderException)
       .hasMessageThat()
       .isEqualTo(
-        "Gradle property android.r8.versionOverride=8.2.47 is older than R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH}, the minimum R8 " +
-          "version supported by this version of the Android Gradle Plugin. Remove the override or use version " +
-          "${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} or newer."
+        "Gradle property android.r8.versionOverride=1.0.0 uses R8 major version 1, which is older than R8 " +
+          "${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} (major version $shippedMajor) that this version of the Android Gradle Plugin was " +
+          "compiled against. Only $shippedMajor.x versions are binary compatible; remove the override or use an R8 $shippedMajor.x " +
+          "version (${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} or newer for tested compatibility)."
       )
 
-    val settingsDslException = assertThrows(InvalidUserDataException::class.java) { R8FromMaven.create(project, { null }, olderVersion) }
-    assertThat(settingsDslException)
+    val newerException =
+      assertThrows(InvalidUserDataException::class.java) {
+        R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) "99.0.0" else null }
+      }
+    assertThat(newerException)
       .hasMessageThat()
       .isEqualTo(
-        "android { r8 { version = \"8.2.47\" } } in settings.gradle is older than R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH}, the " +
-          "minimum R8 version supported by this version of the Android Gradle Plugin. Remove the override or use version " +
-          "${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} or newer."
+        "Gradle property android.r8.versionOverride=99.0.0 uses R8 major version 99, which is newer than R8 " +
+          "${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} (major version $shippedMajor) that this version of the Android Gradle Plugin was " +
+          "compiled against. Only $shippedMajor.x versions are binary compatible; remove the override or use an R8 $shippedMajor.x " +
+          "version (${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} or newer for tested compatibility)."
+      )
+
+    val mainException =
+      assertThrows(InvalidUserDataException::class.java) {
+        R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) "main (build 1234567)" else null }
+      }
+    assertThat(mainException)
+      .hasMessageThat()
+      .contains("uses R8 major version 9999, which is newer than R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH}")
+  }
+
+  @Test
+  fun testDifferentMajorVersionOverrideViaSettingsFails() {
+    val olderException = assertThrows(InvalidUserDataException::class.java) { R8FromMaven.create(project, { null }, "1.0.0") }
+    assertThat(olderException)
+      .hasMessageThat()
+      .isEqualTo(
+        "android { r8 { version = \"1.0.0\" } } in settings.gradle uses R8 major version 1, which is older than " +
+          "R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} (major version $shippedMajor) that this version of the Android Gradle Plugin was " +
+          "compiled against. Only $shippedMajor.x versions are binary compatible; remove the override or use an R8 $shippedMajor.x " +
+          "version (${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} or newer for tested compatibility)."
+      )
+
+    val newerException = assertThrows(InvalidUserDataException::class.java) { R8FromMaven.create(project, { null }, "99.0.0") }
+    assertThat(newerException)
+      .hasMessageThat()
+      .isEqualTo(
+        "android { r8 { version = \"99.0.0\" } } in settings.gradle uses R8 major version 99, which is newer than " +
+          "R8 ${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} (major version $shippedMajor) that this version of the Android Gradle Plugin was " +
+          "compiled against. Only $shippedMajor.x versions are binary compatible; remove the override or use an R8 $shippedMajor.x " +
+          "version (${R8Version.VERSION_AGP_WAS_SHIPPED_WITH} or newer for tested compatibility)."
       )
   }
 
   @Test
+  fun testSameMajorVersionOverridesAreAllowed() {
+    for (version in listOf("$shippedMajor.0.0", R8Version.VERSION_AGP_WAS_SHIPPED_WITH, "$shippedMajor.99.0")) {
+      val result = R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) version else null }
+      assertThat(result.version).isEqualTo(version)
+    }
+  }
+
+  @Test
   fun testSettingsVersionTakesPrecedenceOverGradleProperty() {
-    val settingsVersion = "10.4.0-settings"
-    val propertyVersion = "10.0.1-override"
+    val settingsVersion = "$shippedMajor.99.0-settings"
+    val propertyVersion = "$shippedMajor.99.0-override"
 
     val r8FromMaven =
       R8FromMaven.create(project, { option -> if (option == StringOption.R8_VERSION_OVERRIDE) propertyVersion else null }, settingsVersion)
@@ -148,7 +206,8 @@ class R8FromMavenTest {
 
   @Test
   fun testBlankSettingsVersionIsNotSet() {
-    val propertyVersion = "10.0.1-override"
+    val propertyVersion = "$shippedMajor.99.0-override"
+    val settingsVersion = "$shippedMajor.99.0-settings"
 
     assertThat(R8FromMaven.create(project, { null }, " ").version).isEqualTo(R8Version.VERSION_AGP_WAS_SHIPPED_WITH)
     assertThat(
@@ -156,36 +215,37 @@ class R8FromMavenTest {
       )
       .isEqualTo(propertyVersion)
     // Surrounding whitespace isn't part of the version.
-    assertThat(R8FromMaven.create(project, { null }, " 10.4.0-settings ").version).isEqualTo("10.4.0-settings")
+    assertThat(R8FromMaven.create(project, { null }, " $settingsVersion ").version).isEqualTo(settingsVersion)
   }
 
   @Test
   fun testOnlyTheVersionInUseIsCheckedWhenBothAreSet() {
-    val olderVersion = "8.2.47"
-    val newerVersion = "99.0.0"
+    val olderVersion = "1.0.0"
+    val sameMajorVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
 
-    // An old Gradle property doesn't matter when settings.gradle sets a supported version.
-    R8FromMaven.create(project, { option -> if (option == StringOption.R8_VERSION_OVERRIDE) olderVersion else null }, newerVersion)
+    // An old Gradle property doesn't matter when settings.gradle sets a same-major version.
+    R8FromMaven.create(project, { option -> if (option == StringOption.R8_VERSION_OVERRIDE) olderVersion else null }, sameMajorVersion)
 
-    // An old settings.gradle version fails, and the message names settings.gradle rather than the Gradle property.
+    // When settings.gradle sets an older major version, the error names settings.gradle rather than the Gradle property.
     val exception =
       assertThrows(InvalidUserDataException::class.java) {
-        R8FromMaven.create(project, { option -> if (option == StringOption.R8_VERSION_OVERRIDE) newerVersion else null }, olderVersion)
+        R8FromMaven.create(project, { option -> if (option == StringOption.R8_VERSION_OVERRIDE) sameMajorVersion else null }, olderVersion)
       }
-    assertThat(exception).hasMessageThat().startsWith("android { r8 { version = \"8.2.47\" } } in settings.gradle is older than R8 ")
+    assertThat(exception).hasMessageThat().startsWith("android { r8 { version = \"1.0.0\" } } in settings.gradle uses R8 major version 1")
   }
 
   @Test
   fun testOnlyCustomVersionIsLoggedOncePerBuild() {
     // A new project, so that no other test has logged a version in its build.
     val project = ProjectBuilder.builder().build()
+    val customVersion = "$shippedMajor.99.0"
 
     R8FromMaven.create(project) { null }
-    R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) "99.0.0" else null }
+    R8FromMaven.create(project) { option -> if (option == StringOption.R8_VERSION_OVERRIDE) customVersion else null }
 
     // Logging marks the version as done in the build-wide RunOnceBuildService, so other projects in the build don't log it again.
     val runOnce = RunOnceBuildServiceImpl.RegistrationAction(project).execute().get()
-    assertThat(runOnce.getOrSetActionPerformed("99.0.0", R8FromMaven::class.java.name)).isTrue()
+    assertThat(runOnce.getOrSetActionPerformed(customVersion, R8FromMaven::class.java.name)).isTrue()
     assertThat(runOnce.getOrSetActionPerformed(R8Version.VERSION_AGP_WAS_SHIPPED_WITH, R8FromMaven::class.java.name)).isFalse()
   }
 
@@ -215,15 +275,17 @@ class R8FromMavenTest {
       return effectiveShrinkerVersion(r8FromMaven)
     }
 
+    val newerSameMajor = "$shippedMajor.99.0"
+
     val defaultShrinkerVersion = resolveShrinkerVersion(null)
     assertThat(defaultShrinkerVersion).isEqualTo(ShrinkerVersion.R8)
-    assertThat(configDirMatchesVersion("r8-upto-99.0.0", defaultShrinkerVersion)).isTrue()
-    assertThat(configDirMatchesVersion("r8-from-99.0.0", defaultShrinkerVersion)).isFalse()
+    assertThat(configDirMatchesVersion("r8-upto-$newerSameMajor", defaultShrinkerVersion)).isTrue() // NOTYPO
+    assertThat(configDirMatchesVersion("r8-from-$newerSameMajor", defaultShrinkerVersion)).isFalse()
 
-    val overriddenShrinkerVersion = resolveShrinkerVersion("99.0.0")
-    assertThat(overriddenShrinkerVersion).isEqualTo(ShrinkerVersion.parse("99.0.0"))
-    assertThat(configDirMatchesVersion("r8-upto-99.0.0", overriddenShrinkerVersion)).isFalse()
-    assertThat(configDirMatchesVersion("r8-from-99.0.0", overriddenShrinkerVersion)).isTrue()
+    val overriddenShrinkerVersion = resolveShrinkerVersion(newerSameMajor)
+    assertThat(overriddenShrinkerVersion).isEqualTo(ShrinkerVersion.parse(newerSameMajor))
+    assertThat(configDirMatchesVersion("r8-upto-$newerSameMajor", overriddenShrinkerVersion)).isFalse() // NOTYPO
+    assertThat(configDirMatchesVersion("r8-from-$newerSameMajor", overriddenShrinkerVersion)).isTrue()
 
     // Unparseable version overrides fall back to ShrinkerVersion.R8.
     assertThat(resolveShrinkerVersion("latest")).isEqualTo(ShrinkerVersion.R8)

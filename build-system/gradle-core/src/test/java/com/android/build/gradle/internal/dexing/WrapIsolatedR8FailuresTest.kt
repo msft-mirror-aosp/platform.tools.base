@@ -16,12 +16,20 @@
 
 package com.android.build.gradle.internal.dexing
 
+import com.android.builder.dexing.R8Version
 import com.google.common.truth.Truth.assertThat
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** Unit tests for [wrapIsolatedR8Failures]. */
 class WrapIsolatedR8FailuresTest {
+
+  private fun expectedMessage(cause: Throwable): String {
+    val shippedVersion = R8Version.VERSION_AGP_WAS_SHIPPED_WITH
+    return "Failed to execute R8 via isolated ClassLoader (likely an incompatible R8 version; " +
+      "AGP was compiled against R8 $shippedVersion). If you overrode the R8 version, remove the override or " +
+      "use a compatible R8 version from the same major version: $cause"
+  }
 
   @Test
   fun returnsResult() {
@@ -32,15 +40,34 @@ class WrapIsolatedR8FailuresTest {
   fun reportsLinkageErrorAsIncompatibleR8() {
     val cause = NoSuchMethodError("missing")
     val error = assertThrows(RuntimeException::class.java) { wrapIsolatedR8Failures { throw cause } }
-    assertThat(error).hasMessageThat().contains("may be incompatible with this version of the Android Gradle Plugin: missing")
+    assertThat(error).hasMessageThat().isEqualTo(expectedMessage(cause))
     assertThat(error).hasCauseThat().isSameInstanceAs(cause)
   }
 
   @Test
-  fun reportsReflectionFailureAsIncompatibleR8() {
-    val cause = NoSuchFieldException("missing")
+  fun reportsLinkageErrorWithoutMessageAsIncompatibleR8() {
+    val cause = NoClassDefFoundError()
     val error = assertThrows(RuntimeException::class.java) { wrapIsolatedR8Failures { throw cause } }
+    assertThat(error).hasMessageThat().isEqualTo(expectedMessage(cause))
     assertThat(error).hasCauseThat().isSameInstanceAs(cause)
+  }
+
+  @Test
+  fun reportsReflectionFailuresAsIncompatibleR8() {
+    for (cause in listOf(NoSuchMethodException("missingMethod"), NoSuchFieldException("missingField"))) {
+      val error = assertThrows(RuntimeException::class.java) { wrapIsolatedR8Failures { throw cause } }
+      assertThat(error).hasMessageThat().isEqualTo(expectedMessage(cause))
+      assertThat(error).hasCauseThat().isSameInstanceAs(cause)
+    }
+  }
+
+  @Test
+  fun reportsWrappedLinkageErrorAsIncompatibleR8() {
+    val rootCause = NoSuchMethodError("missing")
+    val wrapper = RuntimeException("R8 compilation failed", rootCause)
+    val error = assertThrows(RuntimeException::class.java) { wrapIsolatedR8Failures { throw wrapper } }
+    assertThat(error).hasMessageThat().isEqualTo(expectedMessage(rootCause))
+    assertThat(error).hasCauseThat().isSameInstanceAs(wrapper)
   }
 
   @Test

@@ -219,10 +219,10 @@ fun runR8(
   }
 
   if (r8Metadata != null) {
-    try {
+    Files.deleteIfExists(r8Metadata)
+    // Build metadata consumer may not be supported by older R8 versions.
+    runIfR8ApiSupported("build metadata") {
       r8CommandBuilder.setBuildMetadataConsumer { metadata -> r8Metadata.writeText(metadata.toJson()) }
-    } catch (e: NoSuchMethodError) {
-      // Build metadata consumer may not be supported by older R8 versions.
     }
   }
 
@@ -255,24 +255,7 @@ fun runR8(
     }
   }
 
-  for (configurationFile in proguardConfig.keepRuleWithOrigins) {
-    if (!configurationFile.file.isRegularFile()) continue
-    try {
-      when (configurationFile) {
-        is KeepRuleFile.MavenOrigin -> r8CommandBuilder.addProguardConfigurationFile(configurationFile.file, MavenOrigin(configurationFile))
-        is KeepRuleFile.AgpInternalOrigin ->
-          r8CommandBuilder.addProguardConfigurationFile(configurationFile.file, AgpOrigin(configurationFile))
-        is KeepRuleFile.LocalProjectOrigin ->
-          r8CommandBuilder.addProguardConfigurationFile(configurationFile.file, LocalProjectOrigin(configurationFile))
-        is KeepRuleFile.GeneratedOrigin ->
-          r8CommandBuilder.addProguardConfigurationFile(configurationFile.file, GeneratedKeepRuleOrigin(configurationFile))
-        is KeepRuleFile.WithoutOrigin ->
-          r8CommandBuilder.addProguardConfigurationFile(configurationFile.file, PathOrigin(configurationFile.file))
-      }
-    } catch (e: NoSuchMethodError) {
-      r8CommandBuilder.addProguardConfigurationFiles(configurationFile.file)
-    }
-  }
+  addKeepRuleFiles(r8CommandBuilder, proguardConfig.keepRuleWithOrigins)
 
   r8CommandBuilder.addProguardConfiguration(proguardConfig.proguardConfigurations, Origin.unknown())
 
@@ -292,10 +275,9 @@ fun runR8(
     Files.createDirectories(proguardOutputFiles.proguardMapOutput.parent)
 
     r8CommandBuilder.setProguardMapOutputPath(proguardOutputFiles.proguardMapOutput)
-    try {
+    // Partition map output path may not be supported by older R8 versions.
+    runIfR8ApiSupported("partition map output") {
       r8CommandBuilder.setPartitionMapOutputPath(proguardOutputFiles.proguardPartitionMapOutput)
-    } catch (e: NoSuchMethodError) {
-      // Partition map output path may not be supported by older R8 versions.
     }
     r8CommandBuilder.setProguardSeedsConsumer(StringConsumer.FileConsumer(proguardOutputFiles.proguardSeedsOutput))
     r8CommandBuilder.setProguardUsageConsumer(StringConsumer.FileConsumer(proguardOutputFiles.proguardUsageOutput))
@@ -304,15 +286,15 @@ fun runR8(
 
   val proguardOutputReports = proguardConfig.proguardOutputReports
   if (proguardOutputReports != null) {
-    try {
-      proguardOutputReports.r8ConfigurationAnalyzerDataOutput.let {
-        r8CommandBuilder.setConfigurationAnalysisDataConsumer(ByteArrayConsumer.FileConsumer(it))
-      }
-      proguardOutputReports.r8ConfigurationAnalyzerReportOutput.let {
-        r8CommandBuilder.setConfigurationAnalysisHtmlReportConsumer(StringConsumer.FileConsumer(it))
-      }
-    } catch (e: NoSuchMethodError) {
-      // Configuration analysis reports may not be supported by older R8 versions.
+    Files.deleteIfExists(proguardOutputReports.r8ConfigurationAnalyzerDataOutput)
+    Files.deleteIfExists(proguardOutputReports.r8ConfigurationAnalyzerReportOutput)
+    // Configuration analysis reports may not be supported by older R8 versions.
+    runIfR8ApiSupported("configuration analysis reports") {
+      ConfigurationAnalysisHelper.configure(
+        r8CommandBuilder,
+        proguardOutputReports.r8ConfigurationAnalyzerDataOutput,
+        proguardOutputReports.r8ConfigurationAnalyzerReportOutput,
+      )
     }
   }
 
@@ -354,21 +336,12 @@ fun runR8(
     .setDisableDesugaring(toolConfig.disableDesugaring)
     .setProguardCompatibility(!toolConfig.fullMode)
 
-  try {
-    r8CommandBuilder.setEnableVerboseSyntheticNames(true)
-  } catch (e: NoSuchMethodError) {
-    // Verbose synthetic names may not be supported by older R8 versions.
-  }
-  try {
+  // Verbose synthetic names, legacy full mode for keep rules, and isolated splits may not be supported by older R8 versions.
+  runIfR8ApiSupported("verbose synthetic names") { r8CommandBuilder.setEnableVerboseSyntheticNames(true) }
+  runIfR8ApiSupported("legacy full mode for keep rules") {
     r8CommandBuilder.enableLegacyFullModeForKeepRules(!toolConfig.strictFullModeForKeepRules)
-  } catch (e: NoSuchMethodError) {
-    // Legacy full mode for keep rules may not be supported by older R8 versions.
   }
-  try {
-    toolConfig.isolatedSplits?.let { r8CommandBuilder.setEnableIsolatedSplits(it) }
-  } catch (e: NoSuchMethodError) {
-    // Isolated splits may not be supported by older R8 versions.
-  }
+  toolConfig.isolatedSplits?.let { runIfR8ApiSupported("isolated splits") { r8CommandBuilder.setEnableIsolatedSplits(it) } }
 
   // Use this to control all resources provided to R8
   for (path in inputClasses) {
@@ -435,6 +408,42 @@ fun runR8(
   }
 }
 
+private fun addKeepRuleFiles(r8CommandBuilder: R8Command.Builder, keepRuleFiles: List<KeepRuleFile>) {
+  var keepRuleOriginSupported = true
+  for (configurationFile in keepRuleFiles) {
+    if (!configurationFile.file.isRegularFile()) continue
+    if (keepRuleOriginSupported) {
+      keepRuleOriginSupported =
+        runIfR8ApiSupported("keep rule origins") { KeepRuleOriginHelper.addConfigurationFile(r8CommandBuilder, configurationFile) }
+    }
+    if (!keepRuleOriginSupported) {
+      r8CommandBuilder.addProguardConfigurationFiles(configurationFile.file)
+    }
+  }
+}
+
+// Separate classes defer JVM bytecode verification of optional R8 types (MavenOrigin, ByteArrayConsumer) until invoked inside the catch.
+private object KeepRuleOriginHelper {
+  fun addConfigurationFile(builder: R8Command.Builder, configurationFile: KeepRuleFile) {
+    when (configurationFile) {
+      is KeepRuleFile.MavenOrigin -> builder.addProguardConfigurationFile(configurationFile.file, MavenOrigin(configurationFile))
+      is KeepRuleFile.AgpInternalOrigin -> builder.addProguardConfigurationFile(configurationFile.file, AgpOrigin(configurationFile))
+      is KeepRuleFile.LocalProjectOrigin ->
+        builder.addProguardConfigurationFile(configurationFile.file, LocalProjectOrigin(configurationFile))
+      is KeepRuleFile.GeneratedOrigin ->
+        builder.addProguardConfigurationFile(configurationFile.file, GeneratedKeepRuleOrigin(configurationFile))
+      is KeepRuleFile.WithoutOrigin -> builder.addProguardConfigurationFile(configurationFile.file, PathOrigin(configurationFile.file))
+    }
+  }
+}
+
+private object ConfigurationAnalysisHelper {
+  fun configure(builder: R8Command.Builder, dataOutput: Path, reportOutput: Path) {
+    builder.setConfigurationAnalysisDataConsumer(ByteArrayConsumer.FileConsumer(dataOutput))
+    builder.setConfigurationAnalysisHtmlReportConsumer(StringConsumer.FileConsumer(reportOutput))
+  }
+}
+
 private fun String.isClassName(): Boolean {
   if (isEmpty()) return false
   val lastDotIndex = lastIndexOf('.')
@@ -487,7 +496,10 @@ private fun setupResourceShrinking(r8CommandBuilder: R8Command.Builder, config: 
     if (config.optimizedShrinking) {
       it.enableOptimizedShrinkingWithR8()
     }
-    config.logFile?.let { logFile -> it.setDebugConsumer(StringConsumer.FileConsumer(logFile.toPath())) }
+    config.logFile?.let { logFile ->
+      Files.deleteIfExists(logFile.toPath())
+      runIfR8ApiSupported("resource shrinker debug logs") { it.setDebugConsumer(StringConsumer.FileConsumer(logFile.toPath())) }
+    }
     it.build()
   }
 }
