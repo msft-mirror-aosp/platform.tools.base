@@ -373,6 +373,7 @@ public class XmlAttribute extends XmlNode {
             mergingReport
                     .getActionRecorder()
                     .recordAttributeAction(this, Actions.ActionType.REJECTED, null);
+            warnIgnoredLowerPriorityAttribute(mergingReport);
             return null;
         }
 
@@ -518,6 +519,29 @@ public class XmlAttribute extends XmlNode {
                     .canMergeWithLowerPriority(mOwnerElement.getDocument());
         }
         return false;
+    }
+
+    /**
+     * Emits a warning if this attribute's merging policy requests warning when a lower-priority
+     * declaration is rejected and the higher-priority manifest does not declare the attribute.
+     */
+    void warnIgnoredLowerPriorityAttribute(@NotNull MergingReport.Builder mergingReport) {
+        if (mAttributeModel == null
+                || !mAttributeModel.getMergingPolicy().warnOnLowerPriorityRejectionWhenAbsent()) {
+            return;
+        }
+        mergingReport.addMessage(
+                this,
+                MergingReport.Record.Severity.WARNING,
+                String.format(
+                        "Attribute %1$s value=(%2$s) at %3$s is ignored because library"
+                                + " manifests cannot set <%4$s %5$s>. Move it to the"
+                                + " application's manifest if needed.",
+                        getId(),
+                        getValue(),
+                        printPosition(),
+                        getOwnerElement().getName().getLocalName(),
+                        mXml.getName()));
     }
 
     @NotNull

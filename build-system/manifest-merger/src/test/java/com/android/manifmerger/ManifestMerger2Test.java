@@ -175,6 +175,8 @@ public class ManifestMerger2Test {
                 "113_ignore_other_manifest_children_from_library.xml",
                 "114_ignore_processes_from_library.xml",
                 "115_ignore_profileable_from_library.xml",
+                "117_ignore_application_name_and_backup_agent_from_library.xml",
+                "118_ignore_application_name_from_library_when_main_omits_application.xml",
                 "120_ignore_instrumentation_from_library.xml"
             };
 

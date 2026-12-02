@@ -5205,6 +5205,355 @@ public class ManifestMerger2SmallTest {
                         .anyMatch(r -> r.getActionType() == Actions.ActionType.REJECTED));
     }
 
+    /* Regression test for b/509645829 */
+    @Test
+    public void testLibraryApplicationNameDoesNotPreventMultiDexApplication() throws Exception {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                        + " package=\"com.example.app\">\n"
+                        + "    <application/>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                        + " package=\"com.example.lib\">\n"
+                        + "    <application android:name=\".LibApp\""
+                        + " android:backupAgent=\".LibBackupAgent\"/>\n"
+                        + "</manifest>";
+        File mainFile = temporaryFolder.newFile("main_multidex_AndroidManifest.xml");
+        File libFile = temporaryFolder.newFile("lib_multidex_AndroidManifest.xml");
+        Files.write(mainFile.toPath(), main.getBytes(StandardCharsets.UTF_8));
+        Files.write(libFile.toPath(), lib.getBytes(StandardCharsets.UTF_8));
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .withFeatures(Feature.ADD_ANDROIDX_MULTIDEX_APPLICATION_IF_NO_NAME)
+                        .merge();
+
+        assertEquals(MergingReport.Result.WARNING, report.getResult());
+        assertTrue(report.getResult().isSuccess());
+        Document merged = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        Element application = (Element) merged.getElementsByTagName("application").item(0);
+        assertEquals(
+                "androidx.multidex.MultiDexApplication",
+                application.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertFalse(application.hasAttributeNS(SdkConstants.ANDROID_URI, "backupAgent"));
+        assertHasRejectedApplicationAttributeRecord(report, SdkConstants.ATTR_NAME);
+        assertHasRejectedApplicationAttributeRecord(report, "backupAgent");
+        assertHasIgnoredLibraryApplicationAttributeWarning(
+                report, "application@name", "com.example.lib.LibApp");
+        assertHasIgnoredLibraryApplicationAttributeWarning(
+                report, "application@backupAgent", "com.example.lib.LibBackupAgent");
+    }
+
+    /* Regression test for b/509645829 */
+    @Test
+    public void testLibraryApplicationNameAndBackupAgentWarningOnlyWhenAbsentFromApp()
+            throws Exception {
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                        + " package=\"com.example.lib\">\n"
+                        + "    <application android:name=\".LibApp\""
+                        + " android:backupAgent=\".LibBackupAgent\"/>\n"
+                        + "</manifest>";
+        File libFile = writeManifest("lib_warn_app_attrs", lib);
+
+        // When MAIN omits <application>, rejecting library name/backupAgent emits warnings.
+        File mainWithoutApp =
+                writeManifest(
+                        "main_without_app",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                                + " package=\"com.example.app\"/>");
+        MergingReport missingAppReport =
+                ManifestMerger2.newMerger(
+                                mainWithoutApp,
+                                new MockLog(),
+                                ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.WARNING, missingAppReport.getResult());
+        assertHasIgnoredLibraryApplicationAttributeWarning(
+                missingAppReport, "application@name", "com.example.lib.LibApp");
+        assertHasIgnoredLibraryApplicationAttributeWarning(
+                missingAppReport, "application@backupAgent", "com.example.lib.LibBackupAgent");
+
+        // When MAIN already declares both attributes, library rejection stays silent.
+        File mainWithBoth =
+                writeManifest(
+                        "main_with_both_app_attrs",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                                + " package=\"com.example.app\">\n"
+                                + "    <application android:name=\".MainApp\""
+                                + " android:backupAgent=\".MainBackup\"/>\n"
+                                + "</manifest>");
+        MergingReport bothPresentReport =
+                ManifestMerger2.newMerger(
+                                mainWithBoth, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, bothPresentReport.getResult());
+        assertTrue(
+                bothPresentReport.getLoggingRecords().stream()
+                        .noneMatch(r -> r.getSeverity() == MergingReport.Record.Severity.WARNING));
+        assertHasRejectedApplicationAttributeRecord(bothPresentReport, SdkConstants.ATTR_NAME);
+        assertHasRejectedApplicationAttributeRecord(bothPresentReport, "backupAgent");
+
+        // When MAIN declares tools:remove for the attributes, library rejection also stays silent.
+        File mainWithRemove =
+                writeManifest(
+                        "main_with_remove_app_attrs",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                                + " xmlns:tools=\"http://schemas.android.com/tools\""
+                                + " package=\"com.example.app\">\n"
+                                + "    <application"
+                                + " tools:remove=\"android:name,android:backupAgent\"/>\n"
+                                + "</manifest>");
+        MergingReport removeReport =
+                ManifestMerger2.newMerger(
+                                mainWithRemove,
+                                new MockLog(),
+                                ManifestMerger2.MergeType.APPLICATION)
+                        .addLibraryManifest(libFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, removeReport.getResult());
+        assertTrue(
+                removeReport.getLoggingRecords().stream()
+                        .noneMatch(r -> r.getSeverity() == MergingReport.Record.Severity.WARNING));
+    }
+
+    /* Regression test for b/509645829 */
+    @Test
+    public void testOverlayAndMainApplicationNameAndBackupAgentMerging() throws Exception {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                        + " package=\"com.example.app\">\n"
+                        + "    <application android:name=\".MainApp\""
+                        + " android:backupAgent=\".MainBackup\"/>\n"
+                        + "</manifest>";
+        File mainFile = writeManifest("overlay_main", main);
+        File overlayWithoutAttrsFile =
+                writeManifest(
+                        "overlay_empty",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <application android:label=\"OverlayLabel\"/>\n"
+                                + "</manifest>");
+
+        // MAIN attributes still merge when OVERLAY omits them.
+        MergingReport mergedFromMain =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .setNamespace("com.example.app")
+                        .addFlavorAndBuildTypeManifest(overlayWithoutAttrsFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, mergedFromMain.getResult());
+        Element appFromMain = getMergedApplication(mergedFromMain);
+        assertEquals(
+                "com.example.app.MainApp",
+                appFromMain.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "com.example.app.MainBackup",
+                appFromMain.getAttributeNS(SdkConstants.ANDROID_URI, "backupAgent"));
+
+        // Conflicting OVERLAY and MAIN values still fail without tools:replace, and the
+        // conflict is reported for the expected attribute.
+        assertOverlayConflictsWithMain(
+                mainFile,
+                "name",
+                ".OverlayApp",
+                "com.example.app.OverlayApp",
+                "com.example.app.MainApp");
+        assertOverlayConflictsWithMain(
+                mainFile,
+                "backupAgent",
+                ".OverlayBackup",
+                "com.example.app.OverlayBackup",
+                "com.example.app.MainBackup");
+
+        // Explicit tools:replace on OVERLAY overrides the MAIN value of each attribute.
+        Element nameReplaced = mergeOverlayReplacingMain(mainFile, "name", ".OverlayApp");
+        assertEquals(
+                "com.example.app.OverlayApp",
+                nameReplaced.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "com.example.app.MainBackup",
+                nameReplaced.getAttributeNS(SdkConstants.ANDROID_URI, "backupAgent"));
+        Element backupReplaced =
+                mergeOverlayReplacingMain(mainFile, "backupAgent", ".OverlayBackup");
+        assertEquals(
+                "com.example.app.MainApp",
+                backupReplaced.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "com.example.app.OverlayBackup",
+                backupReplaced.getAttributeNS(SdkConstants.ANDROID_URI, "backupAgent"));
+    }
+
+    /* Regression test for b/509645829 */
+    @Test
+    public void testLowerPriorityOverlayApplicationNameAndBackupAgentMerge() throws Exception {
+        // MAIN omits both attributes; the higher-priority build-type overlay omits them too, so
+        // they can only come from the lower-priority flavor overlay. This exercises
+        // STRICT_MAIN_OR_OVERLAY_MERGING_POLICY.canMergeWithLowerPriority() with an OVERLAY
+        // document.
+        File mainFile =
+                writeManifest(
+                        "two_overlays_main",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                                + " package=\"com.example.app\">\n"
+                                + "    <application/>\n"
+                                + "</manifest>");
+        File buildTypeOverlayFile =
+                writeManifest(
+                        "two_overlays_build_type",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <application android:label=\"BuildTypeLabel\"/>\n"
+                                + "</manifest>");
+        File flavorOverlayFile =
+                writeManifest(
+                        "two_overlays_flavor",
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <application android:name=\".FlavorApp\""
+                                + " android:backupAgent=\".FlavorBackup\"/>\n"
+                                + "</manifest>");
+
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .setNamespace("com.example.app")
+                        // Overlays are added from highest to lowest priority.
+                        .addFlavorAndBuildTypeManifest(buildTypeOverlayFile)
+                        .addFlavorAndBuildTypeManifest(flavorOverlayFile)
+                        .merge();
+
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        assertThat(report.getLoggingRecords()).isEmpty();
+        Element application = getMergedApplication(report);
+        assertEquals(
+                "com.example.app.FlavorApp",
+                application.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME));
+        assertEquals(
+                "com.example.app.FlavorBackup",
+                application.getAttributeNS(SdkConstants.ANDROID_URI, "backupAgent"));
+        assertEquals(
+                "BuildTypeLabel",
+                application.getAttributeNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_LABEL));
+    }
+
+    private File writeManifest(String prefix, String content) throws IOException {
+        File file = temporaryFolder.newFile(prefix + "_AndroidManifest.xml");
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        return file;
+    }
+
+    private static Element getMergedApplication(MergingReport report) throws Exception {
+        Document document = parse(report.getMergedDocument(MergedManifestKind.MERGED));
+        return (Element) document.getElementsByTagName(SdkConstants.TAG_APPLICATION).item(0);
+    }
+
+    private void assertOverlayConflictsWithMain(
+            File mainFile,
+            String attributeName,
+            String overlayValue,
+            String expandedOverlayValue,
+            String expandedMainValue)
+            throws Exception {
+        File overlayFile =
+                writeManifest(
+                        "overlay_conflict_" + attributeName,
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <application android:"
+                                + attributeName
+                                + "=\""
+                                + overlayValue
+                                + "\"/>\n"
+                                + "</manifest>");
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .setNamespace("com.example.app")
+                        .addFlavorAndBuildTypeManifest(overlayFile)
+                        .merge();
+        assertEquals(MergingReport.Result.ERROR, report.getResult());
+        assertThat(
+                        report.getLoggingRecords().stream()
+                                .filter(r -> r.getSeverity() == MergingReport.Record.Severity.ERROR)
+                                .map(MergingReport.Record::getMessage)
+                                .anyMatch(
+                                        message ->
+                                                message.contains(
+                                                                "Attribute application@"
+                                                                        + attributeName
+                                                                        + " value=("
+                                                                        + expandedOverlayValue
+                                                                        + ")")
+                                                        && message.contains("is also present at")
+                                                        && message.contains(
+                                                                "value=("
+                                                                        + expandedMainValue
+                                                                        + ")")))
+                .named("application@" + attributeName + " conflict error")
+                .isTrue();
+    }
+
+    private Element mergeOverlayReplacingMain(
+            File mainFile, String attributeName, String overlayValue) throws Exception {
+        File overlayFile =
+                writeManifest(
+                        "overlay_replace_" + attributeName,
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                                + " xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application android:"
+                                + attributeName
+                                + "=\""
+                                + overlayValue
+                                + "\" tools:replace=\"android:"
+                                + attributeName
+                                + "\"/>\n"
+                                + "</manifest>");
+        MergingReport report =
+                ManifestMerger2.newMerger(
+                                mainFile, new MockLog(), ManifestMerger2.MergeType.APPLICATION)
+                        .setNamespace("com.example.app")
+                        .addFlavorAndBuildTypeManifest(overlayFile)
+                        .merge();
+        assertEquals(MergingReport.Result.SUCCESS, report.getResult());
+        return getMergedApplication(report);
+    }
+
+    private static void assertHasRejectedApplicationAttributeRecord(
+            MergingReport report, String attributeName) {
+        List<Actions.AttributeRecord> records =
+                report.getActions()
+                        .getAttributeRecords(
+                                new XmlNode.NodeKey(SdkConstants.TAG_APPLICATION),
+                                XmlNode.fromNSName(
+                                        SdkConstants.ANDROID_URI, "android", attributeName));
+        assertTrue(
+                "Expected REJECTED record for application@" + attributeName,
+                records.stream().anyMatch(r -> r.getActionType() == Actions.ActionType.REJECTED));
+    }
+
+    private static void assertHasIgnoredLibraryApplicationAttributeWarning(
+            MergingReport report, String attributeId, String expectedValue) {
+        assertTrue(
+                "Expected WARNING for ignored " + attributeId + " value=(" + expectedValue + ")",
+                report.getLoggingRecords().stream()
+                        .anyMatch(
+                                r ->
+                                        r.getSeverity() == MergingReport.Record.Severity.WARNING
+                                                && r.getMessage()
+                                                        .contains(
+                                                                "Attribute "
+                                                                        + attributeId
+                                                                        + " value=("
+                                                                        + expectedValue
+                                                                        + ")")
+                                                && r.getMessage()
+                                                        .contains(
+                                                                "Move it to the application's"
+                                                                        + " manifest if needed.")));
+    }
+
     public static void validateFeatureName(
             ManifestMerger2.Invoker invoker, String featureName, boolean isValid) throws Exception {
         invoker.setFeatureName(featureName);

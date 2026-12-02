@@ -1278,6 +1278,7 @@ public class XmlElement extends OrphanXmlElement {
                 if (nonMergeable && !stripDisallowedLibraryTools && recordActions) {
                     actionRecorder.recordAttributeAction(
                             attribute, Actions.ActionType.REJECTED, null);
+                    attribute.warnIgnoredLowerPriorityAttribute(mergingReport);
                 }
             } else if (recordCurrentAndChildren) {
                 AttributeOperationType operationType =

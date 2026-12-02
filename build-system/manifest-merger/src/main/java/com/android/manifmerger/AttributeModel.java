@@ -227,6 +227,14 @@ class AttributeModel {
         }
 
         /**
+         * Returns true if rejecting this attribute from a lower-priority document when it is absent
+         * from the higher-priority element should emit a warning.
+         */
+        default boolean warnOnLowerPriorityRejectionWhenAbsent() {
+            return false;
+        }
+
+        /**
          * Returns true if this attribute should only be included when present on both manifests
          * being merged, false otherwise
          */
@@ -283,6 +291,39 @@ class AttributeModel {
                 @Override
                 public String merge(@NotNull String higherPriority, @NotNull String lowerPriority) {
                     return STRICT_MERGING_POLICY.merge(higherPriority, lowerPriority);
+                }
+            };
+
+    /**
+     * Same as {@link #STRICT_MAIN_OR_OVERLAY_MERGING_POLICY}, but emits a warning when a
+     * lower-priority library attribute is rejected and the higher-priority manifest does not
+     * declare the attribute.
+     */
+    @NotNull
+    static final MergingPolicy STRICT_MAIN_OR_OVERLAY_MERGING_POLICY_WITH_WARNING =
+            new MergingPolicy() {
+
+                @Override
+                public boolean shouldMergeDefaultValues() {
+                    return STRICT_MAIN_OR_OVERLAY_MERGING_POLICY.shouldMergeDefaultValues();
+                }
+
+                @Override
+                public boolean canMergeWithLowerPriority(@NotNull XmlDocument document) {
+                    return STRICT_MAIN_OR_OVERLAY_MERGING_POLICY.canMergeWithLowerPriority(
+                            document);
+                }
+
+                @Override
+                public boolean warnOnLowerPriorityRejectionWhenAbsent() {
+                    return true;
+                }
+
+                @Nullable
+                @Override
+                public String merge(@NotNull String higherPriority, @NotNull String lowerPriority) {
+                    return STRICT_MAIN_OR_OVERLAY_MERGING_POLICY.merge(
+                            higherPriority, lowerPriority);
                 }
             };
 

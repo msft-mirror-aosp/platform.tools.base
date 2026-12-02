@@ -1,11 +1,10 @@
 #
 # Test how FQCN class names are expanded and handled:
-# - A library application can be merged doesn't have an app class name.
-# - A library application can be merged if it has the same class name as the app.
+# - A library application can be merged when it doesn't have an app class name.
+# - Library application name and backupAgent attributes are ignored and do not override main.
 # - A partial class name is expanded using the package name in a library or app.
 #
-# Test fail since com.example.lib1 has a different application name than the main
-# manifest.
+# Test fails due to lib4_not_package missing a package declaration.
 #
 
 @main
@@ -32,7 +31,7 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.example.lib1">
 
-    <!-- App name is different, will not merge. -->
+    <!-- App name differs from main; library application names are ignored. -->
     <application android:name="TheApp" >
         <activity android:name=".WidgetLibrary1" />
     </application>
@@ -45,7 +44,7 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.example.lib2">
 
-    <!-- App name is good, but backupAgent is mentioned and is different, will not merge. -->
+    <!-- backupAgent differs from main; library application name and backupAgent are ignored. -->
     <application
             android:name="com.example.app1.TheApp"
             android:backupAgent=".MyBackupAgent" >
@@ -118,8 +117,4 @@
 </manifest>
 
 @errors
-ERROR:Attribute application@name value=\(com.example.app1.TheApp\) from ManifestMerger2Test0_main.xml:8:13-34
-    is also present at ManifestMerger2Test1_lib1_widget.xml:6:18-39 value=\(com.example.lib1.TheApp\).
-ERROR:Attribute application@backupAgent value=\(com.example.app1.MyBackupAgent\) from ManifestMerger2Test0_main.xml:9:13-49
-    is also present at ManifestMerger2Test2_lib2_widget.xml:8:13-49 value=\(com.example.lib2.MyBackupAgent\).
 ERROR:Missing 'package' declaration in manifest at ManifestMerger2Test4_lib4_not_package.xml:1:1-15:12

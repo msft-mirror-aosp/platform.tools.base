@@ -24,6 +24,7 @@ import static com.android.manifmerger.AttributeModel.AND_MERGING_POLICY;
 import static com.android.manifmerger.AttributeModel.Hexadecimal32BitsWithMinimumValue;
 import static com.android.manifmerger.AttributeModel.OR_MERGING_POLICY;
 import static com.android.manifmerger.AttributeModel.STRICT_MAIN_OR_OVERLAY_MERGING_POLICY;
+import static com.android.manifmerger.AttributeModel.STRICT_MAIN_OR_OVERLAY_MERGING_POLICY_WITH_WARNING;
 import static com.android.manifmerger.AttributeModel.STRING_VALUE_MERGING_POLICY;
 import static com.android.manifmerger.AttributeModel.SeparatedValuesValidator;
 
@@ -317,8 +318,12 @@ public class ManifestModel implements DocumentModel<ManifestModel.NodeTypes> {
         APPLICATION(
                 MergeType.MERGE,
                 DEFAULT_NO_KEY_NODE_RESOLVER,
-                AttributeModel.newModel("backupAgent").setIsPackageDependent(),
-                AttributeModel.newModel(SdkConstants.ATTR_NAME).setIsPackageDependent(),
+                AttributeModel.newModel("backupAgent")
+                        .setIsPackageDependent()
+                        .setMergingPolicy(STRICT_MAIN_OR_OVERLAY_MERGING_POLICY_WITH_WARNING),
+                AttributeModel.newModel(SdkConstants.ATTR_NAME)
+                        .setIsPackageDependent()
+                        .setMergingPolicy(STRICT_MAIN_OR_OVERLAY_MERGING_POLICY_WITH_WARNING),
                 AttributeModel.newModel(SdkConstants.ATTR_HAS_CODE)
                         .setMergingPolicy(
                                 new AttributeModel.MergingPolicy() {

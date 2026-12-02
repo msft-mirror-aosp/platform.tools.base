@@ -46,10 +46,17 @@ import com.android.tools.lint.checks.infrastructure.TestFile;
 import com.android.tools.lint.checks.infrastructure.TestLintTask;
 import com.android.tools.lint.client.api.LintClient;
 import com.android.tools.lint.client.api.LintClient.CompileSdkResult;
+import com.android.tools.lint.detector.api.Category;
+import com.android.tools.lint.detector.api.Context;
 import com.android.tools.lint.detector.api.Detector;
+import com.android.tools.lint.detector.api.Implementation;
+import com.android.tools.lint.detector.api.Issue;
 import com.android.tools.lint.detector.api.LintModelModuleJavaLibraryProject;
+import com.android.tools.lint.detector.api.Location;
 import com.android.tools.lint.detector.api.Project;
+import com.android.tools.lint.detector.api.Scope;
 import com.android.tools.lint.detector.api.Severity;
+import com.android.tools.lint.detector.api.XmlScanner;
 import com.android.tools.lint.model.LintModelJavaLibrary;
 import com.android.tools.lint.model.LintModelSourceProvider;
 import com.android.tools.lint.model.LintModelVariant;
@@ -271,6 +278,107 @@ public class LintCliClientTest extends AbstractCheckTest {
         List<Project> projects = Arrays.asList(projectWithNoBuildTargetExplicitlySet);
         IAndroidTarget pickedTarget = client.pickBuildTarget(projects);
         assertThat(pickedTarget).isEqualTo(target31);
+    }
+
+    public void testMergedManifestPreservesOverlayApplicationNameAndBackupAgent() {
+        ProjectDescription lib =
+                project(
+                                manifest(
+                                        "src/main/AndroidManifest.xml",
+                                        "<manifest xmlns:android="
+                                            + "\"http://schemas.android.com/apk/res/android\""
+                                            + " package=\"com.example.lib\">\n"
+                                            + "    <application\n"
+                                            + "        android:name=\"com.example.lib.LibApp\"\n"
+                                            + "       "
+                                            + " android:backupAgent=\"com.example.lib.LibBackup\""
+                                            + " />\n"
+                                            + "</manifest>"),
+                                gradle("apply plugin: 'com.android.library'\n"))
+                        .name("lib");
+
+        ProjectDescription app =
+                project(
+                                manifest(
+                                        "src/main/AndroidManifest.xml",
+                                        "<manifest xmlns:android="
+                                                + "\"http://schemas.android.com/apk/res/android\""
+                                                + " package=\"com.example.app\">\n"
+                                                + "    <application />\n"
+                                                + "</manifest>"),
+                                manifest(
+                                        "src/debug/AndroidManifest.xml",
+                                        "<manifest xmlns:android="
+                                            + "\"http://schemas.android.com/apk/res/android\""
+                                            + " package=\"com.example.app\">\n"
+                                            + "    <application\n"
+                                            + "        android:name=\".DebugApp\"\n"
+                                            + "        android:backupAgent=\".DebugBackup\" />\n"
+                                            + "</manifest>"),
+                                gradle(
+                                        "apply plugin: 'com.android.application'\n"
+                                                + "android {\n"
+                                                + "    compileSdkVersion 34\n"
+                                                + "    defaultConfig {\n"
+                                                + "        minSdkVersion 21\n"
+                                                + "        targetSdkVersion 34\n"
+                                                + "    }\n"
+                                                + "}\n"))
+                        .name("app")
+                        .dependsOn(lib);
+
+        lint().projects(lib, app)
+                .issues(MergedApplicationNameAndBackupAgentDetector.ISSUE)
+                .run()
+                .expect(
+                        "src/main/AndroidManifest.xml: Warning: "
+                                + "name=com.example.app.DebugApp, "
+                                + "backupAgent=com.example.app.DebugBackup "
+                                + "[_MergedAppNameAndBackupAgent]\n"
+                                + "0 errors, 1 warnings");
+    }
+
+    public void testMergedManifestIgnoresLibraryApplicationNameAndBackupAgent() {
+        ProjectDescription lib =
+                project(
+                                manifest(
+                                        "src/main/AndroidManifest.xml",
+                                        "<manifest xmlns:android="
+                                            + "\"http://schemas.android.com/apk/res/android\""
+                                            + " package=\"com.example.lib\">\n"
+                                            + "    <application\n"
+                                            + "        android:name=\"com.example.lib.LibApp\"\n"
+                                            + "       "
+                                            + " android:backupAgent=\"com.example.lib.LibBackup\""
+                                            + " />\n"
+                                            + "</manifest>"),
+                                gradle("apply plugin: 'com.android.library'\n"))
+                        .name("lib");
+
+        ProjectDescription app =
+                project(
+                                manifest(
+                                        "src/main/AndroidManifest.xml",
+                                        "<manifest xmlns:android="
+                                                + "\"http://schemas.android.com/apk/res/android\""
+                                                + " package=\"com.example.app\">\n"
+                                                + "    <application />\n"
+                                                + "</manifest>"),
+                                gradle(
+                                        "apply plugin: 'com.android.application'\n"
+                                                + "android {\n"
+                                                + "    compileSdkVersion 34\n"
+                                                + "}\n"))
+                        .name("app")
+                        .dependsOn(lib);
+
+        lint().projects(lib, app)
+                .issues(MergedApplicationNameAndBackupAgentDetector.ISSUE)
+                .run()
+                .expect(
+                        "src/main/AndroidManifest.xml: Warning: "
+                                + "name=, backupAgent= [_MergedAppNameAndBackupAgent]\n"
+                                + "0 errors, 1 warnings");
     }
 
     public void testMergedManifestMainAndOverlaysMultiProvider() throws IOException {
@@ -807,6 +915,38 @@ public class LintCliClientTest extends AbstractCheckTest {
                 Object... args) {
             loggedMessages.add(
                     severity + ": " + (format != null ? String.format(format, args) : ""));
+        }
+    }
+
+    public static class MergedApplicationNameAndBackupAgentDetector extends Detector
+            implements XmlScanner {
+        public static final Issue ISSUE =
+                Issue.create(
+                        "_MergedAppNameAndBackupAgent",
+                        "Test issue",
+                        "Test issue",
+                        Category.SECURITY,
+                        5,
+                        Severity.WARNING,
+                        new Implementation(
+                                MergedApplicationNameAndBackupAgentDetector.class,
+                                Scope.MANIFEST_SCOPE));
+
+        @Override
+        public void checkMergedProject(@NonNull Context context) {
+            Document merged = context.getMainProject().getMergedManifest();
+            assertThat(merged).isNotNull();
+            Element app = (Element) merged.getElementsByTagName(TAG_APPLICATION).item(0);
+            assertThat(app).isNotNull();
+            String summary =
+                    "`name`="
+                            + app.getAttributeNS(ANDROID_URI, ATTR_NAME)
+                            + ", `backupAgent`="
+                            + app.getAttributeNS(ANDROID_URI, "backupAgent");
+            context.report(
+                    ISSUE,
+                    Location.create(context.getMainProject().getManifestFiles().get(0)),
+                    summary);
         }
     }
 

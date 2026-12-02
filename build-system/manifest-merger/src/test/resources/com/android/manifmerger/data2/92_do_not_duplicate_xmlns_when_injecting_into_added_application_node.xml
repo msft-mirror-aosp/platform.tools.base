@@ -15,7 +15,7 @@
         package="com.example.lib" >
 
     <application
-            android:name="TheApp" >
+            android:label="TheApp" >
     </application>
 
 </manifest>
@@ -28,8 +28,8 @@
     package="com.example.blankactivity" >
 
     <application
-        android:name="com.example.lib.TheApp"
-        android:debuggable="true" >
+        android:debuggable="true"
+        android:label="TheApp" >
     </application>
 
 </manifest>
