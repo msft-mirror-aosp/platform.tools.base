@@ -20,7 +20,6 @@ import com.android.ide.common.blame.SourceFilePosition
 import com.google.common.collect.ImmutableList
 import java.net.URI
 import java.net.URISyntaxException
-import java.util.regex.Pattern
 
 /**
  * Represents a loaded <deepLink> element from a navigation xml file.
@@ -123,6 +122,16 @@ data class DeepLink(
       private val PATH_WILDCARD = Regex("(?<!\\$)\\{[^{}]*}")
       private const val WILDCARD = ".*"
       private const val HOST_WILDCARD = "*"
+      // Matches a uri string that starts with a scheme, e.g. "http:/"
+      private val SCHEME_PREFIX = Regex("^[^/]*:/")
+
+      /**
+       * If this doesn't start with a scheme (see [SCHEME_PREFIX]) or with "/" (which would indicate it's just a path), then we want the
+       * first part of the uri to be interpreted as the host, but java.net.URI will interpret it as the scheme, unless we prepend it with
+       * "//", so we do.
+       */
+      private fun String.ensureAuthority(): String =
+        if (!SCHEME_PREFIX.containsMatchIn(this) && !startsWith("/")) "//$this" else this
 
       /** factory method to generate DeepLinkUri from uri String */
       fun fromUri(uri: String): DeepLinkUri {
@@ -138,10 +147,18 @@ data class DeepLink(
         val closeBracketEncoder = chooseEncoder(uri, 'e', 'f')
         val wildcardEncoder = chooseEncoder(uri, 'g', 'h')
         val hostWildcardEncoder = chooseEncoder(uri, 'i', 'j')
-        // If encodedUri doesn't contain regex "^[^/]*:/" (which would indicate it contains
-        // a scheme) or start with "/" (which would indicate it's just a path), then we want
-        // the first part of the uri to be interpreted as the host, but java.net.URI will
-        // interpret it as the scheme, unless we prepend it with "//", so we do.
+
+        // Reverses the encoding of $, {, and }.
+        fun String.decodeBasic(): String =
+          replace(dollarSignEncoder, DOLLAR_SIGN).replace(openBracketEncoder, OPEN_BRACKET).replace(closeBracketEncoder, CLOSE_BRACKET)
+
+        // Like decodeBasic(), and also converts path wildcards and wildcard encoders to their wildcard form.
+        fun String.decodeFull(): String =
+          decodeBasic()
+            .replace(PATH_WILDCARD, WILDCARD)
+            .replace(wildcardEncoder, WILDCARD)
+            .replace(hostWildcardEncoder, HOST_WILDCARD)
+
         val encodedUri =
           uri
             .replace(DOLLAR_SIGN, dollarSignEncoder)
@@ -149,13 +166,7 @@ data class DeepLink(
             .replace(CLOSE_BRACKET, closeBracketEncoder)
             .replace(WILDCARD, wildcardEncoder)
             .replace(HOST_WILDCARD, hostWildcardEncoder)
-            .let {
-              if (!Pattern.compile("^[^/]*:/").matcher(it).find() && !it.startsWith("/")) {
-                "//" + it
-              } else {
-                it
-              }
-            }
+            .ensureAuthority()
 
         // Attempt to construct URI after encoding all non-compliant characters.
         // If still not compliant, will throw URISyntaxException.
@@ -172,21 +183,11 @@ data class DeepLink(
             .replace(MANIFEST_PLACEHOLDER, dollarSignEncoder)
             .replace(PATH_WILDCARD, dollarSignEncoder)
             .replace(WILDCARD, dollarSignEncoder)
-            .let {
-              if (!Pattern.compile("^[^/]*:/").matcher(it).find() && !it.startsWith("/")) {
-                "//" + it
-              } else {
-                it
-              }
-            }
+            .ensureAuthority()
         )
 
         // determine schemes
-        val decodedScheme =
-          compliantUri.scheme
-            ?.replace(dollarSignEncoder, DOLLAR_SIGN)
-            ?.replace(openBracketEncoder, OPEN_BRACKET)
-            ?.replace(closeBracketEncoder, CLOSE_BRACKET)
+        val decodedScheme = compliantUri.scheme?.decodeBasic()
         val schemes =
           when {
             decodedScheme == null -> DEFAULT_SCHEMES
@@ -196,11 +197,7 @@ data class DeepLink(
           }
 
         // determine host
-        val decodedHost =
-          compliantUri.host
-            ?.replace(dollarSignEncoder, DOLLAR_SIGN)
-            ?.replace(openBracketEncoder, OPEN_BRACKET)
-            ?.replace(closeBracketEncoder, CLOSE_BRACKET)
+        val decodedHost = compliantUri.host?.decodeBasic()
         val host = decodedHost?.let {
           if (it.startsWith(wildcardEncoder)) {
             HOST_WILDCARD + it.substring(wildcardEncoder.length)
@@ -220,33 +217,12 @@ data class DeepLink(
           if (compliantUri.path?.isEmpty() != false) {
             "/"
           } else {
-            compliantUri.path
-              .replace(dollarSignEncoder, DOLLAR_SIGN)
-              .replace(openBracketEncoder, OPEN_BRACKET)
-              .replace(closeBracketEncoder, CLOSE_BRACKET)
-              .replace(PATH_WILDCARD, WILDCARD)
-              .replace(wildcardEncoder, WILDCARD)
-              .replace(hostWildcardEncoder, HOST_WILDCARD)
-              .let { if (it.startsWith("/")) it else "/" + it }
+            compliantUri.path.decodeFull().let { if (it.startsWith("/")) it else "/" + it }
           }
 
-        val query =
-          compliantUri.query
-            ?.replace(dollarSignEncoder, DOLLAR_SIGN)
-            ?.replace(openBracketEncoder, OPEN_BRACKET)
-            ?.replace(closeBracketEncoder, CLOSE_BRACKET)
-            ?.replace(PATH_WILDCARD, WILDCARD)
-            ?.replace(wildcardEncoder, WILDCARD)
-            ?.replace(hostWildcardEncoder, HOST_WILDCARD)
+        val query = compliantUri.query?.decodeFull()
 
-        val fragment =
-          compliantUri.fragment
-            ?.replace(dollarSignEncoder, DOLLAR_SIGN)
-            ?.replace(openBracketEncoder, OPEN_BRACKET)
-            ?.replace(closeBracketEncoder, CLOSE_BRACKET)
-            ?.replace(PATH_WILDCARD, WILDCARD)
-            ?.replace(wildcardEncoder, WILDCARD)
-            ?.replace(hostWildcardEncoder, HOST_WILDCARD)
+        val fragment = compliantUri.fragment?.decodeFull()
 
         return DeepLinkUri(schemes, host, compliantUri.port, path, query, fragment)
       }
