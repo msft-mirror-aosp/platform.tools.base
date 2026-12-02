@@ -155,7 +155,7 @@ _ARTIFACTS = [
     ('tools/vendor/google/android-cli/android-cli.zip', 'artifacts'),
     ('tools/vendor/google/android-cli/android-cli-linux-arm64.zip', 'artifacts'),
     ('tools/vendor/google/android-cli/android-cli-docs.zip', 'artifacts'),
-    ('tools/vendor/google/android-cli/create/dist/templates-sdk-package.zip', 'artifacts'),
+    ('tools/vendor/google/android-templates/dist/templates-sdk-package.zip', 'artifacts'),
     ('tools/vendor/google/android-cli/dist/deb/android-cli.deb.zip', 'artifacts'),
     ('tools/vendor/google/android-cli/dist/deb/android-cli-linux-arm64.deb.zip', 'artifacts'),
     ('tools/vendor/google/android-cli/dist/deb/android-cli.deb', 'artifacts'),
