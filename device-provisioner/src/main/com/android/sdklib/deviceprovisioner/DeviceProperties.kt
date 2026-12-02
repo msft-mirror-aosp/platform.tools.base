@@ -148,9 +148,13 @@ interface DeviceProperties {
   /** Default implementation of device title; may be overridden. */
   val title: String
     get() {
+      val manufacturer = manufacturer
+      val model = model
       return when {
-        manufacturer.isNullOrBlank() -> model ?: "Unknown"
+        manufacturer.isNullOrBlank() -> if (model.isNullOrBlank()) "Unknown" else model
         model.isNullOrBlank() -> "$manufacturer Device"
+        model.startsWith(manufacturer, ignoreCase = true) &&
+          (model.length == manufacturer.length || model[manufacturer.length].isWhitespace()) -> model
         else -> "$manufacturer $model"
       }.sanitizeForUi()
     }

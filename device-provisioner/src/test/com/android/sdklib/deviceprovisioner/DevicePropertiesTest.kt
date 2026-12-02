@@ -209,10 +209,36 @@ class DevicePropertiesTest {
     }
     assertThat(propsNoManufacturer.title).isEqualTo("Pixel 8")
 
-    val propsUnknown = DeviceProperties.buildForTest {
+    val propsUnknown = DeviceProperties.buildForTest { icon = EmptyIcon.DEFAULT }
+    assertThat(propsUnknown.title).isEqualTo("Unknown")
+
+    val propsBlank = DeviceProperties.buildForTest {
+      manufacturer = " "
+      model = ""
       icon = EmptyIcon.DEFAULT
     }
-    assertThat(propsUnknown.title).isEqualTo("Unknown")
+    assertThat(propsBlank.title).isEqualTo("Unknown")
+
+    val propsModelEqualsManufacturer = DeviceProperties.buildForTest {
+      manufacturer = "Waydroid"
+      model = "Waydroid"
+      icon = EmptyIcon.DEFAULT
+    }
+    assertThat(propsModelEqualsManufacturer.title).isEqualTo("Waydroid")
+
+    val propsModelStartsWithManufacturer = DeviceProperties.buildForTest {
+      manufacturer = "Waydroid"
+      model = "WayDroid x86_64 Device"
+      icon = EmptyIcon.DEFAULT
+    }
+    assertThat(propsModelStartsWithManufacturer.title).isEqualTo("WayDroid x86_64 Device")
+
+    val propsModelStartsWithManufacturerNoWhitespace = DeviceProperties.buildForTest {
+      manufacturer = "Way"
+      model = "WayDroid x86_64 Device"
+      icon = EmptyIcon.DEFAULT
+    }
+    assertThat(propsModelStartsWithManufacturerNoWhitespace.title).isEqualTo("Way WayDroid x86_64 Device")
 
     val propsSanitized = DeviceProperties.buildForTest {
       manufacturer = "Google <tag>"
