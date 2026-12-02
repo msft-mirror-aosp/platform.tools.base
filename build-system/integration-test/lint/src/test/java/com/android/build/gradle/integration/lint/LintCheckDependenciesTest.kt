@@ -192,4 +192,37 @@ class LintCheckDependenciesTest {
     // We expect the warning when checkDependencies is true
     project.executor().run(":app:lintDebug").assertOutputContains(warning)
   }
+
+  @Test
+  fun testWarningForAndroidLibWithLintDisabled() {
+    project
+      .getSubproject(":lib")
+      .buildFile
+      .appendText("\nandroidComponents { beforeVariants(selector().withName(\"release\")) { it.enableLint = false } }\n")
+    TestFileUtils.searchAndReplace(project.getSubproject(":app").buildFile, "checkDependencies = false", "checkDependencies = true")
+
+    project.executor().run(":app:lintRelease").apply {
+      assertOutputContains(
+        """
+        Warning: Lint will treat :lib as an external dependency and not analyze it.
+         * Recommended Action: Apply the 'com.android.lint' plugin to project :lib (for Kotlin Multiplatform Android libraries) or ensure lint is enabled for its variant to enable lint to analyze those sources.
+        """
+          .trimIndent()
+      )
+      assertOutputDoesNotContain("Warning: Lint will treat :lib2 as an external dependency")
+    }
+
+    val reportFile = File(project.getSubproject("app").projectDir, "lint-results.txt")
+    assertThat(reportFile).containsAllOf("App.java:4: Error: STOPSHIP comment found", "LibTwo.java:4: Error: STOPSHIP comment found")
+    assertThat(reportFile).doesNotContain("Lib.java")
+
+    val librariesXmlFile =
+      File(
+        project.getSubproject("app").buildDir,
+        "intermediates/lint_report_lint_model/release/generateReleaseLintReportModel/release-artifact-libraries.xml",
+      )
+    assertThat(librariesXmlFile).contains("""resolved="artifacts:lib:unspecified"""")
+    assertThat(librariesXmlFile).doesNotContain("""project=":lib"""")
+    assertThat(librariesXmlFile).contains("""project=":lib2"""")
+  }
 }

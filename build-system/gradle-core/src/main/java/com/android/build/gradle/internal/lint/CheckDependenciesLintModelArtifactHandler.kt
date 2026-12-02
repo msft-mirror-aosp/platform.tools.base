@@ -28,6 +28,7 @@ import com.android.tools.lint.model.LintModelMavenName
 import com.android.utils.FileUtils
 import java.io.File
 import org.gradle.api.artifacts.ArtifactCollection
+import org.gradle.api.logging.Logger
 import org.gradle.api.logging.Logging
 
 /**
@@ -37,24 +38,31 @@ import org.gradle.api.logging.Logging
  *
  * Compare with [ExternalLintModelArtifactHandler].
  *
- * Note that project dependencies on java libraries that do not have the custom lint plugin applied will be treated as remote dependencies
- * with a warning emitted that those sources will not be analyzed. This will hopefully help smooth the transition to AGP 7.0 for build
- * authors who enable checkDependencies.
+ * Note that project dependencies (such as java libraries or KMP Android libraries without the standalone lint plugin applied, or Android
+ * library variants with lint disabled) that do not publish a lint model will be treated as external dependencies with a warning emitted
+ * that those sources will not be analyzed.
  */
 internal class CheckDependenciesLintModelArtifactHandler(
   dependencyCaches: DependencyCaches,
   private val thisProject: ProjectKey,
   projectRuntimeLintModels: ArtifactCollection,
   projectCompileLintModels: ArtifactCollection,
+  projectRuntimeExplodedAars: ArtifactCollection?,
+  projectCompileExplodedAars: ArtifactCollection?,
   compileProjectJars: ArtifactCollection,
   runtimeProjectJars: ArtifactCollection,
   private val warnIfProjectTreatedAsExternalDependency: Boolean,
+  private val logger: Logger = Logging.getLogger(CheckDependenciesLintModelArtifactHandler::class.java),
 ) : ArtifactHandler<LintModelLibrary>(dependencyCaches.localJarCache, dependencyCaches.mavenCoordinatesCache) {
 
+  private val localJarCache = dependencyCaches.localJarCache
   private val projectDependencyLintModels =
     projectCompileLintModels.asProjectKeyedMap().keys + projectRuntimeLintModels.asProjectKeyedMap().keys
+  private val compileProjectExplodedAars = projectCompileExplodedAars?.asProjectSourceSetKeyedMap() ?: emptyMap()
+  private val runtimeProjectExplodedAars = projectRuntimeExplodedAars?.asProjectSourceSetKeyedMap() ?: emptyMap()
   private val compileProjectJars = compileProjectJars.asProjectSourceSetKeyedMap()
   private val runtimeProjectJars = runtimeProjectJars.asProjectSourceSetKeyedMap()
+  private val warnedProjects = mutableSetOf<ProjectKey>()
 
   override fun handleAndroidLibrary(
     aarFile: File,
@@ -62,6 +70,15 @@ internal class CheckDependenciesLintModelArtifactHandler(
     localJavaLibraries: List<File>,
     isProvided: Boolean,
     variantName: String?,
+    coordinatesSupplier: () -> MavenCoordinates,
+    addressSupplier: () -> String,
+  ): LintModelLibrary = createAndroidLibrary(folder, localJavaLibraries, null, isProvided, coordinatesSupplier, addressSupplier)
+
+  private fun createAndroidLibrary(
+    folder: File,
+    localJavaLibraries: List<File>,
+    lintJar: File?,
+    isProvided: Boolean,
     coordinatesSupplier: () -> MavenCoordinates,
     addressSupplier: () -> String,
   ): LintModelLibrary =
@@ -72,7 +89,7 @@ internal class CheckDependenciesLintModelArtifactHandler(
       folder = folder,
       resFolder = File(folder, SdkConstants.FD_RES),
       assetsFolder = File(folder, SdkConstants.FD_ASSETS),
-      lintJar = File(folder, SdkConstants.FN_LINT_JAR),
+      lintJar = lintJar ?: File(folder, SdkConstants.FN_LINT_JAR),
       publicResources = File(folder, SdkConstants.FN_PUBLIC_TXT),
       symbolFile = File(folder, SdkConstants.FN_RESOURCE_TEXT),
       externalAnnotations = File(folder, SdkConstants.FN_ANNOTATIONS_ZIP),
@@ -92,8 +109,39 @@ internal class CheckDependenciesLintModelArtifactHandler(
     isProvided: Boolean,
     coordinatesSupplier: () -> MavenCoordinates,
     addressSupplier: () -> String,
-  ): LintModelLibrary =
-    DefaultLintModelModuleLibrary(identifier = addressSupplier(), projectPath = projectPath, lintJar = lintJar, provided = isProvided)
+  ): LintModelLibrary {
+    val mainKey = ProjectKey(buildId, projectPath, variantName)
+    val hasLintModel =
+      (mainKey.buildId == thisProject.buildId && mainKey.projectPath == thisProject.projectPath) ||
+        projectDependencyLintModels.contains(mainKey)
+    val folder =
+      if (hasLintModel) null
+      else {
+        val sourceSetKey = ProjectSourceSetKey(buildId, projectPath, variantName, isTestFixtures)
+        compileProjectExplodedAars[sourceSetKey] ?: runtimeProjectExplodedAars[sourceSetKey]
+      }
+    if (folder == null) {
+      return DefaultLintModelModuleLibrary(
+        identifier = addressSupplier(),
+        projectPath = projectPath,
+        lintJar = lintJar,
+        provided = isProvided,
+      )
+    }
+    // Fallback for Android library project dependencies (e.g. KMP Android libraries without the
+    // standalone 'com.android.lint' plugin or Android library variants with lint disabled) that do
+    // not publish a lint model: treat them as external Android libraries backed by their exploded
+    // AAR.
+    if (warnIfProjectTreatedAsExternalDependency && warnedProjects.add(mainKey)) {
+      logger.warn(
+        "Warning: Lint will treat ${mainKey.projectPath} as an external dependency and not analyze it.\n" +
+          " * Recommended Action: Apply the 'com.android.lint' plugin to project ${mainKey.projectPath} " +
+          "(for Kotlin Multiplatform Android libraries) or ensure lint is enabled for its variant " +
+          "to enable lint to analyze those sources.\n"
+      )
+    }
+    return createAndroidLibrary(folder, localJarCache[folder] ?: listOf(), lintJar, isProvided, coordinatesSupplier, addressSupplier)
+  }
 
   override fun handleJavaLibrary(
     jarFile: File,
@@ -126,13 +174,12 @@ internal class CheckDependenciesLintModelArtifactHandler(
     } else {
       // Fallback for java or java-library project dependencies that do not apply the
       // standalone android lint plugin, treat them as external.
-      if (warnIfProjectTreatedAsExternalDependency) {
-        Logging.getLogger(CheckDependenciesLintModelArtifactHandler::class.java)
-          .warn(
-            "Warning: Lint will treat ${mainKey.projectPath} as an external dependency and not analyze it.\n" +
-              " * Recommended Action: Apply the 'com.android.lint' plugin to java library project ${mainKey.projectPath}. to enable " +
-              "lint to analyze those sources.\n"
-          )
+      if (warnIfProjectTreatedAsExternalDependency && warnedProjects.add(mainKey)) {
+        logger.warn(
+          "Warning: Lint will treat ${mainKey.projectPath} as an external dependency and not analyze it.\n" +
+            " * Recommended Action: Apply the 'com.android.lint' plugin to java library project ${mainKey.projectPath}. to enable " +
+            "lint to analyze those sources.\n"
+        )
       }
       val jar = compileProjectJars[sourceSetKey] ?: runtimeProjectJars[sourceSetKey] ?: errorJarNotFound(sourceSetKey)
       return DefaultLintModelJavaLibrary(

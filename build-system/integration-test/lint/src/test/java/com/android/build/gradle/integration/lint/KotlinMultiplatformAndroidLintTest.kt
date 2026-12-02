@@ -971,6 +971,46 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   }
 
   @Test
+  fun `test app checkDependencies falls back to exploded aar when KMP dependency omits lint plugin`() {
+    TestFileUtils.appendToFile(
+      project.getSubproject("app").ktsBuildFile,
+      """
+      android {
+          defaultConfig { minSdk = 24 }
+          lint { checkDependencies = true; textReport = true; abortOnError = false }
+      }
+      """
+        .trimIndent(),
+    )
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    removeLintPluginFromKmpFirstLib()
+
+    getExecutor().run(":app:clean", ":app:lintDebug").apply {
+      assertOutputContains(
+        """
+        Warning: Lint will treat :kmpFirstLib as an external dependency and not analyze it.
+         * Recommended Action: Apply the 'com.android.lint' plugin to project :kmpFirstLib (for Kotlin Multiplatform Android libraries) or ensure lint is enabled for its variant to enable lint to analyze those sources.
+        """
+          .trimIndent()
+      )
+      assertOutputDoesNotContain("Warning: Lint will treat :androidLib as an external dependency")
+    }
+
+    val reportFile = File(project.getSubproject("app").buildDir, "reports/lint-results-debug.txt")
+    PathSubject.assertThat(reportFile).exists()
+    PathSubject.assertThat(reportFile).doesNotContain("java.time.LocalDate")
+
+    val librariesXmlFile =
+      File(
+        project.getSubproject("app").buildDir,
+        "intermediates/lint_report_lint_model/debug/generateDebugLintReportModel/debug-artifact-libraries.xml",
+      )
+    PathSubject.assertThat(librariesXmlFile).contains("""resolved="artifacts:kmpFirstLib:unspecified"""")
+    PathSubject.assertThat(librariesXmlFile).doesNotContain("""project=":kmpFirstLib"""")
+    PathSubject.assertThat(librariesXmlFile).contains("""project=":androidLib"""")
+  }
+
+  @Test
   fun `test no lint tasks if lint plugin not applied`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
     val lintTasksWithPlugin = extractLintTaskNames(getExecutor().run("kmpFirstLib:tasks"))

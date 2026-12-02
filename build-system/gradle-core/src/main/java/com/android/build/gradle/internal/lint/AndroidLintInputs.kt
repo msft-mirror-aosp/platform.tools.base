@@ -915,7 +915,7 @@ abstract class VariantInputs : UsesLibraryDependencyCacheBuildService {
    * @param variantWithTests the [VariantWithTests].
    * @param useModuleDependencyLintModels whether the module dependencies should be modeled as module dependencies (instead of modeled as
    *   external libraries).
-   * @param warnIfProjectTreatedAsExternalDependency whether to warn the user if the standalone plugin is not applied to a java module
+   * @param warnIfProjectTreatedAsExternalDependency whether to warn the user if the standalone plugin is not applied to a project
    *   dependency when useModuleDependencyLintModels is true.
    * @param lintMode the [LintMode] for which this [VariantInputs] is being used.
    * @param addBaseModuleLintModel whether the base app module should be modeled as a module dependency if useModuleDependencyLintModels is
@@ -1752,23 +1752,21 @@ abstract class AndroidArtifactInput : ArtifactInput() {
       fatalOnly,
       isPerComponentLintAnalysis,
     )
-    if (!useModuleDependencyLintModels) {
-      if (addBaseModuleLintModel) {
-        initializeBaseModuleLintModel(creationConfig.variantDependencies)
-      }
-      projectRuntimeExplodedAars =
-        creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
-          AndroidArtifacts.ConsumedConfigType.RUNTIME_CLASSPATH,
-          AndroidArtifacts.ArtifactScope.PROJECT,
-          AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
-        )
-      projectCompileExplodedAars =
-        creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
-          AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH,
-          AndroidArtifacts.ArtifactScope.PROJECT,
-          AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
-        )
+    if (!useModuleDependencyLintModels && addBaseModuleLintModel) {
+      initializeBaseModuleLintModel(creationConfig.variantDependencies)
     }
+    projectRuntimeExplodedAars =
+      creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
+        AndroidArtifacts.ConsumedConfigType.RUNTIME_CLASSPATH,
+        AndroidArtifacts.ArtifactScope.PROJECT,
+        AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
+      )
+    projectCompileExplodedAars =
+      creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
+        AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH,
+        AndroidArtifacts.ArtifactScope.PROJECT,
+        AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
+      )
 
     artifactCollectionsInputs.setDisallowChanges(
       ArtifactCollectionsInputsImpl(
@@ -1988,23 +1986,21 @@ abstract class JavaArtifactInput : ArtifactInput() {
       fatalOnly,
       isPerComponentLintAnalysis,
     )
-    if (!useModuleDependencyLintModels) {
-      if (addBaseModuleLintModel) {
-        initializeBaseModuleLintModel(creationConfig.variantDependencies)
-      }
-      projectRuntimeExplodedAars =
-        creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
-          AndroidArtifacts.ConsumedConfigType.RUNTIME_CLASSPATH,
-          AndroidArtifacts.ArtifactScope.PROJECT,
-          AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
-        )
-      projectCompileExplodedAars =
-        creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
-          AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH,
-          AndroidArtifacts.ArtifactScope.PROJECT,
-          AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
-        )
+    if (!useModuleDependencyLintModels && addBaseModuleLintModel) {
+      initializeBaseModuleLintModel(creationConfig.variantDependencies)
     }
+    projectRuntimeExplodedAars =
+      creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
+        AndroidArtifacts.ConsumedConfigType.RUNTIME_CLASSPATH,
+        AndroidArtifacts.ArtifactScope.PROJECT,
+        AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
+      )
+    projectCompileExplodedAars =
+      creationConfig.variantDependencies.getArtifactCollectionForToolingModel(
+        AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH,
+        AndroidArtifacts.ArtifactScope.PROJECT,
+        AndroidArtifacts.ArtifactType.LOCAL_EXPLODED_AAR_FOR_LINT,
+      )
     artifactCollectionsInputs.setDisallowChanges(
       ArtifactCollectionsInputsImpl(
         variantDependencies = creationConfig.variantDependencies,
@@ -2362,13 +2358,15 @@ abstract class ArtifactInput {
             artifactCollectionsInputs.variantName,
           )
         CheckDependenciesLintModelArtifactHandler(
-          dependencyCaches,
-          thisProject,
-          projectRuntimeLintModels.get(),
-          projectCompileLintModels.get(),
-          artifactCollectionsInputs.compileClasspath.projectJars,
-          artifactCollectionsInputs.runtimeClasspath!!.projectJars,
-          warnIfProjectTreatedAsExternalDependency.get(),
+          dependencyCaches = dependencyCaches,
+          thisProject = thisProject,
+          projectRuntimeLintModels = projectRuntimeLintModels.get(),
+          projectCompileLintModels = projectCompileLintModels.get(),
+          projectRuntimeExplodedAars = projectRuntimeExplodedAars,
+          projectCompileExplodedAars = projectCompileExplodedAars,
+          compileProjectJars = artifactCollectionsInputs.compileClasspath.projectJars,
+          runtimeProjectJars = artifactCollectionsInputs.runtimeClasspath!!.projectJars,
+          warnIfProjectTreatedAsExternalDependency = warnIfProjectTreatedAsExternalDependency.get(),
         )
       } else {
         // When not checking dependencies, treat all dependencies as external, with the
