@@ -36,7 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-class TestCaptureScreenshot {
+class CaptureScreenshotTest {
 
   private val adbSession = FakeAdbSession()
   private val deviceServices = adbSession.deviceServices
