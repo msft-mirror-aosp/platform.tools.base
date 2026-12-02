@@ -1450,9 +1450,13 @@ open class LintCliClient : LintClient {
   }
 
   override fun getMergedManifest(project: Project): Document? {
-    val manifests: MutableList<File> = ArrayList()
-    for (dependency in project.allLibraries) {
-      manifests.addAll(dependency.manifestFiles)
+    val libraryManifests: MutableList<File> = ArrayList()
+    // ManifestMerger2 throws IllegalStateException if library manifests are added when
+    // MergeType is LIBRARY.
+    if (!project.isLibrary) {
+      for (dependency in project.allLibraries) {
+        libraryManifests.addAll(dependency.manifestFiles)
+      }
     }
     val injectedFile = File("injected-from-gradle")
     val injectedXml = StringBuilder()
@@ -1473,21 +1477,29 @@ open class LintCliClient : LintClient {
         injectedXml.append(" />\n</manifest>\n")
       }
     }
-    var mainManifest: File? = null
+    val mainManifest: File
+    val overlayManifests: MutableList<File> = ArrayList()
     if (target != null) {
-      for (provider in target.sourceProviders) {
-        provider.manifestFiles.forEach { manifestFile ->
-          if (manifestFile.exists()) { // model returns path whether or not it exists
-            if (mainManifest == null) {
-              mainManifest = manifestFile
-            } else {
-              manifests.add(manifestFile)
-            }
-          }
-        }
+      val providers = target.sourceProviders
+      // By convention (see AGP SourceProviderInput.toLintModels), index 0 of the first source
+      // provider is the main manifest, and any remaining entries in that provider are overlay
+      // manifests already ordered highest-to-lowest priority. Across multiple
+      // LintModelSourceProviders, later providers have higher priority. Mixing a flattened first
+      // provider with additional providers is not a supported producer shape.
+      val firstManifests = providers.firstOrNull()?.manifestFiles.orEmpty()
+      val declaredMain = firstManifests.firstOrNull()
+      for (i in providers.lastIndex downTo 1) {
+        providers[i].manifestFiles.filterTo(overlayManifests) { it.exists() }
       }
-      if (mainManifest == null) {
+      firstManifests.drop(1).filterTo(overlayManifests) { it.exists() }
+      if (declaredMain != null && declaredMain.exists()) {
+        mainManifest = declaredMain
+      } else if (overlayManifests.isEmpty()) {
         return null
+      } else {
+        // Promote the lowest-priority overlay to main so higher-priority overlays remain OVERLAYs
+        // above it and blame records point to real source files.
+        mainManifest = overlayManifests.removeAt(overlayManifests.lastIndex)
       }
     } else {
       val projectManifests = project.manifestFiles
@@ -1495,12 +1507,12 @@ open class LintCliClient : LintClient {
         return null
       }
       mainManifest = projectManifests[0]
-      for (i in 1 until projectManifests.size) {
-        manifests.add(projectManifests[i])
+      // Project.getManifestFiles() documents that manifests are ordered main first, then flavor
+      // versions, then build types (lowest-to-highest priority); ManifestMerger2 expects overlays
+      // highest-to-lowest and supports OVERLAY manifests under MergeType.LIBRARY.
+      for (i in projectManifests.lastIndex downTo 1) {
+        overlayManifests.add(projectManifests[i])
       }
-    }
-    if (mainManifest == null) {
-      return null
     }
 
     // Earlier we had an optimization here where there's only a single
@@ -1515,7 +1527,7 @@ open class LintCliClient : LintClient {
       val blameFile = File.createTempFile("manifest-blame", ".txt")
       blameFile.deleteOnExit()
       val manifestMerger =
-        ManifestMerger2.newMerger(mainManifest!!, logger, type)
+        ManifestMerger2.newMerger(mainManifest, logger, type)
           .withFeatures(
             // TODO: How do we get the *opposite* of EXTRACT_FQCNS:
             // ensure that all names are made fully qualified?
@@ -1524,7 +1536,7 @@ open class LintCliClient : LintClient {
             ManifestMerger2.Invoker.Feature.NO_PLACEHOLDER_REPLACEMENT,
             ManifestMerger2.Invoker.Feature.USES_SDK_IN_MANIFEST_LENIENT_HANDLING,
           )
-          .addLibraryManifests(*manifests.toTypedArray())
+          .addLibraryManifests(*libraryManifests.toTypedArray())
           .setMergeReportFile(blameFile)
           // This hack just stops the merger failing if the main manifest has no package
           // (application id) attribute; no placeholder replacement actually occurs.
@@ -1548,6 +1560,7 @@ open class LintCliClient : LintClient {
             }
           )
       }
+      manifestMerger.addFlavorAndBuildTypeManifests(*overlayManifests.toTypedArray())
 
       val mergeReport = manifestMerger.merge()
 

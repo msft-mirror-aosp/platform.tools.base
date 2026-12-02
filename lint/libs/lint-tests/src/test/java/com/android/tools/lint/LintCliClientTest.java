@@ -16,6 +16,15 @@
 
 package com.android.tools.lint;
 
+import static com.android.SdkConstants.ANDROID_URI;
+import static com.android.SdkConstants.ATTR_EXTRACT_NATIVE_LIBS;
+import static com.android.SdkConstants.ATTR_MIN_SDK_VERSION;
+import static com.android.SdkConstants.ATTR_NAME;
+import static com.android.SdkConstants.ATTR_TARGET_SDK_VERSION;
+import static com.android.SdkConstants.TAG_APPLICATION;
+import static com.android.SdkConstants.TAG_USES_PERMISSION;
+import static com.android.SdkConstants.TAG_USES_SDK;
+
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.Mockito.mock;
@@ -40,15 +49,26 @@ import com.android.tools.lint.client.api.LintClient.CompileSdkResult;
 import com.android.tools.lint.detector.api.Detector;
 import com.android.tools.lint.detector.api.LintModelModuleJavaLibraryProject;
 import com.android.tools.lint.detector.api.Project;
+import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.model.LintModelJavaLibrary;
+import com.android.tools.lint.model.LintModelSourceProvider;
+import com.android.tools.lint.model.LintModelVariant;
+import com.android.utils.FileUtils;
 
 import com.intellij.codeInsight.CustomExceptionHandler;
+
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
 
 import java.io.File;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 public class LintCliClientTest extends AbstractCheckTest {
@@ -251,6 +271,543 @@ public class LintCliClientTest extends AbstractCheckTest {
         List<Project> projects = Arrays.asList(projectWithNoBuildTargetExplicitlySet);
         IAndroidTarget pickedTarget = client.pickBuildTarget(projects);
         assertThat(pickedTarget).isEqualTo(target31);
+    }
+
+    public void testMergedManifestMainAndOverlaysMultiProvider() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application android:name=\".MainApp\" />\n"
+                                + "</manifest>\n");
+            File flavorManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/free/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".FlavorApp\"\n"
+                                + "        android:extractNativeLibs=\"false\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".DebugApp\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+            File libManifest =
+                    writeManifest(
+                            tempDir,
+                            "lib/src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.lib\">\n"
+                                + "    <application android:extractNativeLibs=\"true\" />\n"
+                                + "</manifest>\n");
+
+            Project libProject = mock(Project.class);
+            when(libProject.getManifestFiles()).thenReturn(Collections.singletonList(libManifest));
+
+            Document merged =
+                    mergeWithProviders(
+                            Arrays.asList(
+                                    mockProvider(mainManifest),
+                                    mockProvider(flavorManifest),
+                                    mockProvider(debugManifest)),
+                            false,
+                            Collections.singletonList(libProject));
+            Element application = getApplication(merged);
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_NAME)).isEqualTo(".DebugApp");
+            // extractNativeLibs is MAIN/OVERLAY-only: overlay value is preserved.
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS))
+                    .isEqualTo("false");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestIgnoresLibraryOnlyExtractNativeLibs() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application />\n"
+                                + "</manifest>\n");
+            File libManifest =
+                    writeManifest(
+                            tempDir,
+                            "lib/src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.lib\">\n"
+                                + "    <application android:extractNativeLibs=\"true\" />\n"
+                                + "</manifest>\n");
+
+            Project libProject = mock(Project.class);
+            when(libProject.getManifestFiles()).thenReturn(Collections.singletonList(libManifest));
+
+            Document merged =
+                    mergeWithProviders(
+                            Collections.singletonList(mockProvider(mainManifest)),
+                            false,
+                            Collections.singletonList(libProject));
+            Element application = getApplication(merged);
+            assertThat(application.hasAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS)).isFalse();
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestMainAndOverlaysFlattenedAgpProvider() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application android:name=\".MainApp\" />\n"
+                                + "</manifest>\n");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".DebugApp\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+            File flavorManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/free/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".FlavorApp\"\n"
+                                + "        android:extractNativeLibs=\"false\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+
+            // Flattened AGP SourceProviderInput shape: index 0 is main, followed by overlays in
+            // highest-to-lowest priority order.
+            List<LintModelSourceProvider> providers =
+                    Collections.singletonList(
+                            mockProvider(mainManifest, debugManifest, flavorManifest));
+            LintModelVariant variant = mock(LintModelVariant.class);
+            when(variant.getSourceProviders()).thenReturn(providers);
+
+            Project project = mock(Project.class);
+            when(project.isLibrary()).thenReturn(false);
+            when(project.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(project.getBuildVariant()).thenReturn(variant);
+
+            RecordingLintCliClient client = new RecordingLintCliClient();
+            Document merged = client.getMergedManifest(project);
+            assertThat(client.loggedMessages).isEmpty();
+            assertThat(merged).isNotNull();
+            Element application = (Element) merged.getElementsByTagName(TAG_APPLICATION).item(0);
+            assertThat(application).isNotNull();
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_NAME)).isEqualTo(".DebugApp");
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS))
+                    .isEqualTo("false");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestOverlayPrecedenceWithoutMainManifest() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File missingMain = new File(tempDir, "src/main/AndroidManifest.xml");
+            File flavorManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/free/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".FlavorApp\"\n"
+                                + "        android:backupAgent=\".FlavorBackup\" />\n"
+                                + "</manifest>\n");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".DebugApp\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+
+            List<LintModelSourceProvider> providers =
+                    Arrays.asList(
+                            mockProvider(missingMain),
+                            mockProvider(flavorManifest),
+                            mockProvider(debugManifest));
+            LintModelVariant variant = mock(LintModelVariant.class);
+            when(variant.getSourceProviders()).thenReturn(providers);
+
+            Project project = mock(Project.class);
+            when(project.isLibrary()).thenReturn(false);
+            when(project.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(project.getBuildVariant()).thenReturn(variant);
+
+            RecordingLintCliClient client = new RecordingLintCliClient();
+            Document merged = client.getMergedManifest(project);
+            assertThat(client.loggedMessages).isEmpty();
+            assertThat(merged).isNotNull();
+            Element application = (Element) merged.getElementsByTagName(TAG_APPLICATION).item(0);
+            assertThat(application).isNotNull();
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_NAME)).isEqualTo(".DebugApp");
+            assertThat(application.getAttributeNS(ANDROID_URI, "backupAgent"))
+                    .isEqualTo("com.example.app.FlavorBackup");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestSingleOverlayWithoutMainManifest() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File missingMain = new File(tempDir, "src/main/AndroidManifest.xml");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application android:name=\".DebugApp\" />\n"
+                                + "</manifest>\n");
+
+            List<LintModelSourceProvider> providers =
+                    Arrays.asList(mockProvider(missingMain), mockProvider(debugManifest));
+            LintModelVariant variant = mock(LintModelVariant.class);
+            when(variant.getSourceProviders()).thenReturn(providers);
+
+            Project project = mock(Project.class);
+            when(project.isLibrary()).thenReturn(false);
+            when(project.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(project.getBuildVariant()).thenReturn(variant);
+
+            RecordingLintCliClient client = new RecordingLintCliClient();
+            Document merged = client.getMergedManifest(project);
+            assertThat(client.loggedMessages).isEmpty();
+            assertThat(merged).isNotNull();
+            Element application = (Element) merged.getElementsByTagName(TAG_APPLICATION).item(0);
+            assertThat(application).isNotNull();
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_NAME))
+                    .isEqualTo("com.example.app.DebugApp");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestLibraryProjectIgnoresDependencyManifests() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.lib\">\n"
+                                + "    <application />\n"
+                                + "</manifest>\n");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <application android:extractNativeLibs=\"false\" />\n"
+                                + "</manifest>\n");
+            File depManifest =
+                    writeManifest(
+                            tempDir,
+                            "dep/src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.dep\">\n"
+                                + "    <uses-permission"
+                                + " android:name=\"android.permission.INTERNET\" />\n"
+                                + "</manifest>\n");
+
+            Project depProject = mock(Project.class);
+            when(depProject.getManifestFiles()).thenReturn(Collections.singletonList(depManifest));
+
+            // Regression guard: ManifestMerger2 throws IllegalStateException if library dependency
+            // manifests are passed when MergeType is LIBRARY.
+            Document merged =
+                    mergeWithProviders(
+                            Arrays.asList(mockProvider(mainManifest), mockProvider(debugManifest)),
+                            true,
+                            Collections.singletonList(depProject));
+            Element application = getApplication(merged);
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS))
+                    .isEqualTo("false");
+            assertThat(merged.getElementsByTagName(TAG_USES_PERMISSION).getLength()).isEqualTo(0);
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestInjectedSdkOutranksFlavorUsesSdk() throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application />\n"
+                                + "</manifest>\n");
+            File flavorManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/free/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <uses-sdk\n"
+                                + "        android:minSdkVersion=\"21\"\n"
+                                + "        android:targetSdkVersion=\"30\" />\n"
+                                + "</manifest>\n");
+
+            List<LintModelSourceProvider> providers =
+                    Arrays.asList(mockProvider(mainManifest), mockProvider(flavorManifest));
+            LintModelVariant variant = mock(LintModelVariant.class);
+            when(variant.getMinSdkVersion()).thenReturn(new AndroidVersion(24));
+            when(variant.getTargetSdkVersion()).thenReturn(new AndroidVersion(34));
+            when(variant.getSourceProviders()).thenReturn(providers);
+
+            Project project = mock(Project.class);
+            when(project.isLibrary()).thenReturn(false);
+            when(project.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(project.getBuildVariant()).thenReturn(variant);
+
+            RecordingLintCliClient client = new RecordingLintCliClient();
+            Document merged = client.getMergedManifest(project);
+            assertThat(client.loggedMessages).isEmpty();
+            assertThat(merged).isNotNull();
+            Element usesSdk = (Element) merged.getElementsByTagName(TAG_USES_SDK).item(0);
+            assertThat(usesSdk).isNotNull();
+            assertThat(usesSdk.getAttributeNS(ANDROID_URI, ATTR_MIN_SDK_VERSION)).isEqualTo("24");
+            assertThat(usesSdk.getAttributeNS(ANDROID_URI, ATTR_TARGET_SDK_VERSION))
+                    .isEqualTo("34");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestOverlayWithDifferentPackageStillMergesWhenMainHasNoPackage()
+            throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                                + "    <application />\n"
+                                + "</manifest>\n");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app.debug\">\n"
+                                + "    <application android:extractNativeLibs=\"false\" />\n"
+                                + "</manifest>\n");
+
+            List<LintModelSourceProvider> providers =
+                    Arrays.asList(mockProvider(mainManifest), mockProvider(debugManifest));
+            LintModelVariant variant = mock(LintModelVariant.class);
+            when(variant.getPackage()).thenReturn("com.example.app");
+            when(variant.getSourceProviders()).thenReturn(providers);
+
+            Project project = mock(Project.class);
+            when(project.isLibrary()).thenReturn(false);
+            when(project.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(project.getBuildVariant()).thenReturn(variant);
+
+            RecordingLintCliClient client = new RecordingLintCliClient();
+            Document merged = client.getMergedManifest(project);
+            assertThat(client.loggedMessages).isEmpty();
+            assertThat(merged).isNotNull();
+            Element application = (Element) merged.getElementsByTagName(TAG_APPLICATION).item(0);
+            assertThat(application).isNotNull();
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS))
+                    .isEqualTo("false");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    public void testMergedManifestWithoutBuildVariantPassesOverlaysInReverseOrder()
+            throws IOException {
+        File tempDir = Files.createTempDirectory("lint-cli-merged-manifest").toFile();
+        try {
+            File mainManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/main/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"com.example.app\">\n"
+                                + "    <application android:name=\".MainApp\" />\n"
+                                + "</manifest>\n");
+            File flavorManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/free/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".FlavorApp\"\n"
+                                + "        android:extractNativeLibs=\"false\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+            File debugManifest =
+                    writeManifest(
+                            tempDir,
+                            "src/debug/AndroidManifest.xml",
+                            "<manifest"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                                + "    <application\n"
+                                + "        android:name=\".DebugApp\"\n"
+                                + "        tools:replace=\"android:name\" />\n"
+                                + "</manifest>\n");
+
+            // Project.getManifestFiles() orders main first, then flavor, then build type.
+            Project appProject = mock(Project.class);
+            when(appProject.isLibrary()).thenReturn(false);
+            when(appProject.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(appProject.getBuildVariant()).thenReturn(null);
+            when(appProject.getManifestFiles())
+                    .thenReturn(Arrays.asList(mainManifest, flavorManifest, debugManifest));
+
+            RecordingLintCliClient client = new RecordingLintCliClient();
+            Document merged = client.getMergedManifest(appProject);
+            assertThat(client.loggedMessages).isEmpty();
+            assertThat(merged).isNotNull();
+            Element application = getApplication(merged);
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_NAME)).isEqualTo(".DebugApp");
+            assertThat(application.getAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS))
+                    .isEqualTo("false");
+
+            // Non-variant library projects should also merge flavor/build-type overlays.
+            Project libProject = mock(Project.class);
+            when(libProject.isLibrary()).thenReturn(true);
+            when(libProject.getAllLibraries()).thenReturn(Collections.emptyList());
+            when(libProject.getBuildVariant()).thenReturn(null);
+            when(libProject.getManifestFiles())
+                    .thenReturn(Arrays.asList(mainManifest, flavorManifest, debugManifest));
+
+            RecordingLintCliClient libClient = new RecordingLintCliClient();
+            Document libMerged = libClient.getMergedManifest(libProject);
+            assertThat(libClient.loggedMessages).isEmpty();
+            assertThat(libMerged).isNotNull();
+            Element libApplication = getApplication(libMerged);
+            assertThat(libApplication.getAttributeNS(ANDROID_URI, ATTR_NAME))
+                    .isEqualTo(".DebugApp");
+            assertThat(libApplication.getAttributeNS(ANDROID_URI, ATTR_EXTRACT_NATIVE_LIBS))
+                    .isEqualTo("false");
+        } finally {
+            FileUtils.deleteRecursivelyIfExists(tempDir);
+        }
+    }
+
+    private static Document mergeWithProviders(
+            List<LintModelSourceProvider> providers, boolean isLibrary, List<Project> deps) {
+        LintModelVariant variant = mock(LintModelVariant.class);
+        when(variant.getSourceProviders()).thenReturn(providers);
+
+        Project project = mock(Project.class);
+        when(project.isLibrary()).thenReturn(isLibrary);
+        when(project.getAllLibraries()).thenReturn(deps);
+        when(project.getBuildVariant()).thenReturn(variant);
+
+        RecordingLintCliClient client = new RecordingLintCliClient();
+        Document merged = client.getMergedManifest(project);
+        assertThat(client.loggedMessages).isEmpty();
+        assertThat(merged).isNotNull();
+        return merged;
+    }
+
+    private static Element getApplication(Document merged) {
+        Element application = (Element) merged.getElementsByTagName(TAG_APPLICATION).item(0);
+        assertThat(application).isNotNull();
+        return application;
+    }
+
+    private static File writeManifest(File root, String relativePath, String content)
+            throws IOException {
+        File file = new File(root, relativePath);
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) {
+            assertThat(parent.mkdirs()).isTrue();
+        }
+        Files.write(file.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        return file;
+    }
+
+    private static LintModelSourceProvider mockProvider(File... manifests) {
+        LintModelSourceProvider provider = mock(LintModelSourceProvider.class);
+        when(provider.getManifestFiles()).thenReturn(Arrays.asList(manifests));
+        return provider;
+    }
+
+    private static class RecordingLintCliClient extends LintCliClient {
+        final List<String> loggedMessages = new ArrayList<>();
+
+        RecordingLintCliClient() {
+            super(LintClient.CLIENT_UNIT_TESTS);
+            setThrowOnManifestMergerFail(true);
+        }
+
+        @Override
+        public void log(
+                @NonNull Severity severity,
+                Throwable exception,
+                String format,
+                Object... args) {
+            loggedMessages.add(
+                    severity + ": " + (format != null ? String.format(format, args) : ""));
+        }
     }
 
     @Override
