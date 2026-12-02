@@ -124,15 +124,6 @@ internal object TouchTargetSizeCheck : ComponentTreeCheck {
   }
 
   /**
-   * Returns true if this Compose node and its subtree are hidden from accessibility. Studio builds ATF's Compose hierarchy from
-   * accessibility nodes, which leave them out, but builds its View hierarchy from the View tree, which keeps hidden Views.
-   */
-  private fun ComponentTreeNode.hidesComposeSubtree(): Boolean = !isViewNode() && hidesSubtreeFromAccessibility()
-
-  /** Returns true if this Compose node itself is hidden from accessibility (see [hidesComposeSubtree] for why Views are kept). */
-  private fun ComponentTreeNode.isHiddenComposeNode(): Boolean = !isViewNode() && isNotImportantForAccessibility()
-
-  /**
    * Extension beyond ATF's own check: returns the touch area accessibility services report for each Compose node across all roots, which is
    * what ATF measures. Compose builds those bounds in `SemanticsOwner.getAllUncoveredSemanticsNodesToIntObjectMap`: it visits children in
    * reverse draw order (highest `zIndex` first, ties last-to-first), gives each node the bounding box of its viewport-clipped touch area

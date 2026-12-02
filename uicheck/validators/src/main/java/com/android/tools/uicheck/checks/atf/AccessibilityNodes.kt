@@ -16,9 +16,15 @@
 
 package com.android.tools.uicheck.checks.atf
 
+import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.checks.CheckContext
+import com.android.tools.uicheck.checks.childViewportClip
+import com.android.tools.uicheck.checks.findBottomBars
 import com.android.tools.uicheck.checks.hasAction
+import com.android.tools.uicheck.checks.intersects
 import com.android.tools.uicheck.checks.isViewNode
+import com.android.tools.uicheck.checks.isVisible
 import com.android.utils.XmlUtils
 
 // Helpers shared by the accessibility checks, which port Accessibility Test Framework (ATF) checks
@@ -79,7 +85,7 @@ internal fun ComponentTreeNode.isDisabled(): Boolean =
  */
 internal fun ComponentTreeNode.hidesSubtreeFromAccessibility(): Boolean {
   val value = semantics?.get(IMPORTANT_FOR_ACCESSIBILITY)
-  return value == NO_HIDE_DESCENDANTS || (!isViewNode() && value == NOT_IMPORTANT && semantics?.get("mergingSemantics") == "true")
+  return value == NO_HIDE_DESCENDANTS || (!isViewNode() && value == NOT_IMPORTANT && isMergingSemantics())
 }
 
 /**
@@ -90,3 +96,116 @@ internal fun ComponentTreeNode.isNotImportantForAccessibility(): Boolean {
   val value = semantics?.get(IMPORTANT_FOR_ACCESSIBILITY)
   return value == NOT_IMPORTANT || value == NO_HIDE_DESCENDANTS
 }
+
+/**
+ * Visible node produced by [visibleAccessibleNodes], carrying its active viewport [clip], whether an enclosing Compose ancestor merges
+ * descendants ([insideMergingCompose]), and whether this node is disabled directly or via an enclosing disabled merging Compose ancestor
+ * ([isEffectivelyDisabled]). [node]'s `bounds` remain unclipped, so callers sampling pixels or areas should intersect them with [clip].
+ */
+internal data class AccessibleTraversalNode(
+  val node: ComponentTreeNode,
+  val clip: ComponentBounds,
+  val insideMergingCompose: Boolean,
+  val isEffectivelyDisabled: Boolean,
+)
+
+/** Worklist item for [visibleAccessibleNodes] carrying ancestor Compose merging state. */
+private data class AccessibleWorkItem(
+  val node: ComponentTreeNode,
+  val clip: ComponentBounds,
+  val insideMergingCompose: Boolean,
+  val insideDisabledMergingCompose: Boolean,
+)
+
+/** Returns true when this Compose node merges semantics of its descendants. */
+internal fun ComponentTreeNode.isMergingSemantics(): Boolean = semantics?.get("mergingSemantics") == "true"
+
+/**
+ * Returns true if this Compose node and its subtree are hidden from accessibility. Studio builds ATF's Compose hierarchy from accessibility
+ * nodes, which leave them out, whereas View hierarchies retain hidden Views.
+ */
+internal fun ComponentTreeNode.hidesComposeSubtree(): Boolean = !isViewNode() && hidesSubtreeFromAccessibility()
+
+/**
+ * Returns true for a Compose node hidden from accessibility (`importantForAccessibility` is `"no"` or `"noHideDescendants"`), which ATF
+ * never sees.
+ */
+internal fun ComponentTreeNode.isHiddenComposeNode(): Boolean = !isViewNode() && isNotImportantForAccessibility()
+
+/**
+ * Collects visible nodes in pre-order along with viewport clipping and Compose merging/disabled ancestor state.
+ *
+ * Tracks [AccessibleTraversalNode.insideMergingCompose] (reset at classic `View` boundaries) to match Compose's
+ * `SemanticsNode.isUnmergedLeafNode`. Intentional divergence from Studio/ATF (b/593036094): propagates `disabled` downward into unmerged
+ * descendants of a disabled merging Compose container (reset at nested merging containers and classic `View` boundaries) so contrast checks
+ * skip WCAG-exempt disabled Compose controls, whereas Compose's accessibility delegate only marks the container itself disabled.
+ */
+internal fun CheckContext.visibleAccessibleNodes(): List<AccessibleTraversalNode> {
+  val screenClip = ComponentBounds(0, 0, screenWidthPx.coerceAtLeast(0), screenHeightPx.coerceAtLeast(0))
+  val bottomBars = findBottomBars()
+  val pending = ArrayDeque<AccessibleWorkItem>(roots.size)
+  for (i in roots.indices.reversed()) {
+    pending.addLast(AccessibleWorkItem(roots[i], screenClip, insideMergingCompose = false, insideDisabledMergingCompose = false))
+  }
+  return buildList {
+    while (pending.isNotEmpty()) {
+      val (node, clip, insideMergingCompose, insideDisabledMergingCompose) = pending.removeLast()
+      if (!node.isVisible() || !node.bounds.intersects(clip) || node.hidesComposeSubtree()) continue
+      val isView = node.isViewNode()
+      val isMerging = node.isMergingSemantics()
+      // TODO(b/593036094): align disabled Compose control contrast exemption between Live Studio and Headless UI Check.
+      val isEffectivelyDisabled = node.isDisabled() || (!isView && !isMerging && insideDisabledMergingCompose)
+      add(AccessibleTraversalNode(node, clip, insideMergingCompose, isEffectivelyDisabled))
+      val children = node.children ?: continue
+      val childClip = node.childViewportClip(clip, bottomBars, screenHeightPx)
+      val childInsideMerging = !isView && (insideMergingCompose || isMerging)
+      val childInsideDisabledMerging =
+        when {
+          isView -> false
+          isMerging -> node.isDisabled()
+          else -> insideDisabledMergingCompose
+        }
+      for (i in children.indices.reversed()) {
+        pending.addLast(AccessibleWorkItem(children[i], childClip, childInsideMerging, childInsideDisabledMerging))
+      }
+    }
+  }
+}
+
+/**
+ * Returns true if this non-hidden Compose node maps to `android.widget.ImageView` in `AndroidComposeViewAccessibilityDelegateCompat`:
+ * carries `role="Image"` with empty `replacedChildren` (no semantic Compose child or `View` child, visible or not), and is either a merging
+ * container or an unmerged leaf outside any merging Compose ancestor. Callers must ensure `!isViewNode()`.
+ *
+ * TODO(b/591127529): Compose's `replacedChildren` is empty under `Modifier.clearAndSetSemantics`, but the exported tree has no clearing
+ *   flag and keeps the children's own semantics, so a clearing `Role.Image` container with semantic children returns false here.
+ */
+internal fun ComponentTreeNode.isComposeExposedImage(insideMergingCompose: Boolean): Boolean {
+  if (isHiddenComposeNode() || semantics?.get("role") != "Image") return false
+  if (hasSemanticChild()) return false
+  return isMergingSemantics() || !insideMergingCompose
+}
+
+/**
+ * Returns true if any descendant corresponds to an entry in Compose's `replacedChildren`: a semantic Compose node (including invisible or
+ * accessibility-hidden ones) or a classic `View` (including `GONE` ones, since `AndroidViewHolder` keeps `.semantics(true) {}`). Compose
+ * does not filter `replacedChildren` by size, alpha, or visibility. An exporter echo of this node (see [isEchoOf]) does not count itself,
+ * while its children are still checked.
+ */
+private fun ComponentTreeNode.hasSemanticChild(): Boolean {
+  val children = children ?: return false
+  for (child in children) {
+    if (child.isViewNode()) return true
+    if (!child.semantics.isNullOrEmpty() && !child.isEchoOf(this)) return true
+    if (child.hasSemanticChild()) return true
+  }
+  return false
+}
+
+/**
+ * Component Tree extension (not in Compose): returns true if this Compose node is the exporter's copy of [parent], with no source location
+ * and the same bounds and semantics. Compose has one accessibility node for both, like `DuplicateClickableBoundsCheck.isEchoedBy`. Callers
+ * must ensure `!isViewNode()`.
+ */
+private fun ComponentTreeNode.isEchoOf(parent: ComponentTreeNode): Boolean =
+  sourceLocation == null && bounds == parent.bounds && semantics == parent.semantics
