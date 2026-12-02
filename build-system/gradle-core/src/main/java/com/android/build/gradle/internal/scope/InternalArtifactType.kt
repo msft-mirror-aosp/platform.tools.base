@@ -747,9 +747,6 @@ sealed class InternalArtifactType<T : FileSystemLocation>(
   /** Metadata file included in the app bundle as output from D8 */
   object D8_METADATA : InternalArtifactType<RegularFile>(FILE)
 
-  /** Metadata file included in the app bundle as output from R8 */
-  object R8_METADATA : InternalArtifactType<RegularFile>(FILE)
-
   object R8_MAPPING_CONFIGURATION_ANALYZER_DATA : InternalArtifactType<RegularFile>(FILE, Category.OUTPUTS, "mapping", "configanalyzer.pb")
 
   object R8_MAPPING_CONFIGURATION_ANALYZER_REPORT :

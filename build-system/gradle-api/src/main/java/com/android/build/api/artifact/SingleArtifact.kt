@@ -103,6 +103,17 @@ sealed class SingleArtifact<T : FileSystemLocation>(
   object PUBLIC_ANDROID_RESOURCES_LIST : SingleArtifact<RegularFile>(FILE)
 
   /**
+   * Build metadata file produced by R8 for the variant.
+   *
+   * Like [OBFUSCATION_MAPPING_FILE], AGP only produces this artifact when R8 runs for the component. When present on an application
+   * variant, it is packaged into the app bundle. If the R8 version in use does not support build metadata, the file may not be created even
+   * when R8 runs.
+   *
+   * The format of the file is not guaranteed to be stable.
+   */
+  @Incubating object R8_METADATA : SingleArtifact<RegularFile>(FILE)
+
+  /**
    * The metadata for the library dependencies.
    *
    * Format of the file is described by com.android.tools.build.libraries.metadata.AppDependencies which is not guaranteed to be stable.

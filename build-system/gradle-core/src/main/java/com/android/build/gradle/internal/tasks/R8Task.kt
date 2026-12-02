@@ -16,6 +16,7 @@
 
 package com.android.build.gradle.internal.tasks
 
+import com.android.build.api.artifact.SingleArtifact
 import com.android.build.gradle.internal.LoggerWrapper
 import com.android.build.gradle.internal.component.ApkCreationConfig
 import com.android.build.gradle.internal.component.ApplicationCreationConfig
@@ -126,7 +127,7 @@ abstract class R8Task @Inject constructor(projectLayout: ProjectLayout) : BaseR8
       creationConfig.artifacts
         .setInitialProvider(taskProvider, R8Task::missingKeepRulesOutput)
         .on(InternalArtifactType.R8_MAPPING_MISSING_RULES)
-      creationConfig.artifacts.setInitialProvider(taskProvider, R8Task::r8Metadata).on(InternalArtifactType.R8_METADATA)
+      creationConfig.artifacts.setInitialProvider(taskProvider, R8Task::r8Metadata).on(SingleArtifact.R8_METADATA)
 
       when {
         componentType.isAar -> {

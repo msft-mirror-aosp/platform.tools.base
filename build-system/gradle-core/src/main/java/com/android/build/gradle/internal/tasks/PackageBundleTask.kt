@@ -547,7 +547,7 @@ abstract class PackageBundleTask : NonIncrementalTask() {
 
       creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.APP_METADATA, task.appMetadata)
       creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.D8_METADATA, task.d8Metadata)
-      creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.R8_METADATA, task.r8Metadata)
+      creationConfig.artifacts.setTaskInputToFinalProduct(SingleArtifact.R8_METADATA, task.r8Metadata)
 
       if (!creationConfig.debuggable) {
         creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.BINARY_ART_PROFILE, task.binaryArtProfile)
