@@ -15,6 +15,7 @@
  */
 package com.android.build.gradle.tasks
 
+import com.android.build.api.component.impl.features.BuildConfigCreationConfigImpl
 import com.android.build.api.variant.BuildConfigField
 import com.android.build.gradle.internal.component.ApkCreationConfig
 import com.android.build.gradle.internal.component.ApplicationCreationConfig
@@ -30,14 +31,15 @@ import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.features.BuildConfigTaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.features.BuildConfigTaskCreationActionImpl
 import com.android.build.gradle.internal.utils.setDisallowChanges
-import com.android.build.gradle.options.BooleanOption
 import com.android.buildanalyzer.common.TaskCategory
+import com.android.builder.compiling.BuildConfigType
 import com.android.builder.compiling.GeneratedCodeFileCreator
 import com.android.utils.FileUtils
 import com.google.common.base.Preconditions
 import com.google.common.collect.Lists
 import java.io.Serializable
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
@@ -189,16 +191,19 @@ abstract class GenerateBuildConfig : NonIncrementalTask() {
 
     override fun handleProvider(taskProvider: TaskProvider<GenerateBuildConfig>) {
       super.handleProvider(taskProvider)
-      val outputBytecode = creationConfig.services.projectOptions.get(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE)
-      // TODO(b/224758957): This is wrong we need to check the final build config fields from
-      //  the variant API
-      val generateItems = buildConfigCreationConfig.dslBuildConfigFields.any()
       creationConfig.taskContainer.generateBuildConfigTask = taskProvider
-      if (outputBytecode && !generateItems) {
+      if (buildConfigCreationConfig.buildConfigType == BuildConfigType.JAR) {
         creationConfig.artifacts
           .setInitialProvider(taskProvider, GenerateBuildConfig::bytecodeOutputFile)
           .withName("BuildConfig.jar")
           .on(InternalArtifactType.COMPILE_BUILD_CONFIG_JAR)
+        (buildConfigCreationConfig as? BuildConfigCreationConfigImpl)?.onFallbackToJavaSource {
+          creationConfig.artifacts
+            .setInitialProvider(taskProvider, GenerateBuildConfig::sourceOutputDir)
+            .atLocation(creationConfig.paths.buildConfigSourceOutputDir)
+            .on(InternalArtifactType.GENERATED_BUILD_CONFIG_JAVA)
+          taskProvider.configure { it.bytecodeOutputFile.set(null as RegularFile?) }
+        }
       } else {
         creationConfig.artifacts
           .setInitialProvider(taskProvider, GenerateBuildConfig::sourceOutputDir)
@@ -237,7 +242,10 @@ abstract class GenerateBuildConfig : NonIncrementalTask() {
 
       task.flavorNamesWithDimensionNames.setDisallowChanges(services.provider { creationConfig.getFlavorNamesWithDimensionNames() })
 
-      task.items.set(buildConfigCreationConfig.buildConfigFields)
+      task.items.set(
+        (buildConfigCreationConfig as? BuildConfigCreationConfigImpl)?.internalBuildConfigFields
+          ?: buildConfigCreationConfig.buildConfigFields
+      )
 
       if (creationConfig.componentType.isTestComponent) {
         creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.PACKAGED_MANIFESTS, task.mergedManifests)

@@ -16,6 +16,7 @@
 
 package com.android.build.api.component.impl
 
+import com.android.build.api.component.impl.features.BuildConfigCreationConfigImpl
 import com.android.build.api.dsl.AndroidLibrarySourceSet
 import com.android.build.api.variant.impl.DirectoryEntries
 import com.android.build.api.variant.impl.DirectoryEntry
@@ -129,10 +130,20 @@ open class DefaultSourcesProviderImpl(val component: ComponentCreationConfig, va
     sourceSets.addAll(flattenSourceProviders(lateAdditionsDelegate) { sourceSet -> sourceSet.java })
 
     // for the other, there's no duplicate so no issue.
-    if (buildConfigCreationConfig?.buildConfigType == BuildConfigType.JAVA_SOURCE && this !is HostTestCreationConfig) {
-      sourceSets.add(
-        TaskProviderBasedDirectoryEntryImpl("generated_build_config", artifacts.get(InternalArtifactType.GENERATED_BUILD_CONFIG_JAVA))
-      )
+    if (this !is HostTestCreationConfig) {
+      when (buildConfigCreationConfig?.buildConfigType) {
+        BuildConfigType.JAVA_SOURCE ->
+          sourceSets.add(
+            TaskProviderBasedDirectoryEntryImpl("generated_build_config", artifacts.get(InternalArtifactType.GENERATED_BUILD_CONFIG_JAVA))
+          )
+        BuildConfigType.JAR ->
+          (buildConfigCreationConfig as? BuildConfigCreationConfigImpl)?.onFallbackToJavaSource {
+            lateAdditionsDelegate.addSource(
+              TaskProviderBasedDirectoryEntryImpl("generated_build_config", artifacts.get(InternalArtifactType.GENERATED_BUILD_CONFIG_JAVA))
+            )
+          }
+        null -> {}
+      }
     }
     if (this is ConsumableCreationConfig && buildFeatures.aidl) {
       sourceSets.add(TaskProviderBasedDirectoryEntryImpl("generated_aidl", artifacts.get(InternalArtifactType.AIDL_SOURCE_OUTPUT_DIR)))

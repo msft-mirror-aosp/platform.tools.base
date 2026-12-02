@@ -1728,6 +1728,9 @@ abstract class AndroidArtifactInput : ArtifactInput() {
       creationConfig.androidResourcesCreationConfig?.let {
         classesOutputDirectories.from(it.getCompiledRClasses(AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH))
       }
+      creationConfig.buildConfigCreationConfig?.let {
+        classesOutputDirectories.from(it.compiledBuildConfig)
+      }
     }
     classesOutputDirectories.disallowChanges()
     this.warnIfProjectTreatedAsExternalDependency.setDisallowChanges(warnIfProjectTreatedAsExternalDependency)
@@ -1961,6 +1964,9 @@ abstract class JavaArtifactInput : ArtifactInput() {
       }
       creationConfig.androidResourcesCreationConfig?.let {
         classesOutputDirectories.from(it.getCompiledRClasses(AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH))
+      }
+      creationConfig.buildConfigCreationConfig?.let {
+        classesOutputDirectories.from(it.compiledBuildConfig)
       }
     }
     classesOutputDirectories.disallowChanges()

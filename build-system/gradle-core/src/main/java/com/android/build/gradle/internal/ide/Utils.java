@@ -119,11 +119,16 @@ public class Utils {
             fileCollection.from(
                     artifacts.get(InternalArtifactType.AIDL_SOURCE_OUTPUT_DIR.INSTANCE));
         }
-        if (component.getBuildConfigCreationConfig() != null
-                && component.getBuildConfigCreationConfig().getBuildConfigType()
-                        == BuildConfigType.JAVA_SOURCE) {
+        if (component.getBuildConfigCreationConfig() != null) {
+            // The type is checked lazily, as BuildConfig can still fall back to Java source.
             Callable<Directory> buildConfigCallable =
-                    () -> component.getPaths().getBuildConfigSourceOutputDir().getOrNull();
+                    () -> {
+                        if (component.getBuildConfigCreationConfig().getBuildConfigType()
+                                != BuildConfigType.JAVA_SOURCE) {
+                            return null;
+                        }
+                        return component.getPaths().getBuildConfigSourceOutputDir().getOrNull();
+                    };
             fileCollection.from(buildConfigCallable);
         }
         // this is incorrect as it cannot get the final value, we should always add the folder

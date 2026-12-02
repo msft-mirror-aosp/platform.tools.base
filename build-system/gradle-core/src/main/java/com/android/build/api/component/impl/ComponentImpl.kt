@@ -19,6 +19,7 @@ package com.android.build.api.component.impl
 import com.android.SdkConstants
 import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.component.impl.features.AndroidResourcesCreationConfigImpl
+import com.android.build.api.component.impl.features.BuildConfigCreationConfigImpl
 import com.android.build.api.component.impl.features.InstrumentationCreationConfigImpl
 import com.android.build.api.component.impl.features.ManifestPlaceholdersCreationConfigImpl
 import com.android.build.api.component.impl.features.ResValuesCreationConfigImpl
@@ -329,6 +330,7 @@ abstract class ComponentImpl<DslInfoT : ComponentDslInfo>(
     initializeAaptOptionsFromDsl(androidResources, buildFeatures, internalServices)
 
   override fun finalizeAndLock() {
+    (buildConfigCreationConfig as? BuildConfigCreationConfigImpl)?.lockBuildConfigType()
     artifacts.finalizeAndLock()
   }
 }

@@ -26,6 +26,7 @@ import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.artifact.impl.ArtifactsLocationsReportTask
 import com.android.build.api.artifact.impl.InternalScopedArtifact
 import com.android.build.api.artifact.impl.InternalScopedArtifacts
+import com.android.build.api.component.impl.features.BuildConfigCreationConfigImpl
 import com.android.build.api.dsl.Device
 import com.android.build.api.dsl.DeviceGroup
 import com.android.build.api.instrumentation.FramesComputationMode
@@ -543,13 +544,11 @@ abstract class TaskManager(@JvmField protected val project: Project, @JvmField p
   fun createBuildConfigTask(creationConfig: ConsumableCreationConfig) {
     creationConfig.buildConfigCreationConfig?.let { buildConfigCreationConfig ->
       val generateBuildConfigTask = taskFactory.register(GenerateBuildConfig.CreationAction(creationConfig))
-      val isBuildConfigBytecodeEnabled = creationConfig.services.projectOptions[BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE]
-      if (
-        !isBuildConfigBytecodeEnabled
-        // TODO(b/224758957): This is wrong we need to check the final build config
-        //  fields from the variant API
-        || buildConfigCreationConfig.dslBuildConfigFields.isNotEmpty()
-      ) {
+      if (buildConfigCreationConfig is BuildConfigCreationConfigImpl) {
+        buildConfigCreationConfig.onFallbackToJavaSource {
+          creationConfig.taskContainer.sourceGenTask.dependsOn(generateBuildConfigTask)
+        }
+      } else if (buildConfigCreationConfig.buildConfigType == com.android.builder.compiling.BuildConfigType.JAVA_SOURCE) {
         creationConfig.taskContainer.sourceGenTask.dependsOn(generateBuildConfigTask)
       }
     }

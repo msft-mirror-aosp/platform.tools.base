@@ -18,8 +18,10 @@ package com.android.build.gradle.integration.application
 
 import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.truth.TruthHelper.assertThatApk
+import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.TestUtils
+import com.android.testutils.truth.PathSubject.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +52,40 @@ class BuildConfigBytecodeCompilationTest(private val enableBuildConfigAsBytecode
         ":app:compileDebugAndroidTestJavaWithJavac",
         ":app:compileDebugAndroidTestKotlin",
       )
+  }
+
+  @Test
+  fun testBuildConfigCompilationWithVariantApiField() {
+    val app = project.getSubproject("app")
+    app.buildFile.appendText(
+      "\n" +
+        """
+        androidComponents {
+            onVariants(selector().all()) { variant ->
+                variant.buildConfigFields.put("FOO", new com.android.build.api.variant.BuildConfigField("String", "\"foo\"", null))
+            }
+        }
+        """
+          .trimIndent()
+    )
+
+    executor()
+      .run(
+        ":app:compileDebugUnitTestJavaWithJavac",
+        ":app:compileDebugUnitTestKotlin",
+        ":app:compileDebugAndroidTestJavaWithJavac",
+        ":app:compileDebugAndroidTestKotlin",
+      )
+
+    // The field makes the main BuildConfig fall back to Java source.
+    assertThat(app.file("build/generated/source/buildConfig/debug/com/example/app/BuildConfig.java")).contains("FOO")
+    assertThat(
+        app.getIntermediateFile(
+          InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.getFolderName(),
+          "debug/generateDebugBuildConfig/BuildConfig.jar",
+        )
+      )
+      .doesNotExist()
   }
 
   @Test
