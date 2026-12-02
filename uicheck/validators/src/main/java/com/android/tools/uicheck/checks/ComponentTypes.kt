@@ -80,22 +80,28 @@ internal val COMPOSE_CONTAINER_NAMES =
     "ConstraintLayout",
   )
 
-internal val VIEW_COMPOUND_BUTTON_NAMES =
+/** Classic `View` switch class names (extending `CompoundButton` / `TextView`). */
+internal val VIEW_SWITCH_NAMES =
   setOf(
-    "CheckBox",
-    "AppCompatCheckBox",
-    "MaterialCheckBox",
-    "RadioButton",
-    "AppCompatRadioButton",
-    "MaterialRadioButton",
     "Switch",
     "SwitchCompat",
     "SwitchMaterial",
     "MaterialSwitch",
-    "ToggleButton",
-    "AppCompatToggleButton",
-    "Chip",
   )
+
+internal val VIEW_COMPOUND_BUTTON_NAMES =
+  VIEW_SWITCH_NAMES +
+    setOf(
+      "CheckBox",
+      "AppCompatCheckBox",
+      "MaterialCheckBox",
+      "RadioButton",
+      "AppCompatRadioButton",
+      "MaterialRadioButton",
+      "ToggleButton",
+      "AppCompatToggleButton",
+      "Chip",
+    )
 
 internal val ICON_BUTTON_COMPONENT_NAMES =
   setOf(

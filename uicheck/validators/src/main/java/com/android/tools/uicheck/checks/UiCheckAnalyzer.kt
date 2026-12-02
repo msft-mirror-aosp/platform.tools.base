@@ -22,6 +22,7 @@ import com.android.tools.uicheck.checks.atf.DuplicateSpeakableTextCheck
 import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
 import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
 import com.android.tools.uicheck.checks.atf.SpeakableTextPresentCheck
+import com.android.tools.uicheck.checks.atf.TextContrastCheck
 import com.android.tools.uicheck.checks.atf.TouchTargetSizeCheck
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
@@ -41,6 +42,7 @@ object UiCheckAnalyzer {
       TouchTargetSizeCheck,
       RedundantDescriptionCheck,
       SpeakableTextPresentCheck,
+      TextContrastCheck,
     )
 
   /** Checks for phones, foldables, tablets and desktops, which don't apply to Wear OS. */
@@ -60,8 +62,10 @@ object UiCheckAnalyzer {
   /**
    * Checks [componentTree], the rendered configuration [configDescription] of [previewName].
    *
-   * @param renderedImage the rendered PNG. Its size is the full screen, including the status and navigation bars, which the component
-   *   tree's own size leaves out; without it the component tree's size is used.
+   * @param renderedImage the rendered PNG, or null to skip the pixel checks. With `showSystemUi`, a full-scale image adds the status and
+   *   navigation bars, which the component tree's own size leaves out; if `RenderTask.MAX_IMAGE_SIZE` downscales a `showSystemUi` render
+   *   below the tree size, both `SystemUiCheck` and pixel contrast checks are skipped because the bar-less tree size cannot map full-screen
+   *   bounds into the downscaled image.
    * @param userCode decides which call sites are the user's, so findings point at the user's code rather than a library's.
    */
   fun analyze(
@@ -72,7 +76,7 @@ object UiCheckAnalyzer {
     userCode: UserCodeFilter,
   ): UiCheckSnapshot {
     // SystemUiCheck needs full unscaled screen height from renderedImage (componentTree.height omits system bars).
-    // If RenderTask downscaled renderedImage below unscaled tree bounds, skip showSystemUi to avoid shifted nav-bar false positives.
+    // If RenderTask downscaled renderedImage below unscaled tree bounds, skip showSystemUi and pixel checks whose bounds are full-screen.
     val unscaledImage = renderedImage?.takeIf { it.width >= componentTree.width && it.height >= componentTree.height }
     val context =
       CheckContext(
@@ -83,7 +87,7 @@ object UiCheckAnalyzer {
         fontScale = componentTree.fontScale?.takeIf { it.isFinite() && it > 0f } ?: DEFAULT_FONT_SCALE,
         isRoundDevice = componentTree.isScreenRound,
         showSystemUi = componentTree.showSystemUi && unscaledImage != null,
-        renderedImage = renderedImage,
+        renderedImage = if (componentTree.showSystemUi) unscaledImage else renderedImage,
         sourceLocations = SourceLocations.resolve(componentTree.components, userCode),
       )
     val checks = BASIC_CHECKS + (if (componentTree.isWearDevice) WEAR_CHECKS else ADAPTIVE_CHECKS)

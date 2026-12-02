@@ -192,7 +192,7 @@ internal fun ComponentTreeNode.isComposeExposedImage(insideMergingCompose: Boole
  * does not filter `replacedChildren` by size, alpha, or visibility. An exporter echo of this node (see [isEchoOf]) does not count itself,
  * while its children are still checked.
  */
-private fun ComponentTreeNode.hasSemanticChild(): Boolean {
+internal fun ComponentTreeNode.hasSemanticChild(): Boolean {
   val children = children ?: return false
   for (child in children) {
     if (child.isViewNode()) return true

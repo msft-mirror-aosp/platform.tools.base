@@ -261,8 +261,8 @@ class UiCheckAnalyzerTest {
   }
 
   /**
-   * Verifies that the screen size comes from the rendered image, which includes the system bars that the component tree's own size leaves
-   * out, so a tablet with system UI is not mistaken for a short screen.
+   * Verifies that the screen size grows to the rendered image, which includes the system bars that the component tree's own size leaves
+   * out, but does not shrink when `RenderTask.MAX_IMAGE_SIZE` downscales the image.
    */
   @Test
   fun usesRenderedImageSizeForScreen() {
@@ -278,6 +278,14 @@ class UiCheckAnalyzerTest {
       1032,
       UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", withSystemUi, renderedImage = null, userCode = userCode).screenHeightPx,
     )
+
+    // A 0.5x downscaled 960x600 image keeps the 1920x1200 (1280x800dp) tablet above the 600dp adaptive cutoff.
+    val downscaled = BufferedImage(960, 600, BufferedImage.TYPE_INT_ARGB)
+    val downscaledSnapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", dashboard, renderedImage = downscaled, userCode = userCode)
+    assertEquals(1920, downscaledSnapshot.screenWidthPx)
+    assertEquals(1200, downscaledSnapshot.screenHeightPx)
+    assertTrue(downscaledSnapshot.issues.any { it.errorType == VisualLintErrorType.BUTTON_SIZE })
   }
 
   /** Verifies that the snapshot carries the preview name, configuration, preview ID, and rendering metadata. */
@@ -592,6 +600,139 @@ class UiCheckAnalyzerTest {
 
     assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
     assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
+  }
+
+  /** A 200x200 preview with faint text. */
+  private val contrastScreen =
+    tree(
+      methodFqn = "com.example.AppKt.ContrastPreview",
+      width = 200,
+      height = 200,
+      densityDpi = 160,
+      components =
+        listOf(
+          node(
+            "Box",
+            bounds(0, 0, 200, 200),
+            sourceLoc("ContrastScreen.kt", 10, PACKAGE),
+            children =
+              listOf(
+                node(
+                  "Text",
+                  bounds(30, 40, 120, 60),
+                  sourceLoc("ContrastScreen.kt", 14, PACKAGE),
+                  semantics = mapOf("text" to "Faint Label"),
+                )
+              ),
+          )
+        ),
+    )
+
+  private val contrastUserCode = UserCodeFilter(listOf(ProjectSourceFile("ContrastScreen.kt", PACKAGE)))
+
+  /** Builds a white [size]x[size] image with light gray (`#CCCCCC`) text glyphs, scaled from the 200x200 layout. */
+  private fun contrastImage(size: Int): BufferedImage {
+    val scale = size / 200.0
+    return BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).apply {
+      for (y in 0 until size) for (x in 0 until size) setRGB(x, y, 0xFFFFFFFF.toInt())
+      for (y in (44 * scale).toInt() until (56 * scale).toInt()) for (x in (40 * scale).toInt() until (110 * scale).toInt()) {
+        setRGB(x, y, 0xFFCCCCCC.toInt())
+      }
+    }
+  }
+
+  /** Verifies that text contrast checks run on full-scale, downscaled, and Wear OS renders. */
+  @Test
+  fun runsContrastChecks() {
+    val expected = mapOf("Insufficient text color contrast ratio" to 14)
+    for ((size, isWear) in listOf(200 to false, 100 to false, 200 to true)) {
+      val snapshot =
+        UiCheckAnalyzer.analyze(
+          "com.example.AppKt.ContrastPreview",
+          if (isWear) "Wear OS" else "Medium Phone",
+          contrastScreen.copy(isWearDevice = isWear),
+          renderedImage = contrastImage(size),
+          userCode = contrastUserCode,
+        )
+
+      assertEquals(200, snapshot.screenWidthPx)
+      val lineByMessage =
+        snapshot.issues.filter { it.errorType == VisualLintErrorType.ATF }.associate { it.message to it.sourceLocation?.lineNumber }
+      assertEquals("size=$size isWear=$isWear", expected, lineByMessage)
+    }
+  }
+
+  /**
+   * Verifies that `showSystemUi = true` runs pixel contrast checks at full scale (even for nodes below `componentTree.height` inside the
+   * bar-padded root), and skips pixel contrast checks when `RenderTask.MAX_IMAGE_SIZE` downscales `renderedImage`.
+   */
+  @Test
+  fun skipsContrastOnDownscaledSystemUi() {
+    val systemUiTree =
+      tree(
+          methodFqn = "com.example.AppKt.ContrastPreview",
+          width = 200,
+          height = 160,
+          densityDpi = 160,
+          components =
+            listOf(
+              node(
+                "VisualLintIssuesTheme",
+                bounds(0, 30, 200, 190),
+                sourceLoc("ContrastScreen.kt", 10, PACKAGE),
+                children =
+                  listOf(
+                    node(
+                      "Text",
+                      bounds(30, 40, 120, 60),
+                      sourceLoc("ContrastScreen.kt", 14, PACKAGE),
+                      semantics = mapOf("text" to "Faint Top"),
+                    ),
+                    node(
+                      "Text",
+                      bounds(30, 162, 120, 188),
+                      sourceLoc("ContrastScreen.kt", 18, PACKAGE),
+                      semantics = mapOf("text" to "Faint Bottom"),
+                    ),
+                  ),
+              )
+            ),
+        )
+        .copy(showSystemUi = true)
+
+    val fullImage =
+      BufferedImage(200, 200, BufferedImage.TYPE_INT_ARGB).apply {
+        for (y in 0 until 200) for (x in 0 until 200) setRGB(x, y, 0xFFFFFFFF.toInt())
+        for (y in 44 until 56) for (x in 40 until 110) setRGB(x, y, 0xFFCCCCCC.toInt())
+        for (y in 168 until 182) for (x in 40 until 110) setRGB(x, y, 0xFFCCCCCC.toInt())
+      }
+    val fullSnapshot =
+      UiCheckAnalyzer.analyze(
+        "com.example.AppKt.ContrastPreview",
+        "Phone",
+        systemUiTree,
+        renderedImage = fullImage,
+        userCode = contrastUserCode,
+      )
+    assertEquals(200, fullSnapshot.screenHeightPx)
+    assertEquals(
+      listOf(14, 18),
+      fullSnapshot.issues
+        .filter { it.errorType == VisualLintErrorType.ATF && it.message == "Insufficient text color contrast ratio" }
+        .map { it.sourceLocation?.lineNumber },
+    )
+
+    val downscaledImage = contrastImage(100)
+    val downscaledSnapshot =
+      UiCheckAnalyzer.analyze(
+        "com.example.AppKt.ContrastPreview",
+        "Phone",
+        systemUiTree,
+        renderedImage = downscaledImage,
+        userCode = contrastUserCode,
+      )
+    assertEquals(160, downscaledSnapshot.screenHeightPx)
+    assertTrue("${downscaledSnapshot.issues}", downscaledSnapshot.issues.none { it.message.contains("color contrast ratio") })
   }
 
   private companion object {
