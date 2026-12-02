@@ -31,6 +31,7 @@ iml_module(
         "//tools/adt/idea/.idea/libraries:libadblib-tools-proto",
         "//tools/adt/idea/.idea/libraries:junit4",
         "//tools/adt/idea/.idea/libraries:kotlin-test",
+        "//tools/adt/idea/.idea/libraries:truth",
         "//tools/base/fakeadbserver:studio.android.sdktools.fakeadbserver",
         "//tools/base/common:studio.android.sdktools.common",
         "//tools/base/adblib:studio.android.sdktools.adblib.tests",
@@ -116,6 +117,7 @@ kotlin_test(
         "//tools/base/testutils:tools.testutils",
         # For JUnit4 support
         "@maven//:junit.junit",
+        "@maven//:com.google.truth.truth",
         # Hamcrest Matchers classes
         "@maven//:org.hamcrest.hamcrest-library",
         # Coroutine utilities

@@ -19,6 +19,7 @@ import com.android.adblib.AdbDeviceFailResponseException
 import com.android.adblib.DeviceSelector
 import com.android.adblib.testing.FakeAdbSession
 import com.android.adblib.tools.screenCapAsBufferedImage
+import com.google.common.truth.Truth.assertThat
 import java.awt.color.ColorSpace
 import java.awt.color.ICC_Profile
 import java.awt.image.BufferedImage
@@ -30,9 +31,6 @@ import javax.imageio.ImageIO
 import javax.imageio.ImageTypeSpecifier
 import javax.imageio.metadata.IIOMetadataNode
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -53,7 +51,7 @@ class CaptureScreenshotTest {
 
     runBlocking {
       val resultScreenshot = deviceServices.screenCapAsBufferedImage(device)
-      assertArrayEquals(screenshotBytes, resultScreenshot.toBytes())
+      assertThat(resultScreenshot.toBytes()).isEqualTo(screenshotBytes)
     }
   }
 
@@ -63,7 +61,7 @@ class CaptureScreenshotTest {
 
     runBlocking {
       val resultScreenshot = deviceServices.screenCapAsBufferedImage(device, physicalDisplayId = displayId)
-      assertArrayEquals(screenshotBytes, resultScreenshot.toBytes())
+      assertThat(resultScreenshot.toBytes()).isEqualTo(screenshotBytes)
     }
   }
 
@@ -94,8 +92,8 @@ class CaptureScreenshotTest {
 
     runBlocking {
       val resultScreenshot = deviceServices.screenCapAsBufferedImage(device)
-      assertEquals(BufferedImage.TYPE_INT_ARGB, resultScreenshot.type)
-      assertTrue(resultScreenshot.colorModel.colorSpace.isCS_sRGB)
+      assertThat(resultScreenshot.type).isEqualTo(BufferedImage.TYPE_INT_ARGB)
+      assertThat(resultScreenshot.colorModel.colorSpace.isCS_sRGB).isTrue()
 
       assertPixelArgb(resultScreenshot.getRGB(0, 0), expectedA = 0xFF, expectedR = 0xBC, expectedG = 0x89, expectedB = 0x00)
       assertPixelArgb(resultScreenshot.getRGB(1, 0), expectedA = 0x80, expectedR = 0xBC, expectedG = 0x89, expectedB = 0x00)
@@ -105,10 +103,10 @@ class CaptureScreenshotTest {
   }
 
   private fun assertPixelArgb(pixel: Int, expectedA: Int, expectedR: Int, expectedG: Int, expectedB: Int) {
-    assertEquals(expectedA, (pixel ushr 24) and 0xFF)
-    assertEquals(expectedR.toDouble(), ((pixel ushr 16) and 0xFF).toDouble(), 1.0)
-    assertEquals(expectedG.toDouble(), ((pixel ushr 8) and 0xFF).toDouble(), 1.0)
-    assertEquals(expectedB.toDouble(), (pixel and 0xFF).toDouble(), 1.0)
+    assertThat((pixel ushr 24) and 0xFF).isEqualTo(expectedA)
+    assertThat(((pixel ushr 16) and 0xFF).toDouble()).isWithin(1.0).of(expectedR.toDouble())
+    assertThat(((pixel ushr 8) and 0xFF).toDouble()).isWithin(1.0).of(expectedG.toDouble())
+    assertThat((pixel and 0xFF).toDouble()).isWithin(1.0).of(expectedB.toDouble())
   }
 
   private fun BufferedImage.toBytes(): ByteArray {
