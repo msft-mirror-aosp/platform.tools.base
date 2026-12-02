@@ -127,12 +127,18 @@ its documented scope:
   unless explicitly Android-only.
 - **Exceptions & warm-renderer lifecycle contracts:**
   - In `standalone-render`, `Renderer.releaseRender(...)` intentionally defers
-    `renderTask.disposeAsync()` into `pendingDisposeTasks` (draining in
-    `disposeCompletedRenders()`, `refreshClassPath()`, or `Renderer.close()`)
-    rather than calling `disposeAsync()` eagerly per preview (which would run
-    `RenderSessionCleaner.dispose` and wipe static state in the shared
-    `DefaultModuleClassLoader`). Do not replace this deferred drain with eager
-    per-render disposal.
+    `renderTask.disposeAsync()` into `pendingDisposeTasks` until render-thread
+    `ComposeViewAdapter`/dispatcher cleanup finishes, rather than calling
+    `disposeAsync()` synchronously before that cleanup runs. Subsequent
+    `Renderer.render(...)` calls drain completed `pendingDisposeTasks` via
+    `awaitOutstandingDisposals()` (while preserving warm
+    `GlobalSnapshotManager` state via `restoreWarmGlobalSnapshotObserver(...)`),
+    so long batches (such as the screenshot test JUnit engine) do not retain
+    one `RenderTask`/native surface per preview; `disposeCompletedRenders()`,
+    `refreshClassPath()`, and `Renderer.close()` drain the remaining tail. Do
+    not remove the `pendingDisposeTasks` drain from
+    `awaitOutstandingDisposals()` or run `disposeAsync()` before render-thread
+    preview cleanup completes.
   - `StandaloneRenderModelModule.dispose()` is intentionally a no-op because
     `RenderTask.disposeAsync()` calls `getModule().dispose()` on shared warm
     modules; preserve `Renderer.close()` calling `module.close()` before

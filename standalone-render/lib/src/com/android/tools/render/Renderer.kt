@@ -153,6 +153,11 @@ internal constructor(
     return ArrayList(inFlightDisposals)
   }
 
+  /**
+   * Disposes the [RenderTask]s whose preview cleanup has finished and waits for those disposals to complete. Rendering calls this before
+   * every preview, so a long batch does not keep one [RenderTask] (with its RenderSession, BridgeContext and Layoutlib native renderer)
+   * alive per rendered preview.
+   */
   internal fun awaitOutstandingDisposals() {
     disposePendingRenderTasks()
     outstandingDisposeFutures.removeIf { it.isDone }
@@ -254,11 +259,13 @@ internal constructor(
   }
 
   /**
-   * Drains and disposes completed [RenderTask]s from the finished batch.
+   * Disposes the [RenderTask]s of finished previews that are still pending, such as the last previews of a batch.
    *
-   * [RenderTask.disposeAsync] is deferred until after a batch finishes because it runs `RenderSessionCleaner.dispose`, which clears static
-   * state in the shared [DefaultModuleClassLoader] that later previews in the same batch still use. Callers that reuse this [Renderer] for
-   * another batch must call [refreshClassPath] before rendering again.
+   * Every [render] call already disposes the [RenderTask]s of earlier previews whose render-thread cleanup has finished (see
+   * [awaitOutstandingDisposals]), so callers that render one preview at a time and never call this method, like the screenshot test JUnit
+   * engine, only keep the most recent previews alive. This method also waits briefly for in-flight cleanups so their [RenderTask]s are
+   * disposed too. Callers that reuse this [Renderer] for another batch only need to call [refreshClassPath] when project classes or the
+   * classpath may have changed (or to reset non-warm static state in [DefaultModuleClassLoader]).
    */
   fun disposeCompletedRenders() {
     awaitFutures(

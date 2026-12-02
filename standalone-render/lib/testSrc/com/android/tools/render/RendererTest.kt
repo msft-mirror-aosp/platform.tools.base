@@ -3356,6 +3356,90 @@ class RendererTest {
   }
 
   @Test
+  fun testPreviewRendersWithoutDisposeCompletedRendersReleaseEarlierRenderSessions() {
+    // The screenshot test JUnit engine renders every preview of a module in one JVM, calling render() once per preview and never
+    // disposeCompletedRenders(). Each preview's RenderTask (its LayoutlibCallback in Disposer, RenderSession, BridgeContext, views and
+    // Layoutlib's native renderer) must still be disposed during the batch, or native memory grows with every preview (b/574322345).
+    val refsKey = "RendererTest.renderSessionRefs.${System.nanoTime()}"
+    val adapterRefs = CopyOnWriteArrayList<WeakReference<Any>>()
+    val contextRefs = CopyOnWriteArrayList<WeakReference<Any>>()
+    System.getProperties()[refsKey] = arrayOf<Any>(adapterRefs, contextRefs)
+    try {
+      val classesDir =
+        compileCustomClasses(
+          Triple(
+            "androidx.compose.ui.tooling",
+            "ComposeViewAdapter",
+            """
+            package androidx.compose.ui.tooling;
+            import android.content.Context;
+            import android.util.AttributeSet;
+            import android.widget.TextView;
+            import java.lang.ref.WeakReference;
+            import java.util.List;
+            public class ComposeViewAdapter extends TextView {
+              @SuppressWarnings("unchecked")
+              public ComposeViewAdapter(Context context, AttributeSet attrs) {
+                super(context, attrs);
+                setText("Preview");
+                Object[] refs = (Object[]) System.getProperties().get("$refsKey");
+                ((List<Object>) refs[0]).add(new WeakReference<Object>(this));
+                ((List<Object>) refs[1]).add(new WeakReference<Object>(context));
+              }
+              public void dispose() {}
+            }
+            """
+              .trimIndent(),
+          )
+        )
+      val classPath = listOf(classesDir.absolutePath)
+      val outputDir = tmpFolder.newFolder("render_session_retention").absolutePath
+      val screenshot =
+        ComposeScreenshot(
+          previewId = "preview_render_session_retention",
+          methodFQN = "${SamplePreviewTarget::class.java.name}.SampleAnnotatedPreview",
+          previewParams = emptyMap(),
+          methodParams = emptyList(),
+        )
+      val layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib")
+      val bootstrapper =
+        RenderEnvironmentBootstrapper(
+          fontsPath = null,
+          resourceApkPath = null,
+          namespace = "com.example.myapplication",
+          classPath = classPath,
+          projectClassPath = classPath,
+          layoutlibPath = layoutlibPath.absolutePathString(),
+        )
+      val renderCount = 8
+
+      bootstrapper.bootstrap().use { renderer ->
+        repeat(renderCount) {
+          val result = renderer.render(screenshot, outputDir).single()
+          assertThat(result.error).isNull()
+          assertThat(File(outputDir, result.imagePath).isFile).isTrue()
+        }
+        assertThat(adapterRefs).hasSize(renderCount)
+        assertThat(contextRefs).hasSize(renderCount)
+
+        // A preview's RenderTask is disposed by a later render() once the preview's render-thread cleanup has finished, so the two most
+        // recent previews may still be alive until the next render or close().
+        val earlierPreviewRefs = adapterRefs.take(renderCount - 2) + contextRefs.take(renderCount - 2)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (System.nanoTime() < deadline && earlierPreviewRefs.any { it.get() != null }) {
+          GCUtil.tryGcSoftlyReachableObjects()
+          Thread.sleep(50)
+        }
+        assertWithMessage("ComposeViewAdapters and BridgeContexts of earlier previews still reachable")
+          .that(earlierPreviewRefs.mapNotNull { it.get() })
+          .isEmpty()
+      }
+    } finally {
+      System.getProperties().remove(refsKey)
+    }
+  }
+
+  @Test
   fun testWarmComposeRendersRetainWarmDepsClassLoaderReleaseChildLoadersAndPreserveGlobalSnapshotManager() {
     val childLoaderKey = "RendererTest.warmDeps.childLoader.${System.nanoTime()}"
     val warmLoaderKey = "RendererTest.warmDeps.warmLoader.${System.nanoTime()}"
