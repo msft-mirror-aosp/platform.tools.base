@@ -221,21 +221,22 @@ class BlameFileTest {
   }
 
   @Test
-  fun testIgnoresInjectedAndRejectedRecords() {
+  fun testIgnoresNonAddedAndMergedRecords() {
     // android:exported comes from a different manifest than its element, so a lost attribute
     // location can't be masked by the fallback to the element location.
     val root = folder.root
-    XmlTestFile.create(
-        "app/src/main/AndroidManifest.xml",
-        """<?xml version="1.0" encoding="utf-8"?>
+    val mainManifest =
+      XmlTestFile.create(
+          "app/src/main/AndroidManifest.xml",
+          """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="test.pkg.myapplication">
     <application>
         <activity android:name=".MainActivity" />
     </application>
 </manifest>""",
-      )
-      .createFile(root)
+        )
+        .createFile(root)
     val overlayManifest =
       XmlTestFile.create(
           "app/src/debug/AndroidManifest.xml",
@@ -254,28 +255,46 @@ class BlameFileTest {
       BlameFile.parse(
         listOf(
           "activity#test.pkg.myapplication.MainActivity",
+          "IMPLIED from $main:2:1-7:12 reason: test implied",
           "ADDED from $main:5:9-50",
           "INJECTED from $main",
           "REJECTED from [com.example:lib:1.0] /lib/AndroidManifest.xml:4:9-5:29",
+          "CONVERTED from $main:5:9-50",
           "\tandroid:exported",
+          "\t\tINJECTED from $main",
           "\t\tREJECTED from [com.example:lib:1.0] /lib/AndroidManifest.xml:4:48-70",
           "\t\tADDED from $debug:5:48-71",
+          "uses-permission#android.permission.WRITE_EXTERNAL_STORAGE",
+          "IMPLIED from $main:2:1-7:12 reason: test implied",
+          "\tandroid:name",
+          "\t\tINJECTED from $main",
         )
       )
 
     val document =
       XmlUtils.parseDocumentSilently(
         """<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <application>
         <activity android:name="test.pkg.myapplication.MainActivity" android:exported="false" />
     </application>
 </manifest>""",
         true,
       )!!
+    val client = TestLintClient()
     val activity = document.getElementsByTagName("activity").item(0) as Element
+    val elementSource = file.findSourceElement(client, activity)
+    assertThat(elementSource).isNotNull()
+    assertThat(elementSource!!.first).isEqualTo(mainManifest)
+
     val exported = activity.getAttributeNode("android:exported")!!
-    val source = file.findSourceAttribute(TestLintClient(), exported)
-    assertThat(source).isNotNull()
-    assertThat(source!!.first).isEqualTo(overlayManifest)
+    val attrSource = file.findSourceAttribute(client, exported)
+    assertThat(attrSource).isNotNull()
+    assertThat(attrSource!!.first).isEqualTo(overlayManifest)
+
+    val permission = document.getElementsByTagName("uses-permission").item(0) as Element
+    assertThat(file.findSourceElement(client, permission)).isNull()
+    assertThat(file.findSourceAttribute(client, permission.getAttributeNode("android:name")!!))
+      .isNull()
   }
 }
