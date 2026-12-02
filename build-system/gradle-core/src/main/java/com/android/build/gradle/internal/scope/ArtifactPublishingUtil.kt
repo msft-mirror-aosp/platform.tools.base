@@ -18,6 +18,7 @@
 
 package com.android.build.gradle.internal.scope
 
+import com.android.build.api.artifact.ArtifactKind
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.dependency.AndroidAttributes
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
@@ -42,6 +43,7 @@ import org.gradle.api.provider.Provider
  * @param file The artifact file published, typically a File or Provider<File>.
  * @param artifactType The ArtifactType of the artifact.
  * @param attributes Other optional Configuration Attributes.
+ * @param isDirectory Whether the artifact is a directory.
  */
 @JvmOverloads
 fun publishArtifactToConfiguration(
@@ -49,11 +51,28 @@ fun publishArtifactToConfiguration(
   file: Any,
   artifactType: AndroidArtifacts.ArtifactType,
   attributes: AndroidAttributes? = null,
+  isDirectory: Boolean = false,
 ) {
   val type = artifactType.type
   configuration.outgoing.variants { variants: NamedDomainObjectContainer<ConfigurationVariant> ->
     variants.create(getConfigurationVariantName(artifactType, attributes)) { variant ->
-      variant.artifact(file) { artifact -> artifact.type = type }
+      variant.artifact(file) { artifact ->
+        artifact.type = type
+        // Workaround for Gradle realizing a task when `file` is a task output provider.
+        // See https://github.com/gradle/gradle/pull/40080
+        // For Gradle 9.9 and older, if `name` and `extension` are not set, then Gradle eagerly uses `file` provider
+        // to get these values, which in turn realizes the task even if the task is not part of the task graph.
+        // Gradle treats "" as unset and would query `file`, so directories use `type` instead.
+        // Low-risk because neither AGP nor Gradle registers `dependencies.artifactTypes` for
+        // directory types (only "jar"), it avoids broad "directory" collisions, and
+        // `artifactType` matching still uses `artifact.type`.
+        val extension = artifactType.fileExtension ?: type.takeIf { isDirectory }
+        if (extension != null) {
+          artifact.name = type
+          artifact.extension = extension
+          artifact.classifier = null
+        }
+      }
       variant.attributes.let { container -> attributes?.addAttributesToContainer(container) }
     }
   }
@@ -106,6 +125,7 @@ fun publishBuildArtifacts(creationConfig: ComponentCreationConfig, publishInfo: 
             outputSpec.artifactType,
             outputSpec.publishedConfigTypes.map { PublishedConfigSpec(it, component) }.toSet(),
             outputSpec.libraryElements?.let { creationConfig.services.named(LibraryElements::class.java, it) },
+            buildArtifactType.kind == ArtifactKind.DIRECTORY,
           )
         }
       } else {
@@ -115,6 +135,7 @@ fun publishBuildArtifacts(creationConfig: ComponentCreationConfig, publishInfo: 
           outputSpec.artifactType,
           outputSpec.publishedConfigTypes.map { PublishedConfigSpec(it) }.toSet(),
           outputSpec.libraryElements?.let { creationConfig.services.named(LibraryElements::class.java, it) },
+          buildArtifactType.kind == ArtifactKind.DIRECTORY,
         )
       }
     }
@@ -128,6 +149,7 @@ fun publishBuildArtifacts(creationConfig: ComponentCreationConfig, publishInfo: 
  * @param artifactType the artifact type.
  * @param configSpecs the PublishedConfigSpec.
  * @param libraryElements the artifact's library elements
+ * @param isDirectory whether the artifact is a directory
  */
 private fun publishIntermediateArtifact(
   creationConfig: ComponentCreationConfig,
@@ -135,6 +157,7 @@ private fun publishIntermediateArtifact(
   artifactType: AndroidArtifacts.ArtifactType,
   configSpecs: Set<PublishedConfigSpec>,
   libraryElements: LibraryElements?,
+  isDirectory: Boolean,
 ) {
   Preconditions.checkState(configSpecs.isNotEmpty())
   for (configSpec in configSpecs) {
@@ -172,6 +195,7 @@ private fun publishIntermediateArtifact(
           ) { type, name ->
             creationConfig.services.named(type, name)
           },
+          isDirectory,
         )
       }
     }

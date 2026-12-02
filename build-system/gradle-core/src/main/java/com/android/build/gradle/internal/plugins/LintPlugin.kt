@@ -736,6 +736,7 @@ abstract class LintPlugin : Plugin<Project> {
     }
   }
 
+  /** Publishes a lint model or partial results directory. */
   private fun publishLintArtifact(
     project: Project,
     provider: Provider<FileSystemLocation>,
@@ -764,6 +765,7 @@ abstract class LintPlugin : Plugin<Project> {
           provider,
           artifactType,
           artifactType.getAttributes { type, name -> projectServices.objectFactory.named(type, name) },
+          isDirectory = true,
         )
       }
     }

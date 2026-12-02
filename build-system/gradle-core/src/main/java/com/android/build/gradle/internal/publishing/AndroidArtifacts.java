@@ -457,7 +457,7 @@ public class AndroidArtifacts {
         FILTERED_PROGUARD_RULES(TYPE_FILTERED_PROGUARD_RULES),
         AAPT_PROGUARD_RULES(TYPE_AAPT_PROGUARD_RULES),
 
-        LINT(TYPE_LINT_JAR),
+        LINT(TYPE_LINT_JAR, null, "jar"),
         LINT_MODEL(AndroidArtifacts.TYPE_LINT_MODEL, ArtifactCategory.VERIFICATION),
         // The lint model published by the base module for consumption by dynamic features.
         BASE_MODULE_LINT_MODEL(
@@ -489,13 +489,15 @@ public class AndroidArtifacts {
         TEST_FIXTURES_LINT_PARTIAL_RESULTS(
                 TYPE_TEST_FIXTURES_LINT_PARTIAL_RESULTS, ArtifactCategory.VERIFICATION),
         // An AAR built from a library project for lint to consume.
-        LOCAL_AAR_FOR_LINT(TYPE_LOCAL_AAR_FOR_LINT),
+        LOCAL_AAR_FOR_LINT(TYPE_LOCAL_AAR_FOR_LINT, null, "aar"),
         // Exploded AARs from library projects for lint to consume when not run with check
         // dependencies.
         LOCAL_EXPLODED_AAR_FOR_LINT(TYPE_LOCAL_EXPLODED_AAR_FOR_LINT),
         // The lint model metadata file, containing maven groupId e.g.
         LINT_MODEL_METADATA(
-                AndroidArtifacts.TYPE_LINT_MODEL_METADATA, ArtifactCategory.VERIFICATION),
+                AndroidArtifacts.TYPE_LINT_MODEL_METADATA,
+                ArtifactCategory.VERIFICATION,
+                "properties"),
 
         APK_MAPPING(TYPE_MAPPING),
         APK_MAPPING_PARTITION(TYPE_MAPPING_PARTITION),
@@ -654,14 +656,23 @@ public class AndroidArtifacts {
 
         @NonNull private final String type;
         @Nullable private final ArtifactCategory category;
+        @Nullable private final String fileExtension;
 
         ArtifactType(@NonNull String type) {
             this(type, null);
         }
 
         ArtifactType(@NonNull String type, @Nullable ArtifactCategory category) {
+            this(type, category, null);
+        }
+
+        ArtifactType(
+                @NonNull String type,
+                @Nullable ArtifactCategory category,
+                @Nullable String fileExtension) {
             this.type = type;
             this.category = category;
+            this.fileExtension = fileExtension;
         }
 
         @NonNull
@@ -672,6 +683,18 @@ public class AndroidArtifacts {
         @Nullable
         public ArtifactCategory getCategory() {
             return category;
+        }
+
+        /**
+         * The extension of the file published with this type, for types that are always published
+         * as a file with that extension, or null.
+         *
+         * <p>Publishing declares it on the artifact, so Gradle doesn't read it from the file, which
+         * would realize the task that produces the file.
+         */
+        @Nullable
+        public String getFileExtension() {
+            return fileExtension;
         }
     }
 
