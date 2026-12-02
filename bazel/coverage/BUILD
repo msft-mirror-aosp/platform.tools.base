@@ -989,7 +989,7 @@ coverage_report(
         "//tools/adt/idea/android/editors.fast:intellij.android.core.editors.fast_tests",
         "//tools/adt/idea/android/editors:intellij.android.core.editors_tests",
         "//tools/adt/idea/android/editors.manifest:intellij.android.core.editors.manifest_tests",
-        "//tools/adt/idea/android/editors.strings:intellij.android.core.editors.strings_tests",
+        "//tools/adt/idea/android/editors.strings:intellij.android.core.editors.strings_tests__non-perfgate",
         "//tools/adt/idea/android/gradle:intellij.android.core.gradle_tests",
         "//tools/adt/idea/android/gradle.project.sync:intellij.android.core.gradle.project.sync_tests",
         "//tools/adt/idea/android/imports:intellij.android.core.imports_tests",
