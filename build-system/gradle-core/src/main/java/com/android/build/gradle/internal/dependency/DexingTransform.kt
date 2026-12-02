@@ -30,6 +30,7 @@ import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.scope.Java8LangSupport
 import com.android.build.gradle.internal.services.BaseServices
 import com.android.build.gradle.internal.services.R8ClassloaderBuildService
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.internal.tasks.creationconfig.DexMergingCreationConfig
 import com.android.build.gradle.internal.utils.DesugarConfigJson.Companion.combineFileContents
 import com.android.build.gradle.options.BooleanOption
@@ -94,6 +95,12 @@ abstract class BaseDexingTransform<T : BaseDexingTransform.Parameters> : Transfo
      */
     @get:Input val useNoOpGlobalSyntheticsConsumer: Property<Boolean>
     @get:Input val enableApiModeling: Property<Boolean>
+
+    /**
+     * Shared R8/D8 thread pool that D8 runs on for every input. A single large jar (on a cold transform cache) or the library jar re-dexed
+     * after an edit would otherwise be dexed on one thread. Internal because the pool doesn't affect the output.
+     */
+    @get:Internal val r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>
   }
 
   @get:Inject abstract val inputChanges: InputChanges
@@ -249,6 +256,7 @@ abstract class BaseDexingTransform<T : BaseDexingTransform.Parameters> : Transfo
       wrapIsolatedR8Failures {
         @Suppress("UnstableApiUsage")
         Closer.create().use { closer ->
+          logger.verbose("Dexing '${inputDirOrJar.path}' on the shared R8/D8 thread pool")
           val d8DexBuilder =
             r8Tools.createD8DexBuilder(
               minSdkVersion = parameters.minSdkVersion.get(),
@@ -264,7 +272,7 @@ abstract class BaseDexingTransform<T : BaseDexingTransform.Parameters> : Transfo
               enableApiModeling = parameters.enableApiModeling.get(),
               messageReceiver = MessageReceiverImpl(parameters.errorFormat.get(), LoggerFactory.getLogger(BaseDexingTransform::class.java)),
               useNoOpGlobalSyntheticsConsumer = parameters.useNoOpGlobalSyntheticsConsumer.get(),
-              d8ExecutorService = null,
+              d8ExecutorService = parameters.r8D8ThreadPoolBuildService.get().threadPool,
             )
 
           ClassFileInputs.fromPath(inputDirOrJar.toPath()).use { classFileInput ->
@@ -413,6 +421,7 @@ object DexingRegistration {
     val components: List<ComponentCreationConfig>,
     val r8Classpath: FileCollection,
     val r8ClassloaderBuildService: Provider<R8ClassloaderBuildService>,
+    val r8D8ThreadPoolBuildService: Provider<R8D8ThreadPoolBuildService>,
   )
 
   /**
@@ -551,6 +560,7 @@ object DexingRegistration {
         useNoOpGlobalSyntheticsConsumer.set(component.useNoOpGlobalSyntheticsConsumer)
         enableApiModeling.set(component.enableApiModeling)
         configureIsolatedR8(allComponents.r8Classpath, allComponents.r8ClassloaderBuildService)
+        r8D8ThreadPoolBuildService.set(allComponents.r8D8ThreadPoolBuildService)
       }
       // There are 2 transform flows for DEX:
       //   1. (JACOCO_)CLASSES_DIR -> (JACOCO_)CLASSES -> DEX

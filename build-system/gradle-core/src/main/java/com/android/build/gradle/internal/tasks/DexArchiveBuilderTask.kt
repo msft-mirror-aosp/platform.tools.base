@@ -362,6 +362,7 @@ abstract class DexArchiveBuilderTask : NewIncrementalTask(), IsolatedR8TaskInput
           this.useNoOpGlobalSyntheticsConsumer.set(task.dexParams.useNoOpGlobalSyntheticsConsumer)
           this.enableApiModeling.set(task.dexParams.enableApiModeling)
           configureIsolatedR8(task.r8Classpath, task.r8ClassloaderBuildService)
+          this.r8D8ThreadPoolBuildService.set(task.r8D8ThreadPoolBuildService)
         }
 
         // Until Gradle provides a better way to run artifact transforms for arbitrary

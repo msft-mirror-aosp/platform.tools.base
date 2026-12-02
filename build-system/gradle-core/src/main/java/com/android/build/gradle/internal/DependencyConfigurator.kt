@@ -71,6 +71,7 @@ import com.android.build.gradle.internal.publishing.AndroidArtifacts.ArtifactTyp
 import com.android.build.gradle.internal.r8.effectiveShrinkerVersion
 import com.android.build.gradle.internal.services.ProjectServices
 import com.android.build.gradle.internal.services.R8ClassloaderBuildService
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.internal.services.getBuildService
 import com.android.build.gradle.internal.tasks.factory.BootClasspathConfig
 import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
@@ -533,6 +534,7 @@ class DependencyConfigurator(private val project: Project, private val projectSe
       val r8Classpath = services.r8FromMaven.r8Classpath
       val r8ClassloaderBuildService =
         getBuildService<R8ClassloaderBuildService, BuildServiceParameters.None>(projectServices.buildServiceRegistry)
+      val r8D8ThreadPoolBuildService = R8D8ThreadPoolBuildService.RegistrationAction(project, projectOptions).execute()
       DexingRegistration.registerTransforms(
         allComponents,
         DexingRegistration.ComponentAgnosticParameters(
@@ -547,6 +549,7 @@ class DependencyConfigurator(private val project: Project, private val projectSe
           components = allComponents,
           r8Classpath = r8Classpath,
           r8ClassloaderBuildService = r8ClassloaderBuildService,
+          r8D8ThreadPoolBuildService = r8D8ThreadPoolBuildService,
         ),
       )
 

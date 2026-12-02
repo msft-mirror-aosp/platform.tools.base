@@ -16,8 +16,15 @@
 
 package com.android.build.gradle.integration.dexing
 
+import com.android.build.gradle.integration.common.fixture.BaseGradleExecutor
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.GradleBuildDefinition
+import com.android.build.gradle.options.IntegerOption
+import com.android.testutils.MavenRepoGenerator
+import com.android.testutils.TestClassesGenerator
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -26,7 +33,11 @@ class CacheableDexingTransformTest {
 
   @get:Rule val buildCacheDir = TemporaryFolder()
 
-  @get:Rule val rule1 = GradleRule.from(folderName = "projectCopy1") { createProject() }
+  @get:Rule
+  val rule1 =
+    GradleRule.configure()
+      .withMavenRepository { library(MavenRepoGenerator.Library(LIB_COORDINATE, createLibJarBytes())) }
+      .from(folderName = "projectCopy1") { createProject() }
 
   @get:Rule val rule2 = GradleRule.from(folderName = "projectCopy2") { createProject() }
 
@@ -85,6 +96,82 @@ class CacheableDexingTransformTest {
     build2.executor.withArgument("--build-cache").run(":app:mergeLibDexDebug").apply {
       assertTask(":app:mergeLibDexDebug").didWork()
       assertOutputContains("Running dexing transform incrementally")
+    }
+  }
+
+  @Test
+  fun testDexingTransformUsesSharedThreadPoolWithIsolatedProjectsAndTransformCache() {
+    val build1 = rule1.build {
+      androidApplication { dependencies { implementation(LIB_COORDINATE) } }
+    }
+    build1.androidApplication().files.update("build.gradle") {
+      append(
+        """
+
+        tasks.register("checkThreadPoolRegistered") {
+            def serviceName = com.android.build.gradle.internal.services.BuildServicesKt.getBuildServiceName(
+                com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService.class
+            )
+            def registered = gradle.sharedServices.registrations.findByName(serviceName) != null
+            doLast { println("r8D8ThreadPoolRegistered=" + registered) }
+        }
+        """
+          .trimIndent()
+      )
+    }
+
+    // Standalone task with no R8/D8 task realized must still see R8D8ThreadPoolBuildService registered.
+    build1.executor
+      .withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.PROJECT_ISOLATION)
+      .run(":app:checkThreadPoolRegistered")
+      .apply { assertOutputContains("r8D8ThreadPoolRegistered=true") }
+
+    // Cold run on an external jar with Isolated Projects + Configuration Cache.
+    // With CC, Gradle executes from the deserialized graph on run 1, so seeing the log line proves
+    // the build service survives CC/IP serialization and reaches BaseDexingTransform at runtime.
+    build1.executor
+      .withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.PROJECT_ISOLATION)
+      .with(IntegerOption.R8_THREAD_POOL_SIZE, 2)
+      .run(":app:mergeExtDexDebug")
+      .apply {
+        assertTask(":app:mergeExtDexDebug").didWork()
+        assertOutputContains("Running dexing transform non-incrementally")
+        assertOutputContains("on the shared R8/D8 thread pool")
+      }
+
+    // Re-running with the same inputs reuses the Configuration Cache entry cleanly.
+    build1.executor
+      .withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.PROJECT_ISOLATION)
+      .with(IntegerOption.R8_THREAD_POOL_SIZE, 2)
+      .run(":app:mergeExtDexDebug")
+      .apply { assertOutputContains("Configuration cache entry reused.") }
+
+    // Cleaning and re-running :app:mergeExtDexDebug (without build cache) with a different
+    // android.r8.threadPoolSize forces Gradle to resolve the transform outputs from the
+    // Gradle User Home transform workspace. Not re-running DexingTransform proves that the
+    // @Internal r8D8ThreadPoolBuildService property is not part of the transform cache key.
+    build1.executor
+      .withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.PROJECT_ISOLATION)
+      .with(IntegerOption.R8_THREAD_POOL_SIZE, 4)
+      .run(":app:clean", ":app:mergeExtDexDebug")
+      .apply {
+        assertTask(":app:mergeExtDexDebug").didWork()
+        assertOutputDoesNotContain("Running dexing transform")
+        assertOutputDoesNotContain("on the shared R8/D8 thread pool")
+      }
+  }
+
+  companion object {
+    private const val LIB_COORDINATE = "com.example:lib:1.0"
+
+    private fun createLibJarBytes(): ByteArray {
+      val out = ByteArrayOutputStream()
+      ZipOutputStream(out).use { zip ->
+        zip.putNextEntry(ZipEntry("test/Lib.class"))
+        zip.write(TestClassesGenerator.classWithEmptyMethods("Lib", "run:()V"))
+        zip.closeEntry()
+      }
+      return out.toByteArray()
     }
   }
 }

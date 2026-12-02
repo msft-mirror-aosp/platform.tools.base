@@ -16,6 +16,8 @@
 
 package com.android.build.gradle.internal.dependency
 
+import com.android.build.gradle.internal.dexing.createR8Tools
+import com.android.build.gradle.internal.errors.MessageReceiverImpl
 import com.android.build.gradle.internal.fixtures.FakeConfigurableFileCollection
 import com.android.build.gradle.internal.fixtures.FakeFileChange
 import com.android.build.gradle.internal.fixtures.FakeGradleDirectory
@@ -24,8 +26,10 @@ import com.android.build.gradle.internal.fixtures.FakeGradleProvider
 import com.android.build.gradle.internal.fixtures.FakeGradleRegularFile
 import com.android.build.gradle.internal.fixtures.FakeInputChanges
 import com.android.build.gradle.internal.fixtures.FakeTransformOutputs
+import com.android.build.gradle.internal.services.R8D8ThreadPoolBuildService
 import com.android.build.gradle.internal.tasks.testR8ClassloaderBuildServiceProperty
 import com.android.build.gradle.internal.tasks.testR8Jar
+import com.android.build.gradle.internal.tasks.withTestR8ClassLoader
 import com.android.build.gradle.internal.transforms.testdata.Animal
 import com.android.build.gradle.internal.transforms.testdata.CarbonForm
 import com.android.build.gradle.internal.transforms.testdata.Cat
@@ -34,6 +38,7 @@ import com.android.build.gradle.internal.transforms.testdata.InterfaceWithDefaul
 import com.android.build.gradle.internal.transforms.testdata.StandAloneClass
 import com.android.build.gradle.internal.transforms.testdata.Toy
 import com.android.build.gradle.options.SyncOptions
+import com.android.builder.dexing.ClassFileInputs
 import com.android.testutils.TestClassesGenerator
 import com.android.testutils.TestInputsGenerator
 import com.android.testutils.TestUtils
@@ -48,15 +53,28 @@ import java.util.zip.ZipOutputStream
 import kotlin.math.pow
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import org.gradle.api.Action
+import org.gradle.api.artifacts.dsl.DependencyHandler
+import org.gradle.api.artifacts.transform.TransformSpec
+import org.gradle.api.attributes.AttributeContainer
 import org.gradle.api.file.FileSystemLocation
 import org.gradle.api.file.FileType
+import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
 import org.gradle.work.ChangeType
 import org.gradle.work.InputChanges
+import org.junit.AfterClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
+import org.mockito.kotlin.any
 import org.objectweb.asm.Type
+import org.slf4j.LoggerFactory
 
 /** Tests for dexing artifact transform. */
 class DexingTransformTest {
@@ -260,6 +278,170 @@ class DexingTransformTest {
     assertEquals(standAloneClassTimestampBefore, standAloneClassTimestampAfter)
   }
 
+  @Test
+  fun testJarUsesSharedThreadPoolAndMatchesDirectOutput() {
+    val input = tmp.newFile("pool_input.jar")
+    val classNames = (0 until 20).map { "test/A$it" }
+    TestInputsGenerator.jarWithEmptyClasses(input.toPath(), classNames)
+    val directDexDir = tmp.newFolder("direct_jar_dex")
+    dexWithDirectExecutor(input, directDexDir, dexPerClass = false)
+
+    val threadPoolService = TestR8D8ThreadPoolBuildService()
+    try {
+      val outputs = FakeTransformOutputs(tmp)
+      TestDexingTransform(
+          FakeGradleProvider(FakeGradleRegularFile(input)),
+          parameters = TestDexingTransform.TestParameters(r8D8ThreadPoolBuildService = threadPoolService),
+        )
+        .transform(outputs)
+
+      assertThat(threadPoolService.threadPoolInitialized).isTrue()
+      assertThat(threadPoolService.threadPool.isShutdown).isFalse()
+      val poolDex = outputs.outputDirectory.resolve("${computeDexDirName(outputs.outputDirectory)}/classes.dex")
+      assertThat(poolDex.readBytes()).isEqualTo(directDexDir.resolve("classes.dex").readBytes())
+      assertThatDex(poolDex).containsExactlyClassesIn(classNames.map { "L$it;" })
+    } finally {
+      threadPoolService.close()
+    }
+  }
+
+  @Test
+  fun testDirectoryUsesSharedThreadPoolAndMatchesDirectOutput() {
+    val input = tmp.newFolder("pool_input_dir")
+    val classNames = (0 until 20).map { "test/A$it" }
+    TestInputsGenerator.dirWithEmptyClasses(input.toPath(), classNames)
+    val directDexDir = tmp.newFolder("direct_dir_dex")
+    dexWithDirectExecutor(input, directDexDir, dexPerClass = true)
+
+    val threadPoolService = TestR8D8ThreadPoolBuildService()
+    try {
+      val outputs = FakeTransformOutputs(tmp)
+      TestDexingTransform(
+          FakeGradleProvider(FakeGradleDirectory(input)),
+          parameters = TestDexingTransform.TestParameters(r8D8ThreadPoolBuildService = threadPoolService),
+        )
+        .transform(outputs)
+
+      assertThat(threadPoolService.threadPoolInitialized).isTrue()
+      assertThat(threadPoolService.threadPool.isShutdown).isFalse()
+      val poolDexDir = outputs.outputDirectory.resolve(computeDexDirName(outputs.outputDirectory))
+      for (className in classNames) {
+        assertThat(poolDexDir.resolve("$className.dex").readBytes()).isEqualTo(directDexDir.resolve("$className.dex").readBytes())
+      }
+    } finally {
+      threadPoolService.close()
+    }
+  }
+
+  @Test
+  fun testDexingRegistrationWiresThreadPoolBuildServiceAsInternalParameter() {
+    val threadPoolService = TestR8D8ThreadPoolBuildService()
+    try {
+      val capturedParams = TestDexingTransform.TestParameters()
+      val attributeContainer = mock(AttributeContainer::class.java)
+      @Suppress("UNCHECKED_CAST") val transformSpec = mock(TransformSpec::class.java) as TransformSpec<BaseDexingTransform.Parameters>
+      `when`(transformSpec.parameters).thenReturn(capturedParams)
+      `when`(transformSpec.from).thenReturn(attributeContainer)
+      `when`(transformSpec.to).thenReturn(attributeContainer)
+
+      val dependencyHandler = mock(DependencyHandler::class.java)
+      doAnswer { invocation ->
+          @Suppress("UNCHECKED_CAST") val action = invocation.getArgument<Action<TransformSpec<BaseDexingTransform.Parameters>>>(1)
+          action.execute(transformSpec)
+          null
+        }
+        .`when`(dependencyHandler)
+        .registerTransform(any<Class<BaseDexingTransform<BaseDexingTransform.Parameters>>>(), any())
+
+      val poolProvider = FakeGradleProvider<R8D8ThreadPoolBuildService>(threadPoolService)
+      val allComponents =
+        DexingRegistration.ComponentAgnosticParameters(
+          projectName = ":test",
+          dependencyHandler = dependencyHandler,
+          bootClasspath = FakeConfigurableFileCollection(),
+          errorFormat = SyncOptions.ErrorFormatMode.MACHINE_PARSABLE,
+          desugarLibConfigFiles = FakeConfigurableFileCollection(),
+          disableIncrementalDexing = false,
+          components = emptyList(),
+          r8Classpath = FakeConfigurableFileCollection(testR8Jar),
+          r8ClassloaderBuildService = FakeGradleProvider(null),
+          r8D8ThreadPoolBuildService = poolProvider,
+        )
+      val component =
+        DexingRegistration.ComponentSpecificParameters(
+          minSdkVersion = 24,
+          debuggable = true,
+          enableCoreLibraryDesugaring = false,
+          enableGlobalSynthetics = false,
+          useNoOpGlobalSyntheticsConsumer = false,
+          enableApiModeling = true,
+          dependenciesClassesAreInstrumented = false,
+          asmTransformComponent = null,
+          useJacocoTransformInstrumentation = false,
+          enableDesugaring = true,
+          needsClasspath = false,
+          useFullClasspath = false,
+          componentIfUsingFullClasspath = null,
+        )
+
+      DexingRegistration.registerTransform(allComponents, component)
+
+      assertThat(capturedParams.r8D8ThreadPoolBuildService.orNull).isSameInstanceAs(threadPoolService)
+      val getter = BaseDexingTransform.Parameters::class.java.getMethod("getR8D8ThreadPoolBuildService")
+      assertThat(getter.getAnnotation(Internal::class.java)).isNotNull()
+      assertThat(getter.getAnnotation(Input::class.java)).isNull()
+    } finally {
+      threadPoolService.close()
+    }
+  }
+
+  /** Dexes [input] with D8 on the current thread (no executor service), as the reference output. */
+  private fun dexWithDirectExecutor(input: File, outputDir: File, dexPerClass: Boolean) {
+    withTestR8ClassLoader { r8ClassLoader ->
+      val r8Tools = createR8Tools(r8ClassLoader)
+      r8Tools.createClassFileProviderFactory(emptyList()).use { emptyProvider ->
+        val directBuilder =
+          r8Tools.createD8DexBuilder(
+            minSdkVersion = 12,
+            debuggable = true,
+            dexPerClass = dexPerClass,
+            withDesugaring = false,
+            desugarBootclasspath = emptyProvider,
+            desugarClasspath = emptyProvider,
+            coreLibDesugarConfig = null,
+            enableApiModeling = true,
+            messageReceiver =
+              MessageReceiverImpl(SyncOptions.ErrorFormatMode.MACHINE_PARSABLE, LoggerFactory.getLogger(DexingTransformTest::class.java)),
+            useNoOpGlobalSyntheticsConsumer = false,
+            d8ExecutorService = null,
+          )
+        ClassFileInputs.fromPath(input.toPath()).use { classFileInput ->
+          classFileInput.entries { _, _ -> true }.use { entries -> directBuilder.convert(entries, outputDir.toPath(), null) }
+        }
+      }
+    }
+  }
+
+  private class TestR8D8ThreadPoolBuildService(threadPoolSize: Int = 4) : R8D8ThreadPoolBuildService() {
+    var threadPoolInitialized = false
+      private set
+
+    private val params =
+      object : Parameters() {
+        override val threadPoolSize: Property<Int> =
+          object : Property<Int> by FakeGradleProperty(threadPoolSize) {
+            override fun get(): Int {
+              threadPoolInitialized = true
+              return threadPoolSizeValue
+            }
+          }
+      }
+
+    private val threadPoolSizeValue = threadPoolSize
+
+    override fun getParameters(): Parameters = params
+  }
+
   private class TestDexingTransform(
     override val inputArtifact: Provider<FileSystemLocation>,
     private val parameters: TestParameters,
@@ -277,6 +459,7 @@ class DexingTransformTest {
       errorFormat: SyncOptions.ErrorFormatMode = SyncOptions.ErrorFormatMode.MACHINE_PARSABLE,
       enableGlobalSynthetics: Boolean = true,
       useNoOpGlobalSyntheticsConsumer: Boolean = false,
+      r8D8ThreadPoolBuildService: R8D8ThreadPoolBuildService = sharedThreadPoolService,
     ) : Parameters {
       override var projectName = FakeGradleProperty(":test")
       override var debuggable = FakeGradleProperty(debuggable)
@@ -290,10 +473,22 @@ class DexingTransformTest {
       override val enableApiModeling = FakeGradleProperty(enableGlobalSynthetics)
       override val r8Classpath = FakeConfigurableFileCollection(testR8Jar)
       override val r8ClassloaderBuildService = testR8ClassloaderBuildServiceProperty()
+      override val r8D8ThreadPoolBuildService = FakeGradleProperty<R8D8ThreadPoolBuildService>(r8D8ThreadPoolBuildService)
     }
 
     override fun getParameters(): Parameters {
       return parameters
+    }
+  }
+
+  companion object {
+    /** BaseDexingTransform always dexes on the shared pool, so tests that don't check the pool themselves share this one. */
+    private val sharedThreadPoolService = TestR8D8ThreadPoolBuildService()
+
+    @AfterClass
+    @JvmStatic
+    fun closeSharedThreadPool() {
+      sharedThreadPoolService.close()
     }
   }
 }
