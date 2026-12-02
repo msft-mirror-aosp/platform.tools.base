@@ -20,6 +20,7 @@ import com.android.SdkConstants
 import com.android.builder.errors.IssueReporter
 import com.android.utils.XmlUtils
 import java.io.StringReader
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.xml.parsers.SAXParserFactory
 import org.gradle.api.file.RegularFileProperty
@@ -116,6 +117,12 @@ class ManifestData(
 
   /** The value of the `isolatedSplits` attribute of the `application` tag, or `null` if it is not specified. */
   var isolatedSplits: Boolean? = null,
+
+  /**
+   * The value of the `hasCode` attribute of the `application` tag, or `null` if unset or not a boolean literal (e.g. a `@bool/...` resource
+   * reference or manifest placeholder).
+   */
+  var hasCode: Boolean? = null,
 ) {
 
   /**
@@ -143,6 +150,7 @@ class ManifestData(
     if (extractNativeLibs != other.extractNativeLibs) return false
     if (useEmbeddedDex != other.useEmbeddedDex) return false
     if (isolatedSplits != other.isolatedSplits) return false
+    if (hasCode != other.hasCode) return false
 
     return true
   }
@@ -161,6 +169,7 @@ class ManifestData(
     result = 31 * result + (extractNativeLibs?.hashCode() ?: 0)
     result = 31 * result + (useEmbeddedDex?.hashCode() ?: 0)
     result = 31 * result + (isolatedSplits?.hashCode() ?: 0)
+    result = 31 * result + (hasCode?.hashCode() ?: 0)
     return result
   }
 }
@@ -236,6 +245,14 @@ fun parseManifest(
               data.useEmbeddedDex = attributes.getValue(SdkConstants.ANDROID_URI, SdkConstants.ATTR_USE_EMBEDDED_DEX)?.toBoolean()
 
               data.isolatedSplits = attributes.getValue(SdkConstants.ANDROID_URI, SdkConstants.ATTR_ISOLATED_SPLITS)?.toBoolean()
+
+              // Trim to match aapt2 ParseBool, and use strict parsing so @bool/... references and placeholders stay null.
+              data.hasCode =
+                attributes
+                  .getValue(SdkConstants.ANDROID_URI, SdkConstants.ATTR_HAS_CODE)
+                  ?.trim()
+                  ?.lowercase(Locale.US)
+                  ?.toBooleanStrictOrNull()
             }
           }
         }

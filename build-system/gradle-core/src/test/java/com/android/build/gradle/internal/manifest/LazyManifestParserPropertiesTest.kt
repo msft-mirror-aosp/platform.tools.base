@@ -17,6 +17,8 @@
 package com.android.build.gradle.internal.manifest
 
 import com.android.build.gradle.internal.manifest.ManifestData.AndroidTarget
+import com.android.builder.errors.FakeIssueReporter
+import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 /** Test of [LazyManifestParser] that focuses on properties values */
@@ -108,5 +110,33 @@ internal class LazyManifestParserPropertiesTest : LazyManifestParserBaseTest() {
     }
 
     expect { data { targetSdkVersion = AndroidTarget(apiLevel = null, codeName = "Q") } }
+  }
+
+  @Test
+  fun `hasCode parsing`() {
+    fun parseHasCode(applicationTag: String): Boolean? =
+      parseManifest(
+          manifestFileContent =
+            """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example">
+                $applicationTag
+            </manifest>
+            """
+              .trimIndent(),
+          manifestFilePath = "AndroidManifest.xml",
+          manifestFileRequired = true,
+          manifestParsingAllowedProvider = null,
+          issueReporter = FakeIssueReporter(),
+        )
+        .hasCode
+
+    assertThat(parseHasCode("")).isNull()
+    assertThat(parseHasCode("<application />")).isNull()
+    assertThat(parseHasCode("""<application android:hasCode="true" />""")).isTrue()
+    assertThat(parseHasCode("""<application android:hasCode="false" />""")).isFalse()
+    assertThat(parseHasCode("""<application android:hasCode=" false " />""")).isFalse()
+    assertThat(parseHasCode("""<application android:hasCode="FALSE" />""")).isFalse()
+    assertThat(parseHasCode("""<application android:hasCode="@bool/has_code" />""")).isNull()
+    assertThat(parseHasCode("""<application android:hasCode="${'$'}{hasCode}" />""")).isNull()
   }
 }

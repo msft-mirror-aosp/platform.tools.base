@@ -554,7 +554,10 @@ class DexArchiveBuilderTaskDelegate(
 
     private fun getAllFilesToProcess() =
       sequenceOf(projectClasses, subProjectClasses, externalLibClasses, mixedScopeClasses).flatten().filter {
-        it.extension == SdkConstants.EXT_JAR
+        // Skip absent jars (e.g. COMPILE_AND_RUNTIME_R_CLASS_JAR when android:hasCode="false");
+        // if a previously present jar disappears, ifPreviousStateHasAllInputFiles returns false and
+        // triggers a clean non-incremental re-dex.
+        it.isFile && it.extension == SdkConstants.EXT_JAR
       }
 
     private fun computeOutputPath(outputDir: File, hash: String, withJarExtension: Boolean = true): File {

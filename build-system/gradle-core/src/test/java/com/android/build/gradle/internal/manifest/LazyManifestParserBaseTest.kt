@@ -104,6 +104,8 @@ internal abstract class LazyManifestParserBaseTest :
 
     expected.isolatedSplits?.let { Truth.assertThat(actual.isolatedSplits).named("isolatedSplits").isEqualTo(it) }
 
+    expected.hasCode?.let { Truth.assertThat(actual.hasCode).named("hasCode").isEqualTo(it) }
+
     // finally check for errors
     issueChecker?.invoke(actualMaybe.issues)
       ?: run {

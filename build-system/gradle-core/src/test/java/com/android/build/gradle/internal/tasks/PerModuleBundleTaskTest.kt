@@ -137,6 +137,39 @@ class PerModuleBundleTaskTest {
     }
   }
 
+  @Test
+  fun testGlobalSyntheticsOmittedWhenNoOtherDexFiles() {
+    val globalSyntheticsFolder = testFolder.newFolder("global_synthetics")
+    task.globalSyntheticsDexDirectories.from(createDex(globalSyntheticsFolder, "classes.dex"))
+    task.hasDynamicFeatures.set(false)
+    task.doTaskAction()
+
+    val zipFile = task.outputDir.get().asFileTree.singleFile
+    assertThat(zipFile) { it.entries("^dex/").isEmpty() }
+  }
+
+  @Test
+  fun testGlobalSyntheticsIncludedWhenOtherDexFilesPresent() {
+    val dexFolder = testFolder.newFolder("dex_files")
+    val globalSyntheticsFolder = testFolder.newFolder("global_synthetics")
+    task.dexDirectories.from(createDex(dexFolder, "classes.dex"))
+    task.globalSyntheticsDexDirectories.from(createDex(globalSyntheticsFolder, "classes.dex"))
+    task.hasDynamicFeatures.set(false)
+    task.doTaskAction()
+
+    verifyOutputZip(task.outputDir.get().asFileTree.singleFile, 2)
+  }
+
+  @Test
+  fun testGlobalSyntheticsIncludedWhenDynamicFeaturesPresent() {
+    val globalSyntheticsFolder = testFolder.newFolder("global_synthetics")
+    task.globalSyntheticsDexDirectories.from(createDex(globalSyntheticsFolder, "classes.dex"))
+    task.hasDynamicFeatures.set(true)
+    task.doTaskAction()
+
+    verifyOutputZip(task.outputDir.get().asFileTree.singleFile, 1)
+  }
+
   private fun verifyOutputZip(zipFile: File, expectedNumberOfDexFiles: Int) {
     assertThat(expectedNumberOfDexFiles).isGreaterThan(0)
     PathSubject.assertThat(zipFile).exists()

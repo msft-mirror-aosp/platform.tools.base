@@ -136,6 +136,21 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
 
   @get:PathSensitive(PathSensitivity.RELATIVE) @get:Incremental @get:InputFiles abstract val dexFolders: ConfigurableFileCollection
 
+  @get:PathSensitive(PathSensitivity.RELATIVE)
+  @get:Incremental
+  @get:InputFiles
+  abstract val globalSyntheticsDexFolders: ConfigurableFileCollection
+
+  @get:Input @get:Optional abstract val hasDynamicFeatures: Property<Boolean>
+
+  /**
+   * Whether universal/merged global synthetics DEX files should be packaged. Exposed as a Gradle [@Input] so transitioning between empty
+   * and non-empty [dexFolders] forces a non-incremental repackage and removes any previously packaged global synthetics DEX.
+   */
+  @get:Input
+  val includeGlobalSyntheticsDex: Boolean
+    get() = hasDynamicFeatures.getOrElse(false) || !dexFolders.asFileTree.isEmpty
+
   @get:PathSensitive(PathSensitivity.RELATIVE) @get:Incremental @get:InputFiles abstract val featureDexFolder: ConfigurableFileCollection
 
   @get:PathSensitive(PathSensitivity.RELATIVE) @get:Incremental @get:InputFiles abstract val assets: DirectoryProperty
@@ -258,7 +273,18 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
       parameter.outputFile.set(outputFile)
       parameter.incrementalFolder.set(incrementalFolder)
       if (featureDexFolder.isEmpty) {
-        parameter.dexFiles.set(changes.getChangesInSerializableForm(dexFolders))
+        val dexChanges = changes.getChangesInSerializableForm(dexFolders)
+        parameter.dexFiles.set(
+          if (includeGlobalSyntheticsDex) {
+            val globalSyntheticsChanges = changes.getChangesInSerializableForm(globalSyntheticsDexFolders)
+            SerializableInputChanges(
+              roots = dexChanges.roots + globalSyntheticsChanges.roots,
+              changes = dexChanges.changes + globalSyntheticsChanges.changes,
+            )
+          } else {
+            dexChanges
+          }
+        )
         parameter.javaResourceFiles.set(changes.getChangesInSerializableForm(javaResourceFiles))
       } else {
         // We reach this code if we're in a dynamic-feature module and code shrinking is
@@ -510,7 +536,13 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
       packageAndroidArtifact.dexUseLegacyPackaging.set(creationConfig.packaging.dex.useLegacyPackaging)
       packageAndroidArtifact.dexUseLegacyPackaging.disallowChanges()
       packageAndroidArtifact.manifests.set(creationConfig.artifacts.get(PACKAGED_MANIFESTS))
-      packageAndroidArtifact.dexFolders.from(getDexFolders(creationConfig))
+      packageAndroidArtifact.dexFolders.from(
+        creationConfig.artifacts.getAll(InternalMultipleArtifactType.DEX),
+        getDesugarLibDexIfExists(creationConfig),
+      )
+      packageAndroidArtifact.globalSyntheticsDexFolders.from(getGlobalSyntheticsDex(creationConfig))
+      packageAndroidArtifact.globalSyntheticsDexFolders.disallowChanges()
+      packageAndroidArtifact.hasDynamicFeatures.setDisallowChanges(creationConfig.global.hasDynamicFeatures)
       val projectPath = packageAndroidArtifact.project.path
       val featureDexFolder = getFeatureDexFolder(creationConfig, projectPath)
       if (featureDexFolder != null) {
@@ -648,6 +680,7 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
         packageAndroidArtifact.allInputFilesWithRelativePathSensitivity.from(
           packageAndroidArtifact.assets,
           packageAndroidArtifact.dexFolders,
+          packageAndroidArtifact.globalSyntheticsDexFolders,
           packageAndroidArtifact.featureDexFolder,
           packageAndroidArtifact.manifests,
           packageAndroidArtifact.resourceFiles,
@@ -687,6 +720,8 @@ abstract class PackageAndroidArtifact : NewIncrementalTask(), SigningInputs, Use
     }
 
     companion object {
+      // Still includes global synthetics dex unconditionally for callers like CompileArtProfileTask
+      // (a baseline profile requires app code, so program dex is non-empty whenever it runs).
       fun getDexFolders(creationConfig: ApkCreationConfig): FileCollection {
         return creationConfig.services.fileCollection(
           creationConfig.artifacts.getAll(InternalMultipleArtifactType.DEX),

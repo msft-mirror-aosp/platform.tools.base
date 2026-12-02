@@ -22,6 +22,7 @@ import com.android.build.gradle.internal.fixtures.FakeNoOpAnalyticsService
 import com.android.build.gradle.internal.fixtures.FakeObjectFactory
 import com.android.build.gradle.internal.profile.AnalyticsService
 import com.android.testutils.truth.PathSubject.assertThat
+import com.android.testutils.truth.ZipFileSubject.assertThat as assertThatZip
 import org.gradle.api.provider.Property
 import org.junit.Rule
 import org.junit.Test
@@ -50,5 +51,28 @@ class BundleAllClassesTest {
       .execute()
 
     assertThat(outputJar).exists()
+  }
+
+  @Test
+  fun testMissingInputJarIsIgnored() {
+    val outputJar = testFolder.root.resolve("output.jar")
+    val missingJar = testFolder.root.resolve("missing-R.jar")
+    object : BundleAllClasses.BundleAllClassesWorkAction() {
+        override fun getParameters(): Parameters {
+          return object : Parameters() {
+            override val inputDirs = FakeObjectFactory.factory.fileCollection().from(testFolder.newFolder())
+            override val inputJars = FakeObjectFactory.factory.fileCollection().from(missingJar)
+            override val outputJar = FakeObjectFactory.factory.fileProperty().fileValue(outputJar)
+            override val projectPath = FakeGradleProperty("projectName")
+            override val taskOwner = FakeGradleProperty("taskOwner")
+            override val workerKey = FakeGradleProperty("workerKey")
+            override val analyticsService: Property<AnalyticsService> = FakeGradleProperty(FakeNoOpAnalyticsService())
+          }
+        }
+      }
+      .execute()
+
+    assertThat(outputJar).exists()
+    assertThatZip(outputJar) { it.entries(".*").isEmpty() }
   }
 }

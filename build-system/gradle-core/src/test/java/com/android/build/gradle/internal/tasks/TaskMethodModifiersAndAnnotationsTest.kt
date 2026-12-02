@@ -347,6 +347,7 @@ class TaskMethodModifiersAndAnnotationsTest {
         "getDexFolders  @org.gradle.api.tasks.PathSensitive(RELATIVE)",
         "getFeatureDexFolder  @org.gradle.api.tasks.PathSensitive(RELATIVE)",
         "getFeatureJavaResourceFiles  @org.gradle.api.tasks.Classpath()",
+        "getGlobalSyntheticsDexFolders  @org.gradle.api.tasks.PathSensitive(RELATIVE)",
         "getJavaResourceFiles  @org.gradle.api.tasks.Classpath()",
         "getJniFolders  @org.gradle.api.tasks.Classpath()",
         "getManifests  @org.gradle.api.tasks.PathSensitive(RELATIVE)",

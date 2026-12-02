@@ -107,7 +107,12 @@ abstract class BundleAllClasses : NonIncrementalTask() {
         // into any APKs or AARs.
         out.setCompressionLevel(Deflater.NO_COMPRESSION)
         files.forEach { (path, file) -> out.addFile(path, file.toPath()) }
-        parameters.inputJars.forEach { out.addJar(it.toPath()) }
+        // The API_ELEMENTS path wires COMPILE_AND_RUNTIME_R_CLASS_JAR directly, which is omitted when android:hasCode="false".
+        parameters.inputJars.forEach {
+          if (it.isFile) {
+            out.addJar(it.toPath())
+          }
+        }
       }
     }
   }

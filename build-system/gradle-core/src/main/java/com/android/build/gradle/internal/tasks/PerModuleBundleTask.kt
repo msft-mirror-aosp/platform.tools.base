@@ -75,7 +75,11 @@ abstract class PerModuleBundleTask : NonIncrementalTask() {
   /** Whether this is a base module or a dynamic feature module. */
   @get:Input abstract val baseModule: Property<Boolean>
 
+  @get:Input @get:Optional abstract val hasDynamicFeatures: Property<Boolean>
+
   @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val dexDirectories: ConfigurableFileCollection
+
+  @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val globalSyntheticsDexDirectories: ConfigurableFileCollection
 
   @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val featureDexDirectories: ConfigurableFileCollection
 
@@ -142,7 +146,14 @@ abstract class PerModuleBundleTask : NonIncrementalTask() {
 
       // Sort and rename the dex files similarly to how they are packaged in the APK
       // (see DexIncrementalRenameManager)
-      val sortedDexFiles = getDexDirectories().asFileTree.files.sortedWith(DexFileComparator)
+      val dexFiles = getDexDirectories().asFileTree.files
+      val dexFilesToPackage =
+        if (dexFiles.isNotEmpty() || hasDynamicFeatures.getOrElse(false)) {
+          dexFiles + globalSyntheticsDexDirectories.asFileTree.files
+        } else {
+          dexFiles
+        }
+      val sortedDexFiles = dexFilesToPackage.sortedWith(DexFileComparator)
       addHybridFolder(jarCreator, sortedDexFiles, DexRelocator(FD_DEX), excludeJarManifest)
 
       addHybridFolder(jarCreator, getJavaResourcesFiles(), Relocator("root"), JarFlinger.EXCLUDE_CLASSES)
@@ -291,6 +302,8 @@ abstract class PerModuleBundleTask : NonIncrementalTask() {
       }
       task.fileName.disallowChanges()
 
+      task.hasDynamicFeatures.setDisallowChanges(creationConfig.global.hasDynamicFeatures)
+
       if (componentType.isBaseModule) {
         task.dexDirectories.from(artifacts.getAll(InternalMultipleArtifactType.DEX))
         // DESUGAR_LIB_DEX and GLOBAL_SYNTHETICS_DEX are separate from DEX and are only
@@ -303,9 +316,10 @@ abstract class PerModuleBundleTask : NonIncrementalTask() {
             creationConfig.dexing.dexingType == DexingType.NATIVE_MULTIDEX &&
             !creationConfig.optimizationCreationConfig.minifiedEnabled
         ) {
-          task.dexDirectories.from(artifacts.get(InternalArtifactType.GLOBAL_SYNTHETICS_DEX))
+          task.globalSyntheticsDexDirectories.from(artifacts.get(InternalArtifactType.GLOBAL_SYNTHETICS_DEX))
         }
         task.dexDirectories.disallowChanges()
+        task.globalSyntheticsDexDirectories.disallowChanges()
       } else {
         // We set both properties below even though at execution time we'll use only one of
         // them. This adds more build time, but we currently have no choice
@@ -319,6 +333,7 @@ abstract class PerModuleBundleTask : NonIncrementalTask() {
           )
         )
         task.dexDirectories.fromDisallowChanges(artifacts.getAll(InternalMultipleArtifactType.DEX))
+        task.globalSyntheticsDexDirectories.disallowChanges()
       }
 
       task.javaResJar.setDisallowChanges(artifacts.get(InternalArtifactType.MERGED_JAVA_RES))

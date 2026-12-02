@@ -337,7 +337,13 @@ sealed class InternalArtifactType<T : FileSystemLocation>(
 
   object LEGACY_MULTIDEX_MAIN_DEX_LIST : InternalArtifactType<RegularFile>(FILE), Replaceable
 
-  // The R class jar generated from R.txt for application and tests
+  /**
+   * The R class jar generated from R.txt for application and tests.
+   *
+   * This file might not exist on disk for base or dynamic-feature components whose merged manifest sets `android:hasCode="false"`. Consume
+   * via [com.android.build.api.artifact.ScopedArtifact.CLASSES] or `@InputFiles`/`@Classpath` and tolerate absence (`isFile`), rather than
+   * `@InputFile`.
+   */
   object COMPILE_AND_RUNTIME_R_CLASS_JAR : InternalArtifactType<RegularFile>(FILE), Replaceable
 
   // Information needed to resolve included navigation graphs into intent filters

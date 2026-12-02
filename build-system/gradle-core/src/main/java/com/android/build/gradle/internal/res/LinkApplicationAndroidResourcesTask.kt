@@ -39,6 +39,7 @@ import com.android.build.gradle.internal.component.ConsumableCreationConfig
 import com.android.build.gradle.internal.component.DynamicFeatureCreationConfig
 import com.android.build.gradle.internal.component.HostTestCreationConfig
 import com.android.build.gradle.internal.initialize
+import com.android.build.gradle.internal.manifest.parseManifest
 import com.android.build.gradle.internal.profile.ProfileAwareWorkAction
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.ArtifactScope.ALL
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.ArtifactScope.PROJECT
@@ -63,6 +64,7 @@ import com.android.build.gradle.internal.utils.fromDisallowChanges
 import com.android.build.gradle.internal.utils.setDisallowChanges
 import com.android.build.gradle.internal.utils.toImmutableList
 import com.android.build.gradle.options.BooleanOption
+import com.android.build.gradle.tasks.PackageAndroidArtifact.Companion.THROW_ON_ERROR_ISSUE_REPORTER
 import com.android.build.gradle.tasks.ProcessAndroidResources
 import com.android.buildanalyzer.common.TaskCategory
 import com.android.builder.core.ComponentType
@@ -138,6 +140,10 @@ abstract class LinkApplicationAndroidResourcesTask : ProcessAndroidResources() {
 
   @get:OutputFile @get:Optional abstract val proguardOutputFile: RegularFileProperty
 
+  /**
+   * Output `R.jar` for [InternalArtifactType.COMPILE_AND_RUNTIME_R_CLASS_JAR]. Intentionally omitted (and any stale file deleted) for base
+   * and dynamic-feature components whose merged manifest declares `android:hasCode="false"`.
+   */
   @get:Optional @get:OutputFile abstract val rClassOutputJar: RegularFileProperty
 
   @get:OutputFile @get:Optional abstract val mainDexListProguardOutputFile: RegularFileProperty
@@ -864,14 +870,38 @@ abstract class LinkApplicationAndroidResourcesTask : ProcessAndroidResources() {
 
           configBuilder.setIdentifiedSourceSetMap(mergeIdentifiedSourceSetFiles(parameters.sourceSetMaps.files.filterNotNull()))
 
+          val rJarFile = parameters.rClassOutputJar.orNull?.asFile
+          val componentType = parameters.componentType.get()
+          val skipRJarForHasNoCode =
+            generateRClass &&
+              rJarFile != null &&
+              (componentType.isBaseModule || componentType.isDynamicFeature) &&
+              parseManifest(
+                  manifestFileContent = File(manifestFile).readText(),
+                  manifestFilePath = manifestFile,
+                  manifestFileRequired = true,
+                  manifestParsingAllowedProvider = null, // Execution phase only.
+                  issueReporter = THROW_ON_ERROR_ISSUE_REPORTER,
+                )
+                .hasCode == false
+          if (skipRJarForHasNoCode) {
+            LOG.info("Skipping R.jar generation because android:hasCode=\"false\" is set in {}", manifestFile)
+            Files.deleteIfExists(rJarFile!!.toPath())
+          }
+
           processResources(
             aapt = aapt2,
             aaptConfig = configBuilder.build(),
-            rJar = if (generateRClass) parameters.rClassOutputJar.orNull?.asFile else null,
+            rJar = if (generateRClass && !skipRJarForHasNoCode) rJarFile else null,
             logger = logger,
             errorFormatMode = parameters.aapt2.get().getErrorFormatMode(),
             symbolTableLoader = parameters.symbolTableBuildService.get()::loadClasspath,
           )
+          if (skipRJarForHasNoCode) {
+            check(!rJarFile!!.exists()) {
+              "Expected R.jar to be omitted when android:hasCode=\"false\", but found $rJarFile"
+            }
+          }
 
           if (LOG.isInfoEnabled) {
             LOG.info("Aapt output file {}", linkedResourcesOutputFile.absolutePath)
