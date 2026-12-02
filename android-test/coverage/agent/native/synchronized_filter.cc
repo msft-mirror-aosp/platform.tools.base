@@ -117,6 +117,37 @@ bool ReturnsNext(lir::Bytecode* bytecode) {
   return false;
 }
 
+// Returns true if `reg` holds `this` after the moves at the start of the code
+// of the instance method `ir_method`. `this` arrives in the first of the last
+// ins_count registers of the frame. A move copies it to its destination, such
+// as the agent's copy of the parameters when it grows the frame, or overwrites
+// a register that held it.
+bool HoldsThisAfterMoves(const ir::EncodedMethod* ir_method,
+                         const lir::CodeIr& code_ir, int reg) {
+  const ir::Code* code = ir_method->code;
+  if (code == nullptr || code->ins_count == 0 ||
+      code->ins_count > code->registers) {
+    return false;
+  }
+  std::unordered_set<int> holders = {
+      static_cast<int>(code->registers - code->ins_count)};
+  for (auto* instr : code_ir.instructions) {
+    auto* bytecode = dynamic_cast<const lir::Bytecode*>(instr);
+    if (bytecode == nullptr) {
+      continue;
+    }
+    if (!IsMove(bytecode->opcode)) {
+      break;
+    }
+    const bool copies_this = holders.count(Register(bytecode, 1)) > 0;
+    holders.erase(Register(bytecode, 0));
+    if (copies_this) {
+      holders.insert(Register(bytecode, 0));
+    }
+  }
+  return holders.count(reg) > 0;
+}
+
 // D8 compiles a method declared synchronized with code of its own: it enters
 // the monitor of `this` at the start of an instance method, or of the class of
 // a static method, which it loads into the register of the monitor first, and
@@ -151,6 +182,10 @@ void FilterMonitorOfMethod(const FilterContext& context,
     return;
   }
   if (enter == nullptr || enter->opcode != dex::OP_MONITOR_ENTER) {
+    return;
+  }
+  if (!is_static &&
+      !HoldsThisAfterMoves(ir_method, code_ir, Register(enter, 0))) {
     return;
   }
   output.Ignore(first, enter);

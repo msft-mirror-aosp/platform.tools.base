@@ -56,6 +56,13 @@ class SynchronizedFilterTest : public FilterTestBase {
     return begin;
   }
 
+  // Gives the method of `m` a frame of `registers` registers, whose last `ins`
+  // hold the parameters, starting with `this`.
+  static void SetFrame(TestMethod& m, dex::u2 registers, dex::u2 ins) {
+    m.ir_method()->code->registers = registers;
+    m.ir_method()->code->ins_count = ins;
+  }
+
   SynchronizedFilter filter_;
 };
 
@@ -215,6 +222,7 @@ TEST_F(SynchronizedFilterTest, ShouldFilterHandlerThatThrowsCopyOfException) {
 TEST_F(SynchronizedFilterTest, ShouldFilterHandlerOfSynchronizedMethod) {
   TestMethod m("increment", "()V");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 3, 1);
   lir::Label* tail = m.NewLabel();
   lir::Label* handler = m.NewLabel();
   lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(2)});
@@ -540,6 +548,7 @@ TEST_F(SynchronizedFilterTest, ShouldFilterMonitorCodeOfStaticMethod) {
 TEST_F(SynchronizedFilterTest, ShouldFilterMonitorCodeOfInstanceMethod) {
   TestMethod m("f", "(I)I");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 4, 2);
   lir::Label* other = m.NewLabel();
   lir::Label* end = m.NewLabel();
   m.Add(dex::OP_MOVE_OBJECT_16, {m.Reg(1), m.Reg(2)});
@@ -579,6 +588,7 @@ TEST_F(SynchronizedFilterTest, ShouldNotFilterMonitorOfMethodNotSynchronized) {
 TEST_F(SynchronizedFilterTest, ShouldNotFilterExitOfBlockBeforeOtherCode) {
   TestMethod m("f", "()V");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 2, 1);
   lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
   m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
   m.Add(dex::OP_INVOKE_STATIC,
@@ -599,6 +609,7 @@ TEST_F(SynchronizedFilterTest, ShouldNotFilterExitOfBlockBeforeOtherCode) {
 TEST_F(SynchronizedFilterTest, ShouldNotFilterExitOfBlockBeforeExitOfMethod) {
   TestMethod m("f", "()V");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 2, 1);
   lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
   m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
   m.Add(dex::OP_INVOKE_STATIC,
@@ -674,6 +685,39 @@ TEST_F(SynchronizedFilterTest,
   ExpectIgnored(m, {});
 }
 
+// synchronized void f(Object o) { synchronized (o) { ... } } as code that
+// doesn't come from D8: D8 enters the monitor of `this`, in v0 here.
+TEST_F(SynchronizedFilterTest,
+       ShouldNotFilterMonitorOfParameterAtTheStartOfInstanceMethod) {
+  TestMethod m("f", "(Ljava/lang/Object;)V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 2, 2);
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
+// `this` arrives in v1, and a move puts the parameter there before the monitor
+// enter.
+TEST_F(SynchronizedFilterTest,
+       ShouldNotFilterMonitorOfRegisterThatNoLongerHoldsThis) {
+  TestMethod m("f", "(Ljava/lang/Object;)V");
+  m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 3, 2);
+  m.Add(dex::OP_MOVE_OBJECT, {m.Reg(1), m.Reg(2)});
+  m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
+  m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+  m.Add(dex::OP_RETURN_VOID);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {});
+}
+
 // A method declared synchronized whose code doesn't start with D8's monitor
 // enter isn't one that D8 compiled.
 TEST_F(SynchronizedFilterTest, ShouldNotFilterMethodThatDoesNotStartWithEnter) {
@@ -695,6 +739,7 @@ TEST_F(SynchronizedFilterTest, ShouldNotFilterMethodThatDoesNotStartWithEnter) {
 TEST_F(SynchronizedFilterTest, ShouldNotFilterExitBeforeOtherCode) {
   TestMethod m("f", "()V");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 2, 1);
   lir::Label* other = m.NewLabel();
   lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
   m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
@@ -716,6 +761,7 @@ TEST_F(SynchronizedFilterTest, ShouldNotFilterExitBeforeOtherCode) {
 TEST_F(SynchronizedFilterTest, ShouldNotFilterExitBeforeLoop) {
   TestMethod m("f", "()V");
   m.ir_method()->access_flags = dex::kAccPublic | dex::kAccDeclaredSynchronized;
+  SetFrame(m, 2, 1);
   lir::Label* loop = m.NewLabel();
   lir::Instruction* enter = m.Add(dex::OP_MONITOR_ENTER, {m.Reg(1)});
   m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
