@@ -89,25 +89,27 @@ object Tracing {
     val capacity = config.getRingBufferCapacity()
     val isEnabled = config.isTracingEnabled()
     val traceDirectory = config.getTraceDirectory()
-    val traceFile = fileProvider(traceDirectory)
-    val sink = TracingSink(capacity, traceFile)
-    val driver = if (isEnabled) TraceDriver(sink.sink) else TraceDriver.getStubTraceDriver()
+    // The stub driver never writes anything, so skip creating a trace file and sink when disabled.
+    val traceFile = if (isEnabled) fileProvider(traceDirectory) else null
+    val sink = traceFile?.let { TracingSink(capacity, it) }
+    val driver = if (sink != null) TraceDriver(sink.sink) else TraceDriver.getStubTraceDriver()
     return TracingState(config, isEnabled, capacity, traceDirectory, traceFile, driver, sink, fileProvider)
   }
 
   /**
    * Flush any current trace events to a file and return the path.
    *
-   * [initialize] must first be called before this can take any action.
+   * [initialize] must first be called before this can take any action. Returns null if tracing is not initialized or disabled.
    *
    * Upon flushing, a new file will be started.
    */
   @JvmStatic
   fun flush(): String? {
     val currentState = state.get() ?: return null
+    val traceFile = currentState.traceFile ?: return null
     currentState.flush()
     initialize(currentState.config, currentState.fileProvider)
-    return currentState.traceFile.absolutePath
+    return traceFile.absolutePath
   }
 
   /**
@@ -131,9 +133,9 @@ object Tracing {
     val isTracingEnabled: Boolean,
     val ringBufferCapacity: Long,
     val traceDirectory: File,
-    val traceFile: File,
+    val traceFile: File?,
     val driver: TraceDriver,
-    val sink: TracingSink,
+    val sink: TracingSink?,
     val fileProvider: (File) -> File,
   ) : AutoCloseable by driver {
     fun isEquivalent(newConfig: TracingConfigProvider): Boolean {
@@ -146,7 +148,7 @@ object Tracing {
     // If the config is the same, a ring buffer sink can be reused.
     // Non-ring buffer sinks don't natively handle file rotation.
     fun canReuse(newConfig: TracingConfigProvider): Boolean {
-      return sink.canReuse && isEquivalent(newConfig)
+      return sink?.canReuse == true && isEquivalent(newConfig)
     }
   }
 
@@ -188,7 +190,9 @@ object Tracing {
   private fun TracingState.flush() {
     // First we flush the driver to ensure process and thread tracks are sent to the sink.
     driver.flush()
-    sink.flushTo(traceFile)
+    if (sink != null && traceFile != null) {
+      sink.flushTo(traceFile)
+    }
   }
 }
 

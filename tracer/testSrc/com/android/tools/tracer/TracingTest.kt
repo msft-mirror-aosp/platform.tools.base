@@ -17,6 +17,7 @@ package com.android.tools.tracer
 
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -125,20 +126,74 @@ class TracingTest {
         override fun getRingBufferCapacity(): Long = 10_000_000
       }
 
-    val disabledFile = File(tempDir, "trace-disabled.perfetto")
-    Tracing.initialize(config) { disabledFile }
+    val requestedFiles = mutableListOf<File>()
+    Tracing.initialize(config) { dir -> File(dir, "trace-disabled.perfetto").also { requestedFiles.add(it) } }
 
     assertThat(Tracing.tracer).isNotNull()
-    assertThat(disabledFile.exists()).isFalse()
 
     val result = trace { "result" }
     assertThat(result).isEqualTo("result")
 
-    assertThat(Tracing.flush()).endsWith("trace-disabled.perfetto")
+    // Nothing is flushed because we're disabled, and no trace file is ever requested or written.
+    assertThat(Tracing.flush()).isNull()
+    assertThat(requestedFiles).isEmpty()
+    assertThat(tempDir.list()).isEmpty()
+  }
 
-    // Despite flushing, nothing is written because we're disabled.
-    assertThat(disabledFile.exists()).isTrue()
-    assertEquals(0L, disabledFile.length())
+  @Test
+  fun testTracingDisabledDoesNotAllocateRingBuffer() {
+    val config =
+      object : TracingConfigProvider {
+        override fun isTracingEnabled() = false
+
+        override fun getTraceDirectory() = tempDir
+
+        override fun getRingBufferCapacity(): Long = 20_000_000
+      }
+    val threadMXBean = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+
+    val allocatedBefore = threadMXBean.currentThreadAllocatedBytes
+    Tracing.initialize(config) { File(it, "trace.perfetto") }
+    val allocated = threadMXBean.currentThreadAllocatedBytes - allocatedBefore
+
+    // An enabled 20 MB ring buffer preallocates more than 10 MiB up front.
+    assertThat(allocated).isLessThan(1024L * 1024)
+  }
+
+  @Test
+  fun testTracingDisabledThenEnabled() {
+    var enabled = false
+    val config =
+      object : TracingConfigProvider {
+        override fun isTracingEnabled() = enabled
+
+        override fun getTraceDirectory() = tempDir
+
+        override fun getRingBufferCapacity(): Long = 10_000_000
+      }
+
+    var fileCounter = 0
+    val fileProvider: (File) -> File = { dir -> File(dir, "trace-${fileCounter++}.perfetto") }
+
+    Tracing.initialize(config, fileProvider)
+    assertThat(Tracing.flush()).isNull()
+    assertThat(fileCounter).isEqualTo(0)
+
+    enabled = true
+    Tracing.initialize(config, fileProvider)
+    val enabledTracer = Tracing.tracer
+    assertThat(enabledTracer).isNotNull()
+
+    trace { "result" }
+
+    val flushedFile = Tracing.flush()
+    assertThat(flushedFile).endsWith("trace-0.perfetto")
+    assertThat(File(flushedFile!!).length() > 0L).isTrue()
+    assertThat(Tracing.tracer).isSameAs(enabledTracer)
+
+    Tracing.close(saveToDisk = true)
+    assertThat(Tracing.tracer).isNull()
+    assertThat(File(tempDir, "trace-1.perfetto").exists()).isTrue()
   }
 
   @Test
