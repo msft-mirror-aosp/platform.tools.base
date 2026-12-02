@@ -218,6 +218,11 @@ common:remote --config=sponge
 common:dl-staging --downloader_config=tools/base/bazel/ci/data/downloader-staging.cfg
 common:dl-ci --downloader_config=tools/base/bazel/ci/data/downloader.cfg
 
+# Config to use hermetic SDKs.
+common:hermetic --@build_conf//toolchains/cc/mac_clang:hermetic_xcode
+common:hermetic --@build_conf//toolchains/cc/windows_clang:hermetic_msvc
+common:hermetic --repo_env=CC_ALLOW_HOST_SDK=0
+
 ## Config used for continous integration testing scripts.
 # The downloader.cfg requires a --credential_helper for certain domains, and
 # is added by tools/base/bazel/ci/ci and ci.cmd scripts.
@@ -234,6 +239,7 @@ common:prebuild_test_fixtures --//tools/adt/idea/emulator-snapshots:enable_snaps
 common:ci --config=prebuild_test_fixtures
 common:ci --config=sponge
 common:ci --config=release
+common:ci --config=hermetic
 common:ci --//tools/base/bazel/ci:is_ci
 # Increase worker visibility in case there are issues.
 common:ci --worker_verbose
