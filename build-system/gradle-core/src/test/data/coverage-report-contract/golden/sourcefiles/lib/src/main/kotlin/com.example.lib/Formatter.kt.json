@@ -1,0 +1,269 @@
+{
+  "variantCoverageSummary": [
+    {
+      "variantName": "debug",
+      "testSuiteCoverages": [
+        {
+          "testSuiteName": "Aggregated",
+          "variantCoverage": {
+            "name": "debug",
+            "instruction": {
+              "percent": 100,
+              "covered": 2,
+              "total": 2
+            },
+            "branch": {
+              "covered": 0,
+              "total": 0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "linesCoverages": [
+    {
+      "lineNumber": 1,
+      "lineText": "/*",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 2,
+      "lineText": " * Copyright (C) 2026 The Android Open Source Project",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 3,
+      "lineText": " *",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 4,
+      "lineText": " * Licensed under the Apache License, Version 2.0 (the \"License\");",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 5,
+      "lineText": " * you may not use this file except in compliance with the License.",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 6,
+      "lineText": " * You may obtain a copy of the License at",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 7,
+      "lineText": " *",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 8,
+      "lineText": " *      http://www.apache.org/licenses/LICENSE-2.0",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 9,
+      "lineText": " *",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 10,
+      "lineText": " * Unless required by applicable law or agreed to in writing, software",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 11,
+      "lineText": " * distributed under the License is distributed on an \"AS IS\" BASIS,",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 12,
+      "lineText": " * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 13,
+      "lineText": " * See the License for the specific language governing permissions and",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 14,
+      "lineText": " * limitations under the License.",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 15,
+      "lineText": " */",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 16,
+      "lineText": "",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 17,
+      "lineText": "package com.example.lib",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 18,
+      "lineText": "",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    },
+    {
+      "lineNumber": 19,
+      "lineText": "object Formatter {",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": [
+            {
+              "testSuiteName": "Aggregated",
+              "variantCoverage": {
+                "name": "debug",
+                "instruction": {
+                  "percent": 100,
+                  "covered": 3,
+                  "total": 3
+                },
+                "branch": {
+                  "covered": 0,
+                  "total": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "lineNumber": 20,
+      "lineText": "  fun percent(covered: Int, total: Int): String = if (total == 0) \"--\" else \"${covered * 100 / total}%\"",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": [
+            {
+              "testSuiteName": "Aggregated",
+              "variantCoverage": {
+                "name": "debug",
+                "instruction": {
+                  "percent": 80,
+                  "covered": 8,
+                  "total": 10
+                },
+                "branch": {
+                  "percent": 50,
+                  "covered": 1,
+                  "total": 2
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "lineNumber": 21,
+      "lineText": "}",
+      "variantCoverageDetails": [
+        {
+          "variantName": "debug",
+          "testSuiteCoverages": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- :app, all test suites together: there is no testSuiteName property. -->
+<report name="ContractProject">
+    <properties>
+        <property name="modulePath" value=":app"/>
+        <property name="testedVariantName" value="debug"/>
+    </properties>
+    <sources>
+        <file path="app/src/main/java"/>
+    </sources>
+    <package name="com/example/app">
+        <class name="com/example/app/MainActivity" sourcefilename="MainActivity.kt">
+            <method name="&lt;init&gt;" desc="()V" line="22">
+                <counter type="INSTRUCTION" missed="0" covered="3"/>
+                <counter type="LINE" missed="0" covered="1"/>
+            </method>
+            <method name="onCreate" desc="(Landroid/os/Bundle;)V" line="24">
+                <counter type="INSTRUCTION" missed="0" covered="9"/>
+                <counter type="LINE" missed="0" covered="2"/>
+            </method>
+            <method name="greeting" desc="(Z)Ljava/lang/String;" line="28">
+                <counter type="INSTRUCTION" missed="3" covered="5"/>
+                <counter type="BRANCH" missed="1" covered="1"/>
+                <counter type="LINE" missed="0" covered="1"/>
+            </method>
+            <counter type="INSTRUCTION" missed="3" covered="17"/>
+            <counter type="BRANCH" missed="1" covered="1"/>
+            <counter type="LINE" missed="0" covered="4"/>
+        </class>
+        <class name="com/example/app/Untested" sourcefilename="Untested.kt">
+            <method name="&lt;init&gt;" desc="()V" line="19">
+                <counter type="INSTRUCTION" missed="3" covered="0"/>
+                <counter type="LINE" missed="1" covered="0"/>
+            </method>
+            <method name="run" desc="()V" line="20">
+                <counter type="INSTRUCTION" missed="4" covered="0"/>
+                <counter type="LINE" missed="1" covered="0"/>
+            </method>
+            <counter type="INSTRUCTION" missed="7" covered="0"/>
+            <counter type="LINE" missed="2" covered="0"/>
+        </class>
+        <!-- An interface without code, whose source file isn't in the project: no counters and no source. -->
+        <class name="com/example/app/Contract" sourcefilename="Contract.kt"/>
+        <sourcefile name="MainActivity.kt">
+            <line nr="22" mi="0" ci="3" mb="0" cb="0"/>
+            <line nr="24" mi="0" ci="3" mb="0" cb="0"/>
+            <line nr="25" mi="0" ci="6" mb="0" cb="0"/>
+            <line nr="28" mi="3" ci="5" mb="1" cb="1"/>
+            <counter type="INSTRUCTION" missed="3" covered="17"/>
+            <counter type="BRANCH" missed="1" covered="1"/>
+            <counter type="LINE" missed="0" covered="4"/>
+        </sourcefile>
+        <sourcefile name="Untested.kt">
+            <line nr="19" mi="3" ci="0" mb="0" cb="0"/>
+            <line nr="20" mi="4" ci="0" mb="0" cb="0"/>
+            <counter type="INSTRUCTION" missed="7" covered="0"/>
+            <counter type="LINE" missed="2" covered="0"/>
+        </sourcefile>
+        <counter type="INSTRUCTION" missed="10" covered="17"/>
+        <counter type="BRANCH" missed="1" covered="1"/>
+        <counter type="LINE" missed="2" covered="4"/>
+    </package>
+    <counter type="INSTRUCTION" missed="10" covered="17"/>
+    <counter type="BRANCH" missed="1" covered="1"/>
+    <counter type="LINE" missed="2" covered="4"/>
+</report>

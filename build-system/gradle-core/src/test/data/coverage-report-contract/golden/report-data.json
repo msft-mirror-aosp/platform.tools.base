@@ -1,0 +1,552 @@
+{
+  "name": "ContractProject",
+  "timeStamp": "TIMESTAMP",
+  "modules": [
+    {
+      "name": ":app",
+      "testSuiteCoverages": [
+        {
+          "name": "Aggregated",
+          "variantCoverages": [
+            {
+              "name": "debug",
+              "instruction": {
+                "percent": 62,
+                "covered": 17,
+                "total": 27
+              },
+              "branch": {
+                "percent": 50,
+                "covered": 1,
+                "total": 2
+              }
+            }
+          ]
+        },
+        {
+          "name": "androidTest",
+          "variantCoverages": [
+            {
+              "name": "debug",
+              "instruction": {
+                "percent": 29,
+                "covered": 8,
+                "total": 27
+              },
+              "branch": {
+                "percent": 50,
+                "covered": 1,
+                "total": 2
+              }
+            }
+          ]
+        },
+        {
+          "name": "unitTest",
+          "variantCoverages": [
+            {
+              "name": "debug",
+              "instruction": {
+                "percent": 44,
+                "covered": 12,
+                "total": 27
+              },
+              "branch": {
+                "percent": 0,
+                "covered": 0,
+                "total": 2
+              }
+            }
+          ]
+        }
+      ],
+      "packages": [
+        {
+          "name": "com.example.app",
+          "moduleName": ":app",
+          "testSuiteCoverages": [
+            {
+              "name": "Aggregated",
+              "variantCoverages": [
+                {
+                  "name": "debug",
+                  "instruction": {
+                    "percent": 62,
+                    "covered": 17,
+                    "total": 27
+                  },
+                  "branch": {
+                    "percent": 50,
+                    "covered": 1,
+                    "total": 2
+                  }
+                }
+              ]
+            },
+            {
+              "name": "androidTest",
+              "variantCoverages": [
+                {
+                  "name": "debug",
+                  "instruction": {
+                    "percent": 29,
+                    "covered": 8,
+                    "total": 27
+                  },
+                  "branch": {
+                    "percent": 50,
+                    "covered": 1,
+                    "total": 2
+                  }
+                }
+              ]
+            },
+            {
+              "name": "unitTest",
+              "variantCoverages": [
+                {
+                  "name": "debug",
+                  "instruction": {
+                    "percent": 44,
+                    "covered": 12,
+                    "total": 27
+                  },
+                  "branch": {
+                    "percent": 0,
+                    "covered": 0,
+                    "total": 2
+                  }
+                }
+              ]
+            }
+          ],
+          "classes": [
+            {
+              "name": "MainActivity",
+              "packageName": "com.example.app",
+              "sourceFileName": "MainActivity.kt",
+              "testSuiteCoverages": [
+                {
+                  "name": "Aggregated",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 85,
+                        "covered": 17,
+                        "total": 20
+                      },
+                      "branch": {
+                        "percent": 50,
+                        "covered": 1,
+                        "total": 2
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "androidTest",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 40,
+                        "covered": 8,
+                        "total": 20
+                      },
+                      "branch": {
+                        "percent": 50,
+                        "covered": 1,
+                        "total": 2
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "unitTest",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 60,
+                        "covered": 12,
+                        "total": 20
+                      },
+                      "branch": {
+                        "percent": 0,
+                        "covered": 0,
+                        "total": 2
+                      }
+                    }
+                  ]
+                }
+              ],
+              "variantSourceFilePaths": [
+                {
+                  "variantName": "debug",
+                  "path": "app/src/main/java/com.example.app/MainActivity.kt"
+                },
+                {
+                  "variantName": "debug",
+                  "path": "app/src/main/java/com.example.app/MainActivity.kt"
+                },
+                {
+                  "variantName": "debug",
+                  "path": "app/src/main/java/com.example.app/MainActivity.kt"
+                }
+              ],
+              "methods": [
+                {
+                  "name": "<init>()V",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 22
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 22
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 22
+                    }
+                  ]
+                },
+                {
+                  "name": "onCreate(Landroid/os/Bundle;)V",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 24
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 24
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 24
+                    }
+                  ]
+                },
+                {
+                  "name": "greeting(Z)Ljava/lang/String;",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 28
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 28
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 28
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Untested",
+              "packageName": "com.example.app",
+              "sourceFileName": "Untested.kt",
+              "testSuiteCoverages": [
+                {
+                  "name": "Aggregated",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 0,
+                        "covered": 0,
+                        "total": 7
+                      },
+                      "branch": {
+                        "covered": 0,
+                        "total": 0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "androidTest",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 0,
+                        "covered": 0,
+                        "total": 7
+                      },
+                      "branch": {
+                        "covered": 0,
+                        "total": 0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "unitTest",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 0,
+                        "covered": 0,
+                        "total": 7
+                      },
+                      "branch": {
+                        "covered": 0,
+                        "total": 0
+                      }
+                    }
+                  ]
+                }
+              ],
+              "variantSourceFilePaths": [
+                {
+                  "variantName": "debug",
+                  "path": "app/src/main/java/com.example.app/Untested.kt"
+                },
+                {
+                  "variantName": "debug",
+                  "path": "app/src/main/java/com.example.app/Untested.kt"
+                },
+                {
+                  "variantName": "debug",
+                  "path": "app/src/main/java/com.example.app/Untested.kt"
+                }
+              ],
+              "methods": [
+                {
+                  "name": "<init>()V",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 19
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 19
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 19
+                    }
+                  ]
+                },
+                {
+                  "name": "run()V",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 20
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 20
+                    },
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 20
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Contract",
+              "packageName": "com.example.app",
+              "sourceFileName": "Contract.kt",
+              "testSuiteCoverages": [
+                {
+                  "name": "Aggregated",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "covered": 0,
+                        "total": 0
+                      },
+                      "branch": {
+                        "covered": 0,
+                        "total": 0
+                      }
+                    }
+                  ]
+                }
+              ],
+              "variantSourceFilePaths": [],
+              "methods": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": ":lib",
+      "testSuiteCoverages": [
+        {
+          "name": "Aggregated",
+          "variantCoverages": [
+            {
+              "name": "debug",
+              "instruction": {
+                "percent": 84,
+                "covered": 11,
+                "total": 13
+              },
+              "branch": {
+                "percent": 50,
+                "covered": 1,
+                "total": 2
+              }
+            }
+          ]
+        }
+      ],
+      "packages": [
+        {
+          "name": "com.example.lib",
+          "moduleName": ":lib",
+          "testSuiteCoverages": [
+            {
+              "name": "Aggregated",
+              "variantCoverages": [
+                {
+                  "name": "debug",
+                  "instruction": {
+                    "percent": 84,
+                    "covered": 11,
+                    "total": 13
+                  },
+                  "branch": {
+                    "percent": 50,
+                    "covered": 1,
+                    "total": 2
+                  }
+                }
+              ]
+            }
+          ],
+          "classes": [
+            {
+              "name": "Formatter",
+              "packageName": "com.example.lib",
+              "sourceFileName": "Formatter.kt",
+              "testSuiteCoverages": [
+                {
+                  "name": "Aggregated",
+                  "variantCoverages": [
+                    {
+                      "name": "debug",
+                      "instruction": {
+                        "percent": 84,
+                        "covered": 11,
+                        "total": 13
+                      },
+                      "branch": {
+                        "percent": 50,
+                        "covered": 1,
+                        "total": 2
+                      }
+                    }
+                  ]
+                }
+              ],
+              "variantSourceFilePaths": [
+                {
+                  "variantName": "debug",
+                  "path": "lib/src/main/kotlin/com.example.lib/Formatter.kt"
+                }
+              ],
+              "methods": [
+                {
+                  "name": "<init>()V",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 19
+                    }
+                  ]
+                },
+                {
+                  "name": "percent(II)Ljava/lang/String;",
+                  "variantLineNumbers": [
+                    {
+                      "variantName": "debug",
+                      "lineNumber": 20
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "testSuiteCoverages": [
+    {
+      "name": "Aggregated",
+      "variantCoverages": [
+        {
+          "name": "debug",
+          "instruction": {
+            "percent": 70,
+            "covered": 28,
+            "total": 40
+          },
+          "branch": {
+            "percent": 0,
+            "covered": 0,
+            "total": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "androidTest",
+      "variantCoverages": [
+        {
+          "name": "debug",
+          "instruction": {
+            "percent": 29,
+            "covered": 8,
+            "total": 27
+          },
+          "branch": {
+            "percent": 0,
+            "covered": 0,
+            "total": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "unitTest",
+      "variantCoverages": [
+        {
+          "name": "debug",
+          "instruction": {
+            "percent": 44,
+            "covered": 12,
+            "total": 27
+          },
+          "branch": {
+            "percent": 0,
+            "covered": 0,
+            "total": 0
+          }
+        }
+      ]
+    }
+  ],
+  "numberOfTestsSuites": 2,
+  "numberOfModules": 2,
+  "numberOfPackages": 2,
+  "numberOfClasses": 4
+}

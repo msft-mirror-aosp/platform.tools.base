@@ -40,3 +40,21 @@ js_test(
         "//conditions:default": [],
     }),
 )
+
+# Loads the coverage report data that CoverageReportContractTest generates and pins into the real report.
+CONTRACT_DATA = RENDERERS + ["//tools/base/build-system/gradle-core:coverage_report_contract_golden"]
+
+js_test(
+    name = "coverage_report_contract_test",
+    size = "small",
+    data = [
+        "report_harness.js",
+        ":node_modules/happy-dom",
+    ] + CONTRACT_DATA,
+    entry_point = "coverage_report_contract_test.js",
+    no_copy_to_bin = CONTRACT_DATA,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)

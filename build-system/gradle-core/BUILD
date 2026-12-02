@@ -295,3 +295,10 @@ filegroup(
     srcs = glob(["src/main/resources/com/android/build/gradle/internal/test/report/renderer/**"]),
     visibility = ["//tools/base/build-system/gradle-core/src/test/js:__pkg__"],
 )
+
+# The coverage report data that CoverageReportContractTest pins, for the JavaScript tests in src/test/js.
+filegroup(
+    name = "coverage_report_contract_golden",
+    srcs = glob(["src/test/data/coverage-report-contract/golden/**"]),
+    visibility = ["//tools/base/build-system/gradle-core/src/test/js:__pkg__"],
+)
