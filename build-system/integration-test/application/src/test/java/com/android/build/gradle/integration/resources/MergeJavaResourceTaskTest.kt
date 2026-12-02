@@ -31,10 +31,12 @@ import org.junit.runners.Parameterized
 
 /** Tests related to [MergeJavaResourceTask] */
 @RunWith(Parameterized::class)
-class MergeJavaResourceTaskTest(val enableOptimizations: Boolean) {
+class MergeJavaResourceTaskTest(val enableOptimizations: Boolean, val enableBuildConfigAsBytecode: Boolean) {
 
   companion object {
-    @JvmStatic @Parameterized.Parameters(name = "enableOptimizations={0}") fun data() = listOf(true, false)
+    @JvmStatic
+    @Parameterized.Parameters(name = "enableOptimizations={0}, enableBuildConfigAsBytecode={1}")
+    fun data() = listOf(arrayOf(true, true), arrayOf(true, false), arrayOf(false, true), arrayOf(false, false))
   }
 
   @get:Rule
@@ -56,7 +58,10 @@ class MergeJavaResourceTaskTest(val enableOptimizations: Boolean) {
             buildFeatures { buildConfig = true }
           }
         }
-        gradleProperties { add(BooleanOption.ENABLE_JAVA_RESOURCE_OPTIMIZATIONS, enableOptimizations) }
+        gradleProperties {
+          add(BooleanOption.ENABLE_JAVA_RESOURCE_OPTIMIZATIONS, enableOptimizations)
+          add(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
+        }
       }
 
   @Test
@@ -83,20 +88,23 @@ class MergeJavaResourceTaskTest(val enableOptimizations: Boolean) {
   @Test
   fun ensureJavacDependencyIfAnnotationProcessor() {
     val build = rule.build {
-      androidApplication { dependencies { add("annotationProcessor", localJar("empty.jar") { jarWithTextEntries() }) } }
+      androidApplication {
+        dependencies { add("annotationProcessor", localJar("empty.jar") { jarWithTextEntries() }) }
+        // A Java source, so that javac has input when BuildConfig is generated as bytecode.
+        files { add("src/main/java/com/example/test/Foo.java", "package com.example.test;\n\nclass Foo {}\n") }
+      }
     }
     build.executor.run("clean", "app:mergeDebugJavaResource").also {
-      if (build.androidApplication().resolve(InternalArtifactType.COMPILE_BUILD_CONFIG_JAR).exists()) {
-        assertThat(it.didWorkTasks).doesNotContain(":app:compileDebugJavaWithJavac")
-      } else {
-        assertThat(it.didWorkTasks).contains(":app:compileDebugJavaWithJavac")
-      }
+      assertThat(it.didWorkTasks).contains(":app:compileDebugJavaWithJavac")
     }
   }
 
   @Test
   fun ensureJavacDependencyIfAnnotationProcessorAddedViaDefaultDependencies() {
-    val build = rule.build
+    val build = rule.build {
+      // A Java source, so that javac has input when BuildConfig is generated as bytecode.
+      androidApplication { files { add("src/main/java/com/example/test/Foo.java", "package com.example.test;\n\nclass Foo {}\n") } }
+    }
     build
       .androidApplication()
       .files
@@ -110,11 +118,7 @@ class MergeJavaResourceTaskTest(val enableOptimizations: Boolean) {
           .trimMargin()
       )
     val gradleBuildResult = build.executor.run("clean", ":app:mergeDebugJavaResource")
-    if (build.androidApplication().resolve(InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.getFolderName()).exists()) {
-      assertThat(gradleBuildResult.didWorkTasks).doesNotContain("app:compileDebugJavaWithJavac")
-    } else {
-      assertThat(gradleBuildResult.didWorkTasks).contains(":app:compileDebugJavaWithJavac")
-    }
+    assertThat(gradleBuildResult.didWorkTasks).contains(":app:compileDebugJavaWithJavac")
   }
 
   @Test

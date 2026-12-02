@@ -17,12 +17,21 @@
 package com.android.build.gradle.integration.application
 
 import com.android.build.gradle.integration.common.fixture.GradleTestProject
+import com.android.build.gradle.integration.common.truth.TruthHelper.assertThatApk
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.TestUtils
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 // Regression test for b/363031540
-class BuildConfigBytecodeCompilationTest {
+@RunWith(Parameterized::class)
+class BuildConfigBytecodeCompilationTest(private val enableBuildConfigAsBytecode: Boolean) {
+
+  companion object {
+    @JvmStatic @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}") fun data() = listOf(true, false)
+  }
 
   @get:Rule
   val project =
@@ -34,11 +43,29 @@ class BuildConfigBytecodeCompilationTest {
 
   @Test
   fun testBuildConfigCompilation() {
-    project.execute(
-      ":app:compileDebugUnitTestJavaWithJavac",
-      ":app:compileDebugUnitTestKotlin",
-      ":app:compileDebugAndroidTestJavaWithJavac",
-      ":app:compileDebugAndroidTestKotlin",
-    )
+    executor()
+      .run(
+        ":app:compileDebugUnitTestJavaWithJavac",
+        ":app:compileDebugUnitTestKotlin",
+        ":app:compileDebugAndroidTestJavaWithJavac",
+        ":app:compileDebugAndroidTestKotlin",
+      )
   }
+
+  @Test
+  fun testBuildConfigIsPackaged() {
+    executor().run(":app:assembleDebug", ":app:assembleDebugAndroidTest")
+
+    val app = project.getSubproject("app")
+    if (enableBuildConfigAsBytecode) {
+      // The bytecode BuildConfig is only added to the compile classpath, so it is not packaged.
+      assertThatApk(app.getApk(GradleTestProject.ApkType.DEBUG)).doesNotContainClass("Lcom/example/app/BuildConfig;")
+      assertThatApk(app.getApk(GradleTestProject.ApkType.ANDROIDTEST_DEBUG)).doesNotContainClass("Lcom/example/app/test/BuildConfig;")
+    } else {
+      assertThatApk(app.getApk(GradleTestProject.ApkType.DEBUG)).containsClass("Lcom/example/app/BuildConfig;")
+      assertThatApk(app.getApk(GradleTestProject.ApkType.ANDROIDTEST_DEBUG)).containsClass("Lcom/example/app/test/BuildConfig;")
+    }
+  }
+
+  private fun executor() = project.executor().with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
 }

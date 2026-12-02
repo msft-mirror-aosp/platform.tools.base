@@ -20,12 +20,15 @@ import static com.android.build.gradle.integration.common.truth.TruthHelper.asse
 import static com.android.testutils.truth.PathSubject.assertThat;
 import static org.junit.Assert.assertEquals;
 
+import com.android.build.gradle.integration.common.fixture.GradleTaskExecutor;
 import com.android.build.gradle.integration.common.fixture.GradleTestProject;
+import com.android.build.gradle.integration.common.fixture.ModelBuilderV2;
 import com.android.build.gradle.integration.common.fixture.ModelContainerV2;
 import com.android.build.gradle.integration.common.utils.AndroidProjectUtilsV2;
 import com.android.build.gradle.integration.common.utils.SourceProviderHelper;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
 import com.android.build.gradle.integration.common.utils.VariantHelper;
+import com.android.build.gradle.options.BooleanOption;
 import com.android.builder.core.ComponentType;
 import com.android.builder.model.v2.dsl.BaseConfig;
 import com.android.builder.model.v2.dsl.BuildType;
@@ -37,15 +40,26 @@ import com.android.builder.model.v2.ide.Variant;
 import com.google.common.collect.ImmutableMap;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
 /** Assemble tests for flavors. */
+@RunWith(Parameterized.class)
 public class FlavorsTest {
+
+    @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}")
+    public static Collection<Boolean> data() {
+        return Arrays.asList(true, false);
+    }
+
+    @Parameterized.Parameter public boolean enableBuildConfigAsBytecode;
 
     @Rule
     public GradleTestProject project =
@@ -53,9 +67,9 @@ public class FlavorsTest {
 
     @Test
     public void checkFlavorsInModel() throws Exception {
-        project.execute("clean", "assembleDebug");
+        executor().run("clean", "assembleDebug");
 
-        ModelContainerV2 container = project.modelV2().fetchModels().getContainer();
+        ModelContainerV2 container = modelV2().fetchModels().getContainer();
         ModelContainerV2.ModelInfo modelInfo = container.getProject();
 
         File projectDir = project.getProjectDir();
@@ -113,16 +127,17 @@ public class FlavorsTest {
                         AndroidProjectUtilsV2.getVariantByName(
                                 modelInfo.getAndroidProject(), "f1FaDebug"),
                         projectDir,
-                        "/f1Fa/debug/flavors-f1-fa-debug.apk")
+                        "/f1Fa/debug/flavors-f1-fa-debug.apk",
+                        // Only the Java source BuildConfig is in a generated source folder.
+                        enableBuildConfigAsBytecode ? 1 : 2)
                 .test();
     }
 
     @Test
     public void compoundSourceSetsAreInModel() {
-        project.execute("clean", "assembleDebug");
+        executor().run("clean", "assembleDebug");
 
-        ModelContainerV2.ModelInfo modelInfo =
-                project.modelV2().fetchModels().getContainer().getProject();
+        ModelContainerV2.ModelInfo modelInfo = modelV2().fetchModels().getContainer().getProject();
         Collection<BasicVariant> variants = modelInfo.getBasicAndroidProject().getVariants();
 
         for (BasicVariant variant : variants) {
@@ -157,15 +172,28 @@ public class FlavorsTest {
                 "FLAVOR_group1",
                 "FLAVOR_foo_bar");
 
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
 
-        assertThat(
-                        project.file(
-                                "build/generated/source/buildConfig/f1Fa/debug/com/android/tests/flavors/BuildConfig.java"))
-                .contains("// From flavor dimension foo.bar");
-        assertThat(
-                        project.file(
-                                "build/generated/source/buildConfig/f1Fa/debug/com/android/tests/flavors/BuildConfig.java"))
-                .doesNotContain("// From flavor dimension group2");
+        // There is only a BuildConfig.java to check if BuildConfig is generated as Java source.
+        if (!enableBuildConfigAsBytecode) {
+            assertThat(
+                            project.file(
+                                    "build/generated/source/buildConfig/f1Fa/debug/com/android/tests/flavors/BuildConfig.java"))
+                    .contains("// From flavor dimension foo.bar");
+            assertThat(
+                            project.file(
+                                    "build/generated/source/buildConfig/f1Fa/debug/com/android/tests/flavors/BuildConfig.java"))
+                    .doesNotContain("// From flavor dimension group2");
+        }
+    }
+
+    private GradleTaskExecutor executor() {
+        return project.executor()
+                .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode);
+    }
+
+    private ModelBuilderV2 modelV2() {
+        return project.modelV2()
+                .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode);
     }
 }

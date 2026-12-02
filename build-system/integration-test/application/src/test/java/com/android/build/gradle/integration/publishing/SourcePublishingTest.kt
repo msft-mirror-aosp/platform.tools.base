@@ -27,9 +27,12 @@ import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /** Integration test for publishing java & kotlin source for library and application projects. */
-class SourcePublishingTest {
+@RunWith(Parameterized::class)
+class SourcePublishingTest(private val enableBuildConfigAsBytecode: Boolean) {
 
   @get:Rule val project = GradleTestProject.builder().fromTestProject("kotlinApp").create()
 
@@ -129,7 +132,11 @@ class SourcePublishingTest {
     )
     addPublication(RELEASE)
 
-    library.executor().with(BooleanOption.ENABLE_LEGACY_API, true).run("publish")
+    library
+      .executor()
+      .with(BooleanOption.ENABLE_LEGACY_API, true)
+      .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
+      .run("publish")
 
     val sourceJar = project.projectDir.resolve("$SOURCE_JAR_DIR/library-1.1-sources.jar")
     checkSourceJarContent(sourceJar)
@@ -154,7 +161,11 @@ class SourcePublishingTest {
     )
     addPublication(DEFAULT)
 
-    library.executor().with(BooleanOption.ENABLE_LEGACY_API, true).run("publish")
+    library
+      .executor()
+      .with(BooleanOption.ENABLE_LEGACY_API, true)
+      .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
+      .run("publish")
 
     val sourceJar = project.projectDir.resolve("$SOURCE_JAR_DIR/library-1.1-release-sources.jar")
     checkSourceJarContent(sourceJar)
@@ -165,7 +176,12 @@ class SourcePublishingTest {
     JarFile(sourceJar).use {
       assertTrue(it.getEntry(KOTLIN_SOURCE) != null)
       assertTrue(it.getEntry(JAVA_SOURCE) != null)
-      assertTrue(it.getEntry(AGP_GENERATED_SOURCE) != null)
+      // There is only a BuildConfig.java to publish if BuildConfig is generated as Java source.
+      if (!enableBuildConfigAsBytecode) {
+        assertTrue(it.getEntry(AGP_GENERATED_SOURCE) != null)
+      } else {
+        assertTrue(it.getEntry(AGP_GENERATED_SOURCE) == null)
+      }
       assertTrue(it.getEntry(KAPT_GENERATED_SOURCE) != null)
     }
   }
@@ -193,6 +209,8 @@ class SourcePublishingTest {
   }
 
   companion object {
+    @JvmStatic @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}") fun data() = listOf(true, false)
+
     private const val RELEASE: String = "release"
     private const val DEFAULT: String = "default"
     private const val KOTLIN_SOURCE: String = "com/example/android/kotlin/LibActivity.kt"

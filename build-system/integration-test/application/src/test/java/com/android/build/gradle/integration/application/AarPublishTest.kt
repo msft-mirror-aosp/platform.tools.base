@@ -16,18 +16,27 @@
 
 package com.android.build.gradle.integration.application
 
+import com.android.build.gradle.integration.common.fixture.GradleTaskExecutor
 import com.android.build.gradle.integration.common.fixture.project.AarSelector
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
+import com.android.build.gradle.options.BooleanOption
 import java.io.File
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /*
  * Tests to verify that AARs produced from library modules in build/output/aar are in a state
  * which can be published
  * e.g. to a public repository like Maven, AAR contains expected file structure.
  */
-class AarPublishTest {
+@RunWith(Parameterized::class)
+class AarPublishTest(private val enableBuildConfigAsBytecode: Boolean) {
+
+  companion object {
+    @JvmStatic @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}") fun data() = listOf(true, false)
+  }
 
   @get:Rule
   val rule = GradleRule.from {
@@ -57,13 +66,18 @@ class AarPublishTest {
     val build = rule.build { androidLibrary(":library") { android { buildFeatures { buildConfig = true } } } }
     val librarySubproject = build.androidLibrary(":library")
 
-    build.executor.run("library:assembleDebug")
+    executor().run("library:assembleDebug")
 
     librarySubproject.assertAar(AarSelector.DEBUG) {
       mainJar {
-        classes().classDefinition("com/example/library/BuildConfig") {
-          methods().containsExactly("<init>", "<clinit>")
-          fields().containsExactly("DEBUG", "LIBRARY_PACKAGE_NAME", "BUILD_TYPE")
+        if (enableBuildConfigAsBytecode) {
+          // The bytecode BuildConfig is only added to the compile classpath, so it is not packaged.
+          classes().isEmpty()
+        } else {
+          classes().classDefinition("com/example/library/BuildConfig") {
+            methods().containsExactly("<init>", "<clinit>")
+            fields().containsExactly("DEBUG", "LIBRARY_PACKAGE_NAME", "BUILD_TYPE")
+          }
         }
       }
     }
@@ -113,7 +127,7 @@ class AarPublishTest {
       }
     }
 
-    build.executor.run("library:assembleRelease")
+    executor().run("library:assembleRelease")
 
     build.androidLibrary(":library").assertAar(AarSelector.RELEASE) {
       mainJar {
@@ -132,10 +146,13 @@ class AarPublishTest {
   @Test
   fun aarContainsAllowedRootDirectories() {
     val build = rule.build
-    build.executor.run(":library:assembleDebug")
+    executor().run(":library:assembleDebug")
     build.androidLibrary(":library").assertAar(AarSelector.DEBUG) {
       // Regression test for b/232117952 : this should not contain values/
       containsExactly("AndroidManifest.xml", "R.txt", "classes.jar", "res/", "META-INF/")
     }
   }
+
+  private fun executor(): GradleTaskExecutor =
+    rule.build.executor.with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
 }

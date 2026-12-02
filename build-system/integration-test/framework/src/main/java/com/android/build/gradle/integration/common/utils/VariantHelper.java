@@ -27,14 +27,17 @@ public class VariantHelper {
     private final File projectDir;
     private final String outputFileName;
     private final Variant variant;
+    private final int generatedSourceFolderCount;
 
     public VariantHelper(
             Variant variant,
             File projectDir,
-            String outputFileName) {
+            String outputFileName,
+            int generatedSourceFolderCount) {
         this.variant = variant;
         this.projectDir = projectDir;
         this.outputFileName = outputFileName;
+        this.generatedSourceFolderCount = generatedSourceFolderCount;
     }
 
     public void test() {
@@ -46,7 +49,9 @@ public class VariantHelper {
         File apk = new File(build, "outputs/apk/" + outputFileName);
 
         Collection<File> generatedSourceFolders = mainArtifact.getGeneratedSourceFolders();
-        assertThat(generatedSourceFolders).named("Gen src Folder count").hasSize(2);
+        assertThat(generatedSourceFolders)
+                .named("Gen src Folder count")
+                .hasSize(generatedSourceFolderCount);
 
         List<String> apkFolderOutput = ProjectBuildOutputUtilsV2.getApkFolderOutput(variant);
         assertThat(apkFolderOutput).named("artifact output").isNotNull();

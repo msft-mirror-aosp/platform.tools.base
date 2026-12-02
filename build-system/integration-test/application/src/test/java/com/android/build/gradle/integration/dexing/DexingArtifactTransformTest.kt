@@ -34,11 +34,19 @@ import com.android.testutils.TestInputsGenerator
 import com.android.testutils.truth.PathSubject.assertThat
 import com.google.common.truth.Truth.assertThat
 import java.io.File
+import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class DexingArtifactTransformTest {
+@RunWith(Parameterized::class)
+class DexingArtifactTransformTest(private val enableBuildConfigAsBytecode: Boolean) {
+
+  companion object {
+    @JvmStatic @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}") fun data() = listOf(true, false)
+  }
 
   @Rule
   @JvmField
@@ -81,7 +89,10 @@ class DexingArtifactTransformTest {
     assertThat(result.tasks).containsAllIn(listOf(":mergeExtDexDebug", ":mergeDexDebug"))
     assertThat(result.tasks).doesNotContain(":mergeLibDexDebug")
     assertThat(result.tasks).doesNotContain(":mergeProjectDexDebug")
-    if (!project.getIntermediateFile(InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.getFolderName(), "debug", "BuildConfig.jar").exists()) {
+    if (enableBuildConfigAsBytecode) {
+      // The bytecode BuildConfig is only added to the compile classpath, so it is not packaged.
+      assertThatApk(project.getApk(GradleTestProject.ApkType.DEBUG)).doesNotContainClass("Lcom/example/test/BuildConfig;")
+    } else {
       assertThatApk(project.getApk(GradleTestProject.ApkType.DEBUG)).containsClass("Lcom/example/test/BuildConfig;")
     }
   }
@@ -99,7 +110,10 @@ class DexingArtifactTransformTest {
     val result = executor().run("assembleDebug")
     assertThat(result.tasks).containsAllIn(listOf(":mergeExtDexDebug", ":mergeProjectDexDebug", ":mergeLibDexDebug"))
     assertThat(result.tasks).doesNotContain(":mergeDexDebug")
-    if (!project.getIntermediateFile(InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.getFolderName(), "debug", "BuildConfig.jar").exists()) {
+    if (enableBuildConfigAsBytecode) {
+      // The bytecode BuildConfig is only added to the compile classpath, so it is not packaged.
+      assertThatApk(project.getApk(GradleTestProject.ApkType.DEBUG)).doesNotContainClass("Lcom/example/test/BuildConfig;")
+    } else {
       assertThatApk(project.getApk(GradleTestProject.ApkType.DEBUG)).containsClass("Lcom/example/test/BuildConfig;")
     }
   }
@@ -216,12 +230,15 @@ class DexingArtifactTransformTest {
           .trimIndent()
     )
 
-    project.executor().run("assembleDebug")
+    executor().run("assembleDebug")
     assertThatApk(project.getApk(GradleTestProject.ApkType.DEBUG)).containsClass("Ltest/A;")
   }
 
   @Test
   fun testDesugaringWithMinSdk24() {
+    // The dexing transforms only run, and log their names, in the first build that needs them in the Gradle user home that the tests
+    // share, so only check this for one value of the option.
+    assumeFalse(enableBuildConfigAsBytecode)
     project.buildFile.appendText(
       "\n" +
         """
@@ -250,7 +267,7 @@ dependencies {
 }
         """
     )
-    project.executor().run("mergeExtDexDebug")
+    executor().run("mergeExtDexDebug")
     val transformCacheDir = project.location.testLocation.gradleCacheDir
     assertThat(transformCacheDir.walk().filter { it.invariantSeparatorsPath.endsWith("library-1.0/library-1.0_dex/classes.dex") }.single())
       .exists()
@@ -267,5 +284,5 @@ dependencies {
       .exists()
   }
 
-  private fun executor() = project.executor()
+  private fun executor() = project.executor().with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
 }

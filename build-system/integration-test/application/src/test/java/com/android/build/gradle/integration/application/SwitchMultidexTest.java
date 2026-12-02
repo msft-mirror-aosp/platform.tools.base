@@ -26,7 +26,7 @@ import static org.junit.Assert.fail;
 import com.android.build.gradle.integration.common.fixture.GradleTestProject;
 import com.android.build.gradle.integration.common.fixture.app.HelloWorldApp;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
-import com.android.build.gradle.internal.scope.InternalArtifactType;
+import com.android.build.gradle.options.BooleanOption;
 import com.android.testutils.apk.Apk;
 import com.android.testutils.apk.Dex;
 
@@ -36,16 +36,28 @@ import com.google.common.collect.Sets;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /** Assemble tests for multiDex. */
+@RunWith(Parameterized.class)
 public class SwitchMultidexTest {
+
+    @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}")
+    public static Collection<Boolean> data() {
+        return Arrays.asList(true, false);
+    }
+
+    @Parameterized.Parameter public boolean enableBuildConfigAsBytecode;
 
     @Rule
     public GradleTestProject project =
@@ -104,6 +116,7 @@ public class SwitchMultidexTest {
         project.executor()
                 .withProperty("inject.minsdk", "19")
                 .withProperty("inject.multidex", "true")
+                .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
                 .run("assembleDebug");
         Apk debug = project.getApk("debug");
         assertTrue(debug.getMainDexFile().isPresent());
@@ -155,13 +168,17 @@ public class SwitchMultidexTest {
                                                 && !c.startsWith("Lorg/intellij/"))
                         .collect(java.util.stream.Collectors.toSet());
 
-        if (project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (enableBuildConfigAsBytecode) {
             assertThat(filteredSecondaryClasses)
                     .containsExactly(
                             "Landroidx/multidex/R;",
                             "Landroidx/multidex/BuildConfig;",
+                            "Landroidx/multidex/MultiDex$V14;",
+                            "Landroidx/multidex/MultiDex$V4;",
+                            "Landroidx/multidex/MultiDex$V14$JBMR2ElementConstructor;",
+                            "Landroidx/multidex/MultiDex$V14$ICSElementConstructor;",
+                            "Landroidx/multidex/MultiDex$V14$ElementConstructor;",
+                            "Landroidx/multidex/MultiDex$V14$JBMR11ElementConstructor;",
                             "Lcom/example/helloworld/A0;",
                             "Lcom/example/helloworld/A1;",
                             "Lcom/example/helloworld/R$id;",
@@ -193,6 +210,7 @@ public class SwitchMultidexTest {
         project.executor()
                 .withProperty("inject.minsdk", "21")
                 .withProperty("inject.multidex", "true")
+                .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
                 .run("assembleDebug");
 
         // Check no duplicate classes across the dex files
@@ -223,9 +241,7 @@ public class SwitchMultidexTest {
                                                 && !c.startsWith("Lorg/intellij/"))
                         .collect(java.util.stream.Collectors.toSet());
 
-        if (project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (enableBuildConfigAsBytecode) {
             assertThat(filteredClassToDexMapKeys)
                     .containsExactly(
                             "Lcom/example/helloworld/A0;",

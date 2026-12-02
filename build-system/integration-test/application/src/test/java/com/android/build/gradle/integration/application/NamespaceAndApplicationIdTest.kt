@@ -16,20 +16,32 @@
 
 package com.android.build.gradle.integration.application
 
+import com.android.build.gradle.integration.common.fixture.GradleTaskExecutor
+import com.android.build.gradle.integration.common.fixture.project.AndroidApplicationProject
 import com.android.build.gradle.integration.common.fixture.project.ApkSelector.Companion.ANDROIDTEST_DEBUG
 import com.android.build.gradle.integration.common.fixture.project.ApkSelector.Companion.DEBUG
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.truth.ScannerSubject
+import com.android.build.gradle.internal.scope.InternalArtifactType.COMPILE_BUILD_CONFIG_JAR
 import com.android.build.gradle.internal.scope.InternalArtifactType.JAVAC
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject.assertThat
+import com.android.testutils.truth.ZipFileSubject
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * This class provides test coverage for using custom values for namespace, testNamespace, applicationId, testApplicationId, and various
  * combinations of these.
  */
-class NamespaceAndApplicationIdTest {
+@RunWith(Parameterized::class)
+class NamespaceAndApplicationIdTest(private val enableBuildConfigAsBytecode: Boolean) {
+
+  companion object {
+    @JvmStatic @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}") fun data() = listOf(true, false)
+  }
 
   @get:Rule
   val rule = GradleRule.from {
@@ -136,20 +148,17 @@ class NamespaceAndApplicationIdTest {
     val build = rule.build
     val app = build.androidApplication()
 
-    build.executor.run("app:assembleDebug", "app:assembleAndroidTest")
+    executor().run("app:assembleDebug", "app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.app") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.app.test") }
-    assertThat(
-        app.resolve(JAVAC).resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/app/test/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/app/test")
   }
 
   @Test
   fun testDefaultForTestModule() {
     val build = rule.build
-    build.executor.run(":test:assembleDebug")
+    executor().run(":test:assembleDebug")
     build.androidTest().assertApk(DEBUG) { applicationId().isEqualTo("com.example.test") }
   }
 
@@ -158,14 +167,11 @@ class NamespaceAndApplicationIdTest {
     val build = rule.build { androidApplication { android.defaultConfig.applicationId = "com.example.applicationId" } }
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.applicationId") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.applicationId.test") }
-    assertThat(
-        app.resolve(JAVAC).resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/app/test/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/app/test")
   }
 
   @Test
@@ -173,14 +179,11 @@ class NamespaceAndApplicationIdTest {
     val build = rule.build { androidApplication { android.defaultConfig.testApplicationId = "com.example.testApplicationId" } }
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.app") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.testApplicationId") }
-    assertThat(
-        app.resolve(JAVAC).resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/app/test/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/app/test")
   }
 
   @Test
@@ -197,15 +200,12 @@ class NamespaceAndApplicationIdTest {
     }
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.applicationId") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.testApplicationId") }
 
-    assertThat(
-        app.resolve(JAVAC).resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/app/test/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/app/test")
   }
 
   @Test
@@ -227,16 +227,11 @@ class NamespaceAndApplicationIdTest {
     }
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.namespace") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.namespace.test") }
-    assertThat(
-        app
-          .resolve(JAVAC)
-          .resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/namespace/test/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/namespace/test")
   }
 
   @Test
@@ -253,7 +248,7 @@ class NamespaceAndApplicationIdTest {
       }
     }
 
-    build.executor.run(":test:assembleDebug")
+    executor().run(":test:assembleDebug")
     build.androidTest().assertApk(DEBUG) { applicationId().isEqualTo("com.example.namespace") }
   }
 
@@ -271,16 +266,11 @@ class NamespaceAndApplicationIdTest {
     }
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.app") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.app.test") }
-    assertThat(
-        app
-          .resolve(JAVAC)
-          .resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/testNamespace/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/testNamespace")
   }
 
   @Test
@@ -306,16 +296,11 @@ class NamespaceAndApplicationIdTest {
     }
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.namespace") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.namespace.test") }
-    assertThat(
-        app
-          .resolve(JAVAC)
-          .resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/testNamespace/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/testNamespace")
   }
 
   @Test
@@ -346,21 +331,16 @@ class NamespaceAndApplicationIdTest {
 
     val app = build.androidApplication()
 
-    build.executor.run(":app:assembleDebug", ":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug", ":app:assembleAndroidTest")
 
     app.assertApk(DEBUG) { applicationId().isEqualTo("com.example.applicationId") }
     app.assertApk(ANDROIDTEST_DEBUG) { applicationId().isEqualTo("com.example.testApplicationId") }
-    assertThat(
-        app
-          .resolve(JAVAC)
-          .resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/com/example/testNamespace/BuildConfig.class")
-      )
-      .isFile()
+    assertAndroidTestBuildConfigClass(app, "com/example/testNamespace")
   }
 
   @Test
   fun testErrorWhenTestNamespaceEqualsNamespace() {
-    val build = rule.build {
+    rule.build {
       androidApplication {
         android {
           namespace = "com.example.app"
@@ -370,9 +350,26 @@ class NamespaceAndApplicationIdTest {
     }
 
     // We don't expect an error if not building a test component
-    build.executor.run(":app:assembleDebug")
-    val result = build.executor.expectFailure().run(":app:assembleAndroidTest")
+    executor().run(":app:assembleDebug")
+    val result = executor().expectFailure().run(":app:assembleAndroidTest")
     ScannerSubject.assertThat(result.stderr)
       .contains("namespace and testNamespace have the same value (\"com.example.app\"), which is not allowed.")
   }
+
+  /** Asserts that the BuildConfig class of the android test component of [app] was generated in the package at [packagePath]. */
+  private fun assertAndroidTestBuildConfigClass(app: AndroidApplicationProject, packagePath: String) {
+    if (enableBuildConfigAsBytecode) {
+      ZipFileSubject.assertThat(
+        app.resolve(COMPILE_BUILD_CONFIG_JAR).resolve("debugAndroidTest/generateDebugAndroidTestBuildConfig/BuildConfig.jar")
+      ) {
+        it.contains("$packagePath/BuildConfig.class")
+      }
+    } else {
+      assertThat(app.resolve(JAVAC).resolve("debugAndroidTest/compileDebugAndroidTestJavaWithJavac/classes/$packagePath/BuildConfig.class"))
+        .isFile()
+    }
+  }
+
+  private fun executor(): GradleTaskExecutor =
+    rule.build.executor.with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
 }

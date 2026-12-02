@@ -29,6 +29,7 @@ import com.android.build.gradle.integration.common.fixture.app.HelloWorldApp;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
 import com.android.build.gradle.internal.scope.ArtifactTypeUtil;
 import com.android.build.gradle.internal.scope.InternalArtifactType;
+import com.android.build.gradle.options.BooleanOption;
 import com.android.build.gradle.options.IntegerOption;
 import com.android.testutils.TestUtils;
 import com.android.testutils.apk.Dex;
@@ -42,6 +43,8 @@ import com.google.common.hash.Hashing;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
 import java.io.File;
 import java.io.IOException;
@@ -49,6 +52,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +62,15 @@ import java.util.stream.Stream;
 
 /** Tests for incremental dexing using dex archives. */
 @SuppressWarnings("OptionalGetWithoutIsPresent")
+@RunWith(Parameterized.class)
 public class DexArchivesTest {
+
+    @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}")
+    public static Collection<Boolean> data() {
+        return Arrays.asList(true, false);
+    }
+
+    @Parameterized.Parameter public boolean enableBuildConfigAsBytecode;
 
     @Rule
     public GradleTestProject project =
@@ -75,7 +87,7 @@ public class DexArchivesTest {
 
     @Test
     public void testInitialBuild() throws Exception {
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
 
         checkIntermediaryDexArchives(getInitialFolderDexEntries(), getInitialJarDexClasses());
 
@@ -89,25 +101,23 @@ public class DexArchivesTest {
 
     @Test
     public void testChangingExistingFile() throws Exception {
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
         TestFileUtils.addMethod(
                 FileUtils.join(project.getMainSrcDir(), "com/example/helloworld/HelloWorld.java"),
                 "\npublic void addedMethod() {}");
 
-        if (!project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (!enableBuildConfigAsBytecode) {
             long created = FileUtils.find(builderDir(), "BuildConfig.dex").get().lastModified();
 
             TestUtils.waitForFileSystemTick();
-            project.executor().run("assembleDebug");
+            executor().run("assembleDebug");
 
             assertThat(FileUtils.find(builderDir(), "BuildConfig.dex").get())
                     .wasModifiedAt(created);
             assertThat(FileUtils.find(builderDir(), "HelloWorld.dex").get().lastModified())
                     .isGreaterThan(created);
         } else {
-            project.executor().run("assembleDebug");
+            executor().run("assembleDebug");
         }
 
         Dex mainDex = project.getApk(GradleTestProject.ApkType.DEBUG).getMainDexFile().get();
@@ -120,21 +130,19 @@ public class DexArchivesTest {
 
     @Test
     public void testAddingFile() throws Exception {
-        project.executor().run("assembleDebug");
-        if (!project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        executor().run("assembleDebug");
+        if (!enableBuildConfigAsBytecode) {
             long created = FileUtils.find(builderDir(), "BuildConfig.dex").get().lastModified();
 
             addNewClass();
             TestUtils.waitForFileSystemTick();
-            project.executor().run("assembleDebug");
+            executor().run("assembleDebug");
             assertThat(FileUtils.find(builderDir(), "BuildConfig.dex").get())
                     .wasModifiedAt(created);
         } else {
             addNewClass();
             TestUtils.waitForFileSystemTick();
-            project.executor().run("assembleDebug");
+            executor().run("assembleDebug");
         }
         List<String> dexEntries = Lists.newArrayList("NewClass.dex");
         dexEntries.addAll(getInitialFolderDexEntries());
@@ -152,12 +160,12 @@ public class DexArchivesTest {
         File srcToRemove =
                 FileUtils.join(project.getMainSrcDir(), "com/example/helloworld/ToRemove.java");
         Files.write(srcToRemove.toPath(), newClass.getBytes(Charsets.UTF_8));
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
 
         assertThat(FileUtils.find(builderDir(), "ToRemove.dex").get()).exists();
 
         srcToRemove.delete();
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
 
         checkIntermediaryDexArchives(getInitialFolderDexEntries(), getInitialJarDexClasses());
         assertThat(project.getApk(GradleTestProject.ApkType.DEBUG).getMainDexFile().get())
@@ -166,9 +174,7 @@ public class DexArchivesTest {
 
     @Test
     public void testForReleaseVariants() throws IOException, InterruptedException {
-        GradleBuildResult result =
-                project.executor()
-                        .run("assembleRelease");
+        GradleBuildResult result = executor().run("assembleRelease");
 
         result.assertTask(":dexBuilderRelease").didWork();
         result.assertTask(":mergeDexRelease").didWork();
@@ -186,7 +192,7 @@ public class DexArchivesTest {
                     + "dependencies { implementation ('org.jdeferred:jdeferred-android-aar:1.2.2')"
                     + " {   transitive = false } }");
 
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
 
         // Minor version update
         TestFileUtils.appendToFile(
@@ -194,12 +200,12 @@ public class DexArchivesTest {
                 "\n"
                     + "dependencies { implementation ('org.jdeferred:jdeferred-android-aar:1.2.3')"
                     + " {   transitive = false } }");
-        project.executor().run("assembleDebug");
+        executor().run("assembleDebug");
     }
 
     @Test
     public void testWithCacheDoesNotLoadLocalState() throws IOException, InterruptedException {
-        GradleTaskExecutor executor = project.executor().withArgument("--build-cache");
+        GradleTaskExecutor executor = executor().withArgument("--build-cache");
 
         executor.run("assembleDebug");
         File inputJarHashes =
@@ -219,7 +225,7 @@ public class DexArchivesTest {
     @Test
     public void testDexingBucketsImpactOnCaching() throws IOException, InterruptedException {
         // 1st build to cache
-        GradleTaskExecutor executor = project.executor().withArgument("--build-cache");
+        GradleTaskExecutor executor = executor().withArgument("--build-cache");
 
         executor.with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
         File previousRunDexBuckets =
@@ -238,9 +244,7 @@ public class DexArchivesTest {
         result.assertTask(":dexBuilderDebug").wasFromCache();
 
         // 3rd build adds a source file
-        if (!project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (!enableBuildConfigAsBytecode) {
             long initialBuildTimestamp =
                     FileUtils.find(builderDir(), "BuildConfig.dex").get().lastModified();
             addNewClass();
@@ -256,7 +260,7 @@ public class DexArchivesTest {
     @Test
     public void testDexArchiveOutputsIndependentOfNumberOfBuckets()
             throws IOException, InterruptedException {
-        project.executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
+        executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
         Map<String, String> outputsWith1Bucket = snapshotDirectory(builderDir());
         List<String> outputJars =
                 outputsWith1Bucket.keySet().stream()
@@ -265,9 +269,9 @@ public class DexArchivesTest {
         assertThat(outputJars).hasSize(1);
         assertThat(outputJars.get(0)).doesNotContain("_");
 
-        project.executor().run("clean");
+        executor().run("clean");
 
-        project.executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 3).run("assembleDebug");
+        executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 3).run("assembleDebug");
         Map<String, String> outputsWith3Buckets = snapshotDirectory(builderDir());
 
         assertThat(outputsWith3Buckets).isEqualTo(outputsWith1Bucket);
@@ -276,7 +280,7 @@ public class DexArchivesTest {
     @Test
     public void testMergeDexCacheHitAcrossDifferentBucketCounts()
             throws IOException, InterruptedException {
-        GradleTaskExecutor executor = project.executor().withArgument("--build-cache");
+        GradleTaskExecutor executor = executor().withArgument("--build-cache");
 
         executor.with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
         executor.run("clean");
@@ -292,17 +296,15 @@ public class DexArchivesTest {
 
     @Test
     public void testIncrementalRunWithChangedBuckets() throws IOException, InterruptedException {
-        project.executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
+        executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 1).run("assembleDebug");
 
-        if (!project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (!enableBuildConfigAsBytecode) {
             addNewClass();
             long initialBuildTimestamp =
                     FileUtils.find(builderDir(), "BuildConfig.dex").get().lastModified();
 
             TestUtils.waitForFileSystemTick();
-            project.executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 2).run("assembleDebug");
+            executor().with(IntegerOption.DEXING_NUMBER_OF_BUCKETS, 2).run("assembleDebug");
             assertThat(FileUtils.find(builderDir(), "BuildConfig.dex").get().lastModified())
                     .isGreaterThan(initialBuildTimestamp);
             assertThat(FileUtils.find(builderDir(), "NewClass.dex").get().lastModified())
@@ -358,9 +360,7 @@ public class DexArchivesTest {
 
     @NonNull
     private List<String> getInitialFolderDexEntries() {
-        if (project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (enableBuildConfigAsBytecode) {
             return Lists.newArrayList("HelloWorld.dex");
         } else {
             return Lists.newArrayList("BuildConfig.dex", "HelloWorld.dex");
@@ -378,9 +378,7 @@ public class DexArchivesTest {
 
     @NonNull
     private List<String> getApkDexClasses() {
-        if (project.getIntermediateFile(
-                        InternalArtifactType.COMPILE_BUILD_CONFIG_JAR.INSTANCE.getFolderName())
-                .exists()) {
+        if (enableBuildConfigAsBytecode) {
             return Lists.newArrayList(
                     "Lcom/example/helloworld/HelloWorld;",
                     "Lcom/example/helloworld/R;",
@@ -404,6 +402,11 @@ public class DexArchivesTest {
                 ArtifactTypeUtil.getOutputDir(
                         InternalArtifactType.PROJECT_DEX_ARCHIVE.INSTANCE, project.getBuildDir()),
                 "debug/dexBuilderDebug/out");
+    }
+
+    private GradleTaskExecutor executor() {
+        return project.executor()
+                .with(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode);
     }
 
     private void addNewClass() throws IOException {
