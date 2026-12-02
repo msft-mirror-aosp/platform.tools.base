@@ -20,6 +20,7 @@ import com.android.tools.uicheck.PreviewComponentTree
 import com.android.tools.uicheck.checks.atf.DuplicateClickableBoundsCheck
 import com.android.tools.uicheck.checks.atf.DuplicateSpeakableTextCheck
 import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
+import com.android.tools.uicheck.checks.atf.ImageContrastCheck
 import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
 import com.android.tools.uicheck.checks.atf.SpeakableTextPresentCheck
 import com.android.tools.uicheck.checks.atf.TextContrastCheck
@@ -43,6 +44,7 @@ object UiCheckAnalyzer {
       RedundantDescriptionCheck,
       SpeakableTextPresentCheck,
       TextContrastCheck,
+      ImageContrastCheck,
     )
 
   /** Checks for phones, foldables, tablets and desktops, which don't apply to Wear OS. */

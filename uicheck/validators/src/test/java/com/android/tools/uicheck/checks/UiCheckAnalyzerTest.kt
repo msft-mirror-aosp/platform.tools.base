@@ -602,7 +602,7 @@ class UiCheckAnalyzerTest {
     assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
   }
 
-  /** A 200x200 preview with faint text. */
+  /** A 200x200 preview with faint text and a low-contrast non-decorative icon. */
   private val contrastScreen =
     tree(
       methodFqn = "com.example.AppKt.ContrastPreview",
@@ -622,7 +622,14 @@ class UiCheckAnalyzerTest {
                   bounds(30, 40, 120, 60),
                   sourceLoc("ContrastScreen.kt", 14, PACKAGE),
                   semantics = mapOf("text" to "Faint Label"),
-                )
+                ),
+                node(
+                  "Icon",
+                  bounds(130, 40, 170, 80),
+                  sourceLoc("ContrastScreen.kt", 20, PACKAGE),
+                  children =
+                    listOf(node("Box", bounds(130, 40, 170, 80), semantics = mapOf("role" to "Image", "contentDescription" to "Status"))),
+                ),
               ),
           )
         ),
@@ -630,7 +637,7 @@ class UiCheckAnalyzerTest {
 
   private val contrastUserCode = UserCodeFilter(listOf(ProjectSourceFile("ContrastScreen.kt", PACKAGE)))
 
-  /** Builds a white [size]x[size] image with light gray (`#CCCCCC`) text glyphs, scaled from the 200x200 layout. */
+  /** Builds a white [size]x[size] image with light gray (`#CCCCCC`) text and icon glyphs, scaled from the 200x200 layout. */
   private fun contrastImage(size: Int): BufferedImage {
     val scale = size / 200.0
     return BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).apply {
@@ -638,13 +645,16 @@ class UiCheckAnalyzerTest {
       for (y in (44 * scale).toInt() until (56 * scale).toInt()) for (x in (40 * scale).toInt() until (110 * scale).toInt()) {
         setRGB(x, y, 0xFFCCCCCC.toInt())
       }
+      for (y in (50 * scale).toInt() until (70 * scale).toInt()) for (x in (140 * scale).toInt() until (160 * scale).toInt()) {
+        setRGB(x, y, 0xFFCCCCCC.toInt())
+      }
     }
   }
 
-  /** Verifies that text contrast checks run on full-scale, downscaled, and Wear OS renders. */
+  /** Verifies that text and image contrast checks run on full-scale, downscaled, and Wear OS renders. */
   @Test
   fun runsContrastChecks() {
-    val expected = mapOf("Insufficient text color contrast ratio" to 14)
+    val expected = mapOf("Insufficient text color contrast ratio" to 14, "Insufficient image color contrast ratio" to 20)
     for ((size, isWear) in listOf(200 to false, 100 to false, 200 to true)) {
       val snapshot =
         UiCheckAnalyzer.analyze(
@@ -694,6 +704,15 @@ class UiCheckAnalyzerTest {
                       sourceLoc("ContrastScreen.kt", 18, PACKAGE),
                       semantics = mapOf("text" to "Faint Bottom"),
                     ),
+                    node(
+                      "Icon",
+                      bounds(130, 162, 170, 188),
+                      sourceLoc("ContrastScreen.kt", 20, PACKAGE),
+                      children =
+                        listOf(
+                          node("Box", bounds(130, 162, 170, 188), semantics = mapOf("role" to "Image", "contentDescription" to "Status"))
+                        ),
+                    ),
                   ),
               )
             ),
@@ -705,6 +724,7 @@ class UiCheckAnalyzerTest {
         for (y in 0 until 200) for (x in 0 until 200) setRGB(x, y, 0xFFFFFFFF.toInt())
         for (y in 44 until 56) for (x in 40 until 110) setRGB(x, y, 0xFFCCCCCC.toInt())
         for (y in 168 until 182) for (x in 40 until 110) setRGB(x, y, 0xFFCCCCCC.toInt())
+        for (y in 168 until 182) for (x in 140 until 160) setRGB(x, y, 0xFFCCCCCC.toInt())
       }
     val fullSnapshot =
       UiCheckAnalyzer.analyze(
@@ -716,10 +736,15 @@ class UiCheckAnalyzerTest {
       )
     assertEquals(200, fullSnapshot.screenHeightPx)
     assertEquals(
-      listOf(14, 18),
+      listOf(
+        "Insufficient text color contrast ratio" to 14,
+        "Insufficient text color contrast ratio" to 18,
+        "Insufficient image color contrast ratio" to 20,
+      ),
       fullSnapshot.issues
-        .filter { it.errorType == VisualLintErrorType.ATF && it.message == "Insufficient text color contrast ratio" }
-        .map { it.sourceLocation?.lineNumber },
+        .filter { it.errorType == VisualLintErrorType.ATF }
+        .map { it.message to it.sourceLocation?.lineNumber }
+        .sortedBy { it.second },
     )
 
     val downscaledImage = contrastImage(100)
