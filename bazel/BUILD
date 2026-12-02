@@ -430,6 +430,13 @@ coverage_java_test(
 java_binary(
     name = "BazelLintWrapper",
     srcs = ["src/com/android/tools/binaries/BazelLintWrapper.java"],
+    jvm_flags = [
+        # TODO(b/592746994): Remove this workaround once JBR 25 includes the C2 JIT
+        # fix (b/584558345) for the SIGSEGV in PhaseMacroExpand::expand_subtypecheck_node
+        # -> PhaseIterGVN::add_users_to_worklist when compiling getContainingJvmClassName.
+        "-XX:CompileCommand=quiet",
+        "-XX:CompileCommand=exclude,org/jetbrains/kotlin/analysis/api/fir/components/KaFirJavaInteroperabilityComponent.getContainingJvmClassName",
+    ],
     main_class = "com.android.tools.binaries.BazelLintWrapper",
     visibility = ["//visibility:public"],
     deps = [
