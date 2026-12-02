@@ -663,6 +663,41 @@ public final class PostValidatorTest {
     }
 
     @Test
+    public void testUsesSdkFirst_withLeadingCommentAsFirstChild()
+            throws ParserConfigurationException, SAXException, IOException {
+
+        // No whitespace between <manifest> and the comment, so the comment is the first child.
+        String input =
+                ""
+                        + "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.example.lib3\">"
+                        + "<!-- with comments ! --><uses-sdk minSdkVersion=\"14\"/>\n"
+                        + "    <activity android:name=\"activityOne\"/>\n"
+                        + "    <application android:label=\"@string/lib_name\" />\n"
+                        + "\n"
+                        + "</manifest>";
+
+        XmlDocument xmlDocument =
+                loadXmlDoc(
+                        TestUtils.sourceFile(
+                                getClass(), "testUsesSdkFirst_withLeadingCommentAsFirstChild"),
+                        input);
+
+        MergingReport.Builder mergingReportBuilder = new MergingReport.Builder(mILogger);
+        PostValidator.validate(xmlDocument, mergingReportBuilder, ImmutableList.of());
+        // ensure the comment is still the first child, immediately followed by uses-sdk.
+        Node firstChild = xmlDocument.getRootNode().getXml().getFirstChild();
+        assertEquals(Node.COMMENT_NODE, firstChild.getNodeType());
+        Node usesSdk = firstChild.getNextSibling();
+        assertEquals(Node.ELEMENT_NODE, usesSdk.getNodeType());
+        OrphanXmlElement xmlElement =
+                new OrphanXmlElement((Element) usesSdk, xmlDocument.getModel());
+        assertEquals(ManifestModel.NodeTypes.USES_SDK, xmlElement.getType());
+    }
+
+    @Test
     public void testUsesSdkValidOrder()
             throws ParserConfigurationException, SAXException, IOException {
 

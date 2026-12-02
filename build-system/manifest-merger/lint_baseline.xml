@@ -4,50 +4,6 @@
     <issue
         id="DefaultLocale"
         message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="                            String.format("
-        errorLine2="                            ^">
-        <location
-            file="src/main/java/com/android/manifmerger/PostValidator.java"
-            line="262"
-            column="29"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="                            String.format("
-        errorLine2="                            ^">
-        <location
-            file="src/main/java/com/android/manifmerger/PostValidator.java"
-            line="278"
-            column="29"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="                                String.format("
-        errorLine2="                                ^">
-        <location
-            file="src/main/java/com/android/manifmerger/PostValidator.java"
-            line="313"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
-        errorLine1="                                String.format("
-        errorLine2="                                ^">
-        <location
-            file="src/main/java/com/android/manifmerger/PostValidator.java"
-            line="329"
-            column="33"/>
-    </issue>
-
-    <issue
-        id="DefaultLocale"
-        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
         errorLine1="                                String.format("
         errorLine2="                                ^">
         <location

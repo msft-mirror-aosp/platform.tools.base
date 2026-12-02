@@ -27,11 +27,13 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -65,12 +67,9 @@ public class PostValidator {
         Preconditions.checkNotNull(mergingReport);
         enforceAndroidNamespaceDeclaration(xmlDocument);
         reOrderElements(xmlDocument.getRootNode());
-        validate(
-                xmlDocument.getRootNode(),
-                mergingReport.getActionRecorder().build(),
-                mergingReport,
-                optionalFeatures);
-        checkOnlyOneUsesSdk(xmlDocument, mergingReport);
+        Actions actions = mergingReport.getActionRecorder().build();
+        validate(xmlDocument.getRootNode(), actions, mergingReport, optionalFeatures);
+        checkOnlyOneUsesSdk(xmlDocument, actions, mergingReport);
     }
 
     /**
@@ -160,25 +159,8 @@ public class PostValidator {
             XmlElement activity = element.get();
 
             // move the activity-alias to after the activity
-            Node nextSibling = activity.getXml().getNextSibling();
-
-            // move the activity-alias's comments if any.
-            List<Node> comments = XmlElement.getLeadingComments(activityAlias.getXml());
-
-            if (!comments.isEmpty() && !comments.get(0).equals(nextSibling)) {
-                for (Node comment : comments) {
-                    applicationElement.removeChild(comment);
-                    applicationElement.insertBefore(comment, nextSibling);
-                }
-            }
-
-            // move the activity-alias element if neither it or its comments immediately follow the
-            // target activity.
-            if (!activityAlias.getXml().equals(nextSibling)
-                    && !(!comments.isEmpty() && comments.get(0).equals(nextSibling))) {
-                applicationElement.removeChild(activityAlias);
-                applicationElement.insertBefore(activityAlias, nextSibling);
-            }
+            moveWithLeadingComments(
+                    applicationElement, activityAlias, activity.getXml().getNextSibling());
         }
     }
 
@@ -195,18 +177,7 @@ public class PostValidator {
         if (!element.isPresent()) {
             return;
         }
-        XmlElement applicationElement = element.get();
-
-        List<Node> comments = XmlElement.getLeadingComments(applicationElement.getXml());
-
-        // move the application's comments if any.
-        for (Node comment : comments) {
-            xmlElement.removeChild(comment);
-            xmlElement.appendChild(comment);
-        }
-        // remove the application element and add it back, it will be automatically placed last.
-        xmlElement.removeChild(applicationElement);
-        xmlElement.appendChild(applicationElement);
+        moveWithLeadingComments(xmlElement, element.get(), null);
     }
 
     /**
@@ -222,24 +193,27 @@ public class PostValidator {
         if (!element.isPresent()) {
             return;
         }
+        moveWithLeadingComments(xmlElement, element.get(), xmlElement.getXml().getFirstChild());
+    }
 
-        XmlElement usesSdk = element.get();
-        Node firstChild = xmlElement.getXml().getFirstChild();
-        // already the first element ?
-        if (firstChild == usesSdk.getXml()) {
+    /**
+     * Moves {@code child} and its leading comments within {@code parent} to immediately before
+     * {@code before}, or to the end of {@code parent} if {@code before} is {@code null}.
+     */
+    private static void moveWithLeadingComments(
+            @NotNull XmlElement parent, @NotNull XmlElement child, @Nullable Node before) {
+        List<Node> comments = XmlElement.getLeadingComments(child.getXml());
+        if (before != null
+                && (before.equals(child.getXml())
+                        || (!comments.isEmpty() && before.equals(comments.get(0))))) {
             return;
         }
-
-        List<Node> comments = XmlElement.getLeadingComments(usesSdk.getXml());
-
-        // move the application's comments if any.
         for (Node comment : comments) {
-            xmlElement.removeChild(comment);
-            xmlElement.insertBefore(comment, firstChild);
+            parent.removeChild(comment);
+            parent.insertBefore(comment, before);
         }
-        // remove the application element and add it back, it will be automatically placed last.
-        xmlElement.removeChild(usesSdk);
-        xmlElement.insertBefore(usesSdk, firstChild);
+        parent.removeChild(child);
+        parent.insertBefore(child, before);
     }
 
     /**
@@ -265,15 +239,11 @@ public class PostValidator {
                 if (!ignoreWarning
                         && !optionalFeatures.contains(DISABLE_REPLACE_WARNING)
                         && !isNodeOperationPresent(xmlElement, actions, ActionType.REJECTED)) {
-                    mergingReport.addMessage(
+                    warnNoOtherDeclaration(
+                            mergingReport,
                             xmlElement,
-                            MergingReport.Record.Severity.WARNING,
-                            String.format(
-                                    "%1$s was tagged at %2$s:%3$d to replace another declaration "
-                                            + "but no other declaration present",
-                                    xmlElement.getId(),
-                                    xmlElement.getDocument().getSourceFile().print(true),
-                                    xmlElement.getPosition().getStartLine() + 1));
+                            xmlElement.getId().toString(),
+                            "replace another declaration");
                 }
                 break;
             case REMOVE:
@@ -281,15 +251,11 @@ public class PostValidator {
                 // we should find at least one rejected twin.
                 if (!ignoreWarning
                         && !isNodeOperationPresent(xmlElement, actions, ActionType.REJECTED)) {
-                    mergingReport.addMessage(
+                    warnNoOtherDeclaration(
+                            mergingReport,
                             xmlElement,
-                            MergingReport.Record.Severity.WARNING,
-                            String.format(
-                                    "%1$s was tagged at %2$s:%3$d to remove other declarations "
-                                            + "but no other declaration present",
-                                    xmlElement.getId(),
-                                    xmlElement.getDocument().getSourceFile().print(true),
-                                    xmlElement.getPosition().getStartLine() + 1));
+                            xmlElement.getId().toString(),
+                            "remove other declarations");
                 }
                 break;
         }
@@ -317,16 +283,11 @@ public class PostValidator {
                     if (!ignoreWarning
                             && !isAttributeOperationPresent(
                                     xmlElement, attributeOperation, actions, ActionType.REJECTED)) {
-                        mergingReport.addMessage(
+                        warnNoOtherDeclaration(
+                                mergingReport,
                                 xmlElement,
-                                MergingReport.Record.Severity.WARNING,
-                                String.format(
-                                        "%1$s@%2$s was tagged at %3$s:%4$d to remove other"
-                                                + " declarations but no other declaration present",
-                                        xmlElement.getId(),
-                                        attributeOperation.getKey(),
-                                        xmlElement.getDocument().getSourceFile().print(true),
-                                        xmlElement.getPosition().getStartLine() + 1));
+                                xmlElement.getId() + "@" + attributeOperation.getKey(),
+                                "remove other declarations");
                     }
                     break;
                 case REPLACE:
@@ -334,21 +295,32 @@ public class PostValidator {
                             && !optionalFeatures.contains(DISABLE_REPLACE_WARNING)
                             && !isAttributeOperationPresent(
                                     xmlElement, attributeOperation, actions, ActionType.REJECTED)) {
-                        mergingReport.addMessage(
+                        warnNoOtherDeclaration(
+                                mergingReport,
                                 xmlElement,
-                                MergingReport.Record.Severity.WARNING,
-                                String.format(
-                                        "%1$s@%2$s was tagged at %3$s:%4$d to replace other"
-                                                + " declarations but no other declaration present",
-                                        xmlElement.getId(),
-                                        attributeOperation.getKey(),
-                                        xmlElement.getDocument().getSourceFile().print(true),
-                                        xmlElement.getPosition().getStartLine() + 1));
+                                xmlElement.getId() + "@" + attributeOperation.getKey(),
+                                "replace other declarations");
                     }
                     break;
             }
         }
+    }
 
+    private static void warnNoOtherDeclaration(
+            @NotNull MergingReport.Builder mergingReport,
+            @NotNull XmlElement xmlElement,
+            @NotNull String target,
+            @NotNull String actionDescription) {
+        mergingReport.addMessage(
+                xmlElement,
+                MergingReport.Record.Severity.WARNING,
+                String.format(
+                        Locale.US,
+                        "%1$s was tagged at %2$s:%3$d to %4$s but no other declaration present",
+                        target,
+                        xmlElement.getDocument().getSourceFile().print(true),
+                        xmlElement.getPosition().getStartLine() + 1,
+                        actionDescription));
     }
 
     /**
@@ -433,10 +405,11 @@ public class PostValidator {
     }
 
     private static void checkOnlyOneUsesSdk(
-            @NotNull XmlDocument manifest, @NotNull MergingReport.Builder mergingReport) {
+            @NotNull XmlDocument manifest,
+            @NotNull Actions actions,
+            @NotNull MergingReport.Builder mergingReport) {
         XmlElement root = manifest.getRootNode();
         Preconditions.checkNotNull(root);
-        var actions = mergingReport.build().getActions();
         // Ignore uses-sdk elements with feature flag attribute. This may result in multiple
         // definitions of uses-sdk when feature flags are resolved which should be validated
         // by AAPT and not manifest-merger.
