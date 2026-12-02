@@ -192,7 +192,7 @@ constructor(
     const val BACKUP_TEST_ENGINE_ID = "junit-jupiter"
 
     /** Default fallback version for the AndroidX backup testing framework artifacts. */
-    const val DEFAULT_BACKUP_VERSION = "1.0.0-alpha03"
+    const val DEFAULT_BACKUP_VERSION = "1.0.0-alpha05"
 
     /** Engine input property recording the configured backup test library version for suite environment reporting. */
     const val TEST_LIBRARY_VERSION_PROPERTY = TestSuiteTestTask.KEY_INPUT_TEST_LIBRARY_VERSION
