@@ -34,8 +34,10 @@ if [[ -n "${BUILD_NUMBER}" ]]; then
     # local repo contents cache has no cross-build benefit.
     echo "common --repo_contents_cache=" >> ci.bazelrc
     if [[ -n "${TMPDIR}" ]]; then
+      # Set only --output_user_root so Bazel places output_base under it and
+      # LinuxSandboxedSpawnRunner's hermetic /tmp bind-mount of output_base also
+      # covers install_base (external/bazel_tools symlink target; b/593147409).
       echo "startup --output_user_root=${TMPDIR%/}/bazel_user_root" >> ci.bazelrc
-      echo "startup --output_base=${TMPDIR%/}/bazel_out" >> ci.bazelrc
     fi
   fi
 fi

@@ -140,9 +140,13 @@ def make_build_env(
     # If INCREMENTAL_BUILD is set, bazel/ci and bazel/ci.cmd will set the
     # startup options in ci.bazelrc. If INCREMENTAL_BUILD is not set,
     # then TMPDIR is used for Bazel outputs to avoid disk space issues.
+    # Set only --output_user_root (not --output_base) so Bazel defaults
+    # output_base to a subdirectory of output_user_root; placing them in
+    # separate top-level children of /tmp breaks LinuxSandboxedSpawnRunner's
+    # hermetic /tmp bind-mount, which mounts only output_base and omits
+    # install_base (external/bazel_tools symlink target; b/593147409).
     startup_options.extend([
         f"--output_user_root={os.path.join(tmp_dir, 'bazel_user_root')}",
-        f"--output_base={os.path.join(tmp_dir, 'bazel_out')}",
     ])
 
   return BuildEnv(
