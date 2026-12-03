@@ -119,6 +119,9 @@ constructor(
   override val dataBinding: DataBindingOptions
     get() = publicExtensionImpl.dataBinding
 
+  override val viewBinding: ViewBindingOptionsImpl
+    get() = publicExtensionImpl.viewBinding
+
   override val packagingOptions: PackagingOptions
     get() = publicExtensionImpl.packagingOptions
 

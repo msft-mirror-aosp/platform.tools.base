@@ -6,8 +6,8 @@ KOTLIN_VERSION_AGP_COMPILES_AGAINST = "2.2.10"
 
 # Default Kotlin Gradle plugin version recommended/applied by AGP (published via Gradle 'prefer'
 # constraint).
-KOTLIN_VERSION_AGP_DEFAULTS_TO = "2.4.20"
+KOTLIN_VERSION_AGP_DEFAULTS_TO = "2.5.0"
 
 # Kotlin Gradle plugin version used by Gradle (tools/buildSrc) to compile and build AGP itself
 # (decoupled per b/574329887). Bazel uses its own kotlinc prebuilt.
-KGP_VERSION_USED_TO_COMPILE_AGP = "2.4.20"
+KGP_VERSION_USED_TO_COMPILE_AGP = "2.5.0"

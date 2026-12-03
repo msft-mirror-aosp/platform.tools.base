@@ -308,7 +308,7 @@ public class ProfilerToBenchmarkAdapter {
             // transform spans.
             gradleBuildProfileSpan ->
                     gradleBuildProfileSpan.getType() == ExecutionType.TASK_EXECUTION
-                            && gradleBuildProfileSpan.getTask() != null
+                            && gradleBuildProfileSpan.hasTask()
                             && gradleBuildProfileSpan.getTask().getType() != 65;
 
     private static final Predicate<GradleBuildProfileSpan> isConfiguration =

@@ -59,7 +59,7 @@ class SetupConfigureActionTest {
     }
   }
 
-  fun <T> assertNoModify(property: Property<T>, value: T) {
+  fun <T : Any> assertNoModify(property: Property<T>, value: T) {
     val error = assertThrows(IllegalStateException::class.java) { property.set(value) }
     assertThat(error.message).isEqualTo("The value for ${property.toString()} cannot be changed any further.")
   }

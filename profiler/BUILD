@@ -1,4 +1,4 @@
-load("//tools/base/bazel:proto.bzl", "cc_grpc_proto_library", "java_proto_library")
+load("//tools/base/bazel:proto.bzl", "PROTOC_VERSION", "cc_grpc_proto_library", "java_proto_library")
 load("//tools/base/bazel:utils.bzl", "java_jarjar")
 
 package(default_visibility = ["//visibility:public"])
@@ -9,6 +9,9 @@ package(default_visibility = ["//visibility:public"])
 java_proto_library(
     name = "perfetto_config_java_proto",
     srcs = ["@perfetto//:protos/perfetto/config/perfetto_config.proto"],
+    proto_java_runtime_library = [
+        "@//prebuilts/tools/common/m2:com.google.protobuf.protobuf-java." + PROTOC_VERSION,
+    ],
 )
 
 # Studio only uses UiState of the trace schema. It detects Perfetto traces by parsing their first
@@ -16,6 +19,9 @@ java_proto_library(
 java_proto_library(
     name = "perfetto_trace_java_proto",
     srcs = ["@perfetto//:protos/perfetto/trace/ui_state.proto"],
+    proto_java_runtime_library = [
+        "@//prebuilts/tools/common/m2:com.google.protobuf.protobuf-java." + PROTOC_VERSION,
+    ],
     resource_strip_prefix = package_name(),
     resources = [":perfetto_trace_descriptor_set"],
 )

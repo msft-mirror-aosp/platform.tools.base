@@ -40,8 +40,9 @@ public class UnitTestWithGradleMetricsTest {
         Collection<AndroidStudioEvent> profiles =
                 capturer.captureAndroidEvent(() -> project.execute("testDebugUnitTest"));
 
-        TestRun testRun = profiles.stream().findFirst().get().getTestRun();
-        assertThat(testRun).isNotNull();
+        AndroidStudioEvent event = profiles.stream().findFirst().get();
+        assertThat(event.hasTestRun()).isTrue();
+        TestRun testRun = event.getTestRun();
         assertThat(testRun.getTestInvocationType())
                 .isEqualTo(TestRun.TestInvocationType.GRADLE_TEST);
         assertThat(testRun.getNumberOfTestsExecuted()).isEqualTo(17);

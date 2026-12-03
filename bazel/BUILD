@@ -11,7 +11,7 @@ load("//tools/base/bazel:maven/artifacts.bzl", "ARTIFACTS")
 load("//tools/base/bazel:maven/data.bzl", "DATA")
 load("//tools/base/bazel:maven/remote_repos.bzl", "REMOTE_REPOS")
 load("//tools/base/bazel:owners.bzl", "owners_zip")
-load("//tools/base/bazel:proto.bzl", "PROTOC_VERSION", "java_proto_library")
+load("//tools/base/bazel:proto.bzl", "PROTOC_VERSION", "java_proto_library", "neverlink_java_library")
 load("//tools/base/bazel:utils.bzl", "java_jarjar")
 load(":kotlin_common_test.bzl", "kotlin_common_test")
 
@@ -566,10 +566,23 @@ java_binary(
     runtime_deps = ["@bazel_diff//jar"],
 )
 
+# Compile-only protobuf-java matching PROTOC_VERSION so protoc-generated
+# GeneratedMessageV3 classes do not emit Protobuf-4-only synthetic bridge
+# methods (internalGetFieldAccessorTable() -> GeneratedMessage$FieldAccessorTable)
+# that fail JVM verification when loaded on Protobuf 3.x runtimes (e.g. AndroidX).
+neverlink_java_library(
+    name = "protobuf-java-protoc-compile_neverlink",
+    dep = "@//prebuilts/tools/common/m2:com.google.protobuf.protobuf-java." + PROTOC_VERSION,
+    visibility = ["//visibility:public"],
+)
+
 java_proto_library(
     name = "grpc-common-java_proto",
     srcs = ["@grpc-common-protos//:files"],
     grpc_support = True,
+    proto_java_runtime_library = [
+        "@//prebuilts/tools/common/m2:com.google.protobuf.protobuf-java." + PROTOC_VERSION,
+    ],
     visibility = ["//visibility:public"],
 )
 

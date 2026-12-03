@@ -20,11 +20,11 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.google.common.truth.Truth.assertThat
+import java.io.File
 import kotlin.io.path.exists
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import org.gradle.api.Project
-import org.jetbrains.kotlin.konan.file.File
 import org.junit.Rule
 import org.junit.Test
 

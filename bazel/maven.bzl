@@ -661,6 +661,7 @@ def maven_library(
         runtime_deps = [],
         data_deps = [],
         bundled_deps = [],
+        prepend_compile_deps = [],
         friends = [],
         notice = None,
         coordinates = None,
@@ -695,6 +696,7 @@ def maven_library(
         exports: The exported dependencies of this library.
         runtime_deps: The runtime dependencies.
         bundled_deps: The dependencies that are bundled inside the output jar and not treated as a maven dependency
+        prepend_compile_deps: Optional compile-only (neverlink) dependencies placed before `deps` on this target's compile classpath (e.g., for proto compilation against the protoc runtime version).
         friends: The list of kotlin-friends.
         notice: An optional notice file to be included in the jar.
         coordinates: The maven coordinates of this artifact, can include the version.
@@ -717,7 +719,7 @@ def maven_library(
         jvm_target = jvm_target,
         compress_resources = is_release(),
         data = data + data_deps,
-        deps = deps + deps_compile_only + bundled_deps + neverlink_deps,
+        deps = prepend_compile_deps + deps + deps_compile_only + bundled_deps + neverlink_deps,
         exports = exports,
         friends = friends,
         notice = notice,

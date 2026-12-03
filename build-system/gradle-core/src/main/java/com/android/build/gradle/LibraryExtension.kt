@@ -38,6 +38,7 @@ import com.android.build.gradle.internal.dsl.ProductFlavor
 import com.android.build.gradle.internal.dsl.SigningConfig
 import com.android.build.gradle.internal.dsl.Splits
 import com.android.build.gradle.internal.dsl.TestOptions
+import com.android.build.gradle.internal.dsl.ViewBindingOptionsImpl
 import com.android.build.gradle.internal.errors.DeprecationReporter
 import com.android.build.gradle.internal.services.DslServices
 import com.android.build.gradle.internal.tasks.factory.BootClasspathConfig
@@ -110,6 +111,9 @@ constructor(
 
   override val dataBinding: DataBindingOptions
     get() = publicExtensionImpl.dataBinding
+
+  override val viewBinding: ViewBindingOptionsImpl
+    get() = publicExtensionImpl.viewBinding
 
   override val jacoco: JacocoOptions
     get() = publicExtensionImpl.jacoco

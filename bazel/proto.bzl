@@ -1,5 +1,5 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("@rules_java//java:defs.bzl", "java_library")
+load("@rules_java//java:defs.bzl", "JavaInfo", "java_library")
 load(":functions.bzl", "label_workspace_path")
 load(":kotlin.bzl", "kotlin_library")
 load(":maven.bzl", "maven_library")
@@ -52,6 +52,24 @@ _GRPC_JAVA_FULL_DEPS = _GRPC_JAVA_STUB_DEPS + [
 ]
 
 ProtoPackageInfo = provider(fields = ["proto_src", "proto_paths"])
+
+def _neverlink_java_library_impl(ctx):
+    output = ctx.attr.dep[JavaInfo].java_outputs[0]
+    return [
+        JavaInfo(
+            output_jar = output.class_jar,
+            compile_jar = output.compile_jar or output.class_jar,
+            neverlink = True,
+        ),
+    ]
+
+neverlink_java_library = rule(
+    implementation = _neverlink_java_library_impl,
+    attrs = {
+        "dep": attr.label(providers = [JavaInfo], mandatory = True),
+    },
+    provides = [JavaInfo],
+)
 
 def _gen_proto_impl(ctx):
     inputs = ctx.files.srcs + ctx.files.include
@@ -257,12 +275,33 @@ def java_proto_library(
     grpc_extra_deps = [
         "@//prebuilts/tools/common/m2:javax.annotation.javax.annotation-api.1.3.2",
     ] + grpc_java_deps
-    java_deps = list(java_deps) + ([d for d in grpc_extra_deps if d not in java_deps] if grpc_support else [])
-    java_deps += [d for d in proto_java_runtime_library if d not in java_deps]
+    use_protoc_compile_runtime = (
+        protoc_version == PROTOC_VERSION and
+        "@maven//:com.google.protobuf.protobuf-java" in proto_java_runtime_library
+    )
+    proto_compile_runtime = (
+        ["@//tools/base/bazel:protobuf-java-protoc-compile_neverlink"] if use_protoc_compile_runtime else list(proto_java_runtime_library)
+    )
+    runtime_deps = list(kwargs.pop("runtime_deps", []))
+    if use_protoc_compile_runtime:
+        for d in proto_java_runtime_library:
+            if d not in runtime_deps:
+                runtime_deps.append(d)
+    java_deps = list(proto_compile_runtime) + [
+        d
+        for d in java_deps
+        if d not in proto_compile_runtime and (
+            not use_protoc_compile_runtime or
+            d != "@maven//:com.google.protobuf.protobuf-java"
+        )
+    ]
+    if grpc_support:
+        java_deps += [d for d in grpc_extra_deps if d not in java_deps]
     java_library(
         name = name,
         srcs = outs,
         deps = java_deps,
+        runtime_deps = runtime_deps,
         javacopts = kwargs.pop("javacopts", []) + ["--release", "8"] + PROTO_DISABLE_CHECKS_JAVACOPTS,
         visibility = visibility,
         **kwargs
@@ -319,6 +358,9 @@ def android_java_proto_library(
         srcs = srcs,
         grpc_support = grpc_support,
         protoc_grpc_version = protoc_grpc_version,
+        proto_java_runtime_library = [
+            "@//prebuilts/tools/common/m2:com.google.protobuf.protobuf-java." + PROTOC_VERSION,
+        ],
         java_deps = java_deps,
         proto_deps = proto_deps,
         **kwargs
@@ -417,10 +459,22 @@ def maven_proto_library(
     java_deps = list(java_deps) + (grpc_extra_deps if grpc_support else [])
     java_deps += proto_java_runtime_library
 
+    use_protoc_compile_runtime = (
+        protoc_version == PROTOC_VERSION and (
+            "@maven//:com.google.protobuf.protobuf-java" in proto_java_runtime_library or
+            "@maven//:com.google.protobuf.protobuf-java" in java_exports
+        )
+    )
     if coordinates:
+        bundled_deps = list(kwargs.pop("bundled_deps", []))
+        prepend_compile_deps = (
+            ["@//tools/base/bazel:protobuf-java-protoc-compile_neverlink"] if use_protoc_compile_runtime else []
+        )
         maven_library(
             name = name,
             srcs = outs,
+            bundled_deps = bundled_deps,
+            prepend_compile_deps = prepend_compile_deps,
             deps = java_deps,
             exports = java_exports,
             coordinates = coordinates,
@@ -429,10 +483,21 @@ def maven_proto_library(
             **kwargs
         )
     else:
+        runtime_deps = list(kwargs.pop("runtime_deps", []))
+        compile_deps = list(java_deps)
+        if use_protoc_compile_runtime:
+            if "@maven//:com.google.protobuf.protobuf-java" in compile_deps and "@maven//:com.google.protobuf.protobuf-java" not in runtime_deps:
+                runtime_deps.append("@maven//:com.google.protobuf.protobuf-java")
+            compile_deps = ["@//tools/base/bazel:protobuf-java-protoc-compile_neverlink"] + [
+                d
+                for d in compile_deps
+                if d != "@maven//:com.google.protobuf.protobuf-java"
+            ]
         java_library(
             name = name,
             srcs = outs,
-            deps = java_deps,
+            deps = compile_deps,
+            runtime_deps = runtime_deps,
             exports = java_exports,
             javacopts = kwargs.pop("javacopts", []) + ["--release", "8"] + PROTO_DISABLE_CHECKS_JAVACOPTS,
             visibility = visibility,
@@ -552,12 +617,17 @@ def kotlin_proto_library(
         "@maven//:io.grpc.grpc-api",
         "@maven//:io.grpc.grpc-stub",
     ] if use_grpc_okhttp else grpc_java_deps)
-    deps = list(deps) + (grpc_extra_deps if grpc_support else []) + proto_kotlin_runtime_library
+    extra_deps = list(deps) + (grpc_extra_deps if grpc_support else []) + proto_kotlin_runtime_library
+    kotlin_deps = list(proto_java_runtime_library) + [java_proto_label] + [
+        d
+        for d in extra_deps
+        if d not in proto_java_runtime_library and d != java_proto_label
+    ]
 
     kotlin_library(
         name = name,
         srcs = [kt_srcs_label],
-        deps = deps + [java_proto_label] + proto_java_runtime_library,
+        deps = kotlin_deps,
         visibility = visibility,
         exports = [java_proto_label],
         **kwargs

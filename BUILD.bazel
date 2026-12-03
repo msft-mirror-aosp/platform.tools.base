@@ -35,6 +35,7 @@ maven_repository(
         "@maven//:com.google.protobuf.protobuf-bom_3.25.5",
         "@maven//:com.google.protobuf.protobuf-gradle-plugin",
         "@maven//:com.google.protobuf.protobuf-java-util",
+        "@maven//:com.google.protobuf.protobuf-java_3.25.5",
         "@maven//:com.google.protobuf.protoc_3.25.5",
         "@maven//:com.google.truth.extensions.truth-java8-extension",
         "@maven//:com.googlecode.juniversalchardet.juniversalchardet",

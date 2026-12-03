@@ -4,13 +4,24 @@ import com.android.build.gradle.api.AndroidSourceSet
 import com.android.build.gradle.api.ApplicationVariant
 import com.android.build.gradle.api.BaseVariant
 import com.android.build.gradle.api.BaseVariantOutput
+import com.android.build.gradle.internal.CompileOptions
+import com.android.build.gradle.internal.coverage.JacocoOptions
 import com.android.build.gradle.internal.dependency.SourceSetManager
+import com.android.build.gradle.internal.dsl.AaptOptions
+import com.android.build.gradle.internal.dsl.AdbOptions
 import com.android.build.gradle.internal.dsl.BuildType
+import com.android.build.gradle.internal.dsl.DataBindingOptions
 import com.android.build.gradle.internal.dsl.DefaultConfig
+import com.android.build.gradle.internal.dsl.ExternalNativeBuild
 import com.android.build.gradle.internal.dsl.InternalTestExtension
+import com.android.build.gradle.internal.dsl.LintOptions
 import com.android.build.gradle.internal.dsl.PackagingOptions
 import com.android.build.gradle.internal.dsl.ProductFlavor
+import com.android.build.gradle.internal.dsl.SigningConfig
+import com.android.build.gradle.internal.dsl.Splits
 import com.android.build.gradle.internal.dsl.TestExtensionImpl
+import com.android.build.gradle.internal.dsl.TestOptions
+import com.android.build.gradle.internal.dsl.ViewBindingOptionsImpl
 import com.android.build.gradle.internal.errors.DeprecationReporter
 import com.android.build.gradle.internal.services.DslServices
 import com.android.build.gradle.internal.tasks.factory.BootClasspathConfig
@@ -68,6 +79,39 @@ constructor(
 
   override val packagingOptions: PackagingOptions
     get() = publicExtensionImpl.packagingOptions
+
+  override val signingConfigs: NamedDomainObjectContainer<SigningConfig>
+    get() = publicExtensionImpl.signingConfigs
+
+  override val externalNativeBuild: ExternalNativeBuild
+    get() = publicExtensionImpl.externalNativeBuild as ExternalNativeBuild
+
+  override val aaptOptions: AaptOptions
+    get() = publicExtensionImpl.aaptOptions
+
+  override val adbOptions: AdbOptions
+    get() = publicExtensionImpl.adbOptions
+
+  override val dataBinding: DataBindingOptions
+    get() = publicExtensionImpl.dataBinding
+
+  override val viewBinding: ViewBindingOptionsImpl
+    get() = publicExtensionImpl.viewBinding
+
+  override val jacoco: JacocoOptions
+    get() = publicExtensionImpl.jacoco
+
+  override val testOptions: TestOptions
+    get() = publicExtensionImpl.testOptions
+
+  override val splits: Splits
+    get() = publicExtensionImpl.splits as Splits
+
+  override val lintOptions: LintOptions
+    get() = publicExtensionImpl.lintOptions
+
+  override val compileOptions: CompileOptions
+    get() = publicExtensionImpl.compileOptions as CompileOptions
 
   private val applicationVariantList: DomainObjectSet<ApplicationVariant> = dslServices.domainObjectSet(ApplicationVariant::class.java)
 

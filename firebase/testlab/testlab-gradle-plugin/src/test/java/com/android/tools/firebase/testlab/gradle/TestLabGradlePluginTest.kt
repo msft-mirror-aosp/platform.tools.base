@@ -35,6 +35,7 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
+import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 
@@ -56,6 +57,16 @@ class TestLabGradlePluginTest {
     `when`(mockProject.extensions.getByType(eq(AndroidComponentsExtension::class.java))).thenReturn(mockAndroidPlugin)
     `when`(mockProject.extensions.getByType(eq(CommonExtension::class.java))).thenReturn(mockCommonExtension)
     `when`(mockProject.extensions.getByType(eq(TestLabGradlePluginExtension::class.java))).thenReturn(mockTestLabExtension)
+    `when`(
+      mockProject.extensions.create(
+        eq(TestLabGradlePluginExtension::class.java),
+        eq("firebaseTestLab"),
+        eq(TestLabGradlePluginExtensionImpl::class.java),
+        any(),
+        any(),
+      )
+    )
+      .thenReturn(mockTestLabExtension)
   }
 
   private fun applyFtlPlugin(agpVersion: AndroidPluginVersion = AndroidPluginVersion(8, 1)) {

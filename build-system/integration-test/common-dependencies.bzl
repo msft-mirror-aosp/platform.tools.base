@@ -138,6 +138,33 @@ KGP_2_4_20 = [
     "@maven//:org.jetbrains.kotlin.plugin.compose.org.jetbrains.kotlin.plugin.compose.gradle.plugin_2.4.20",
 ]
 
+KGP_2_5_0 = [
+    "@maven//:org.jetbrains.kotlin.android.org.jetbrains.kotlin.android.gradle.plugin_2.5.0",
+    "@maven//:org.jetbrains.kotlin.compose-compiler-gradle-plugin_2.5.0",
+    "@maven//:org.jetbrains.kotlin.jvm.org.jetbrains.kotlin.jvm.gradle.plugin_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kapt.org.jetbrains.kotlin.kapt.gradle.plugin_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-annotation-processing-gradle_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-build-tools-compat_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-build-tools-impl_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-compiler_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-compose-compiler-plugin-embeddable_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-dom-api-compat_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-gradle-plugin-api_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-gradle-plugin_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-reflect_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-scripting-compiler-embeddable_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-script-runtime_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-stdlib_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-stdlib-common_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk7_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-stdlib-js_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-test_2.5.0",
+    "@maven//:org.jetbrains.kotlin.kotlin-test-junit_2.5.0",
+    "@maven//:org.jetbrains.kotlin.multiplatform.org.jetbrains.kotlin.multiplatform.gradle.plugin_2.5.0",
+    "@maven//:org.jetbrains.kotlin.plugin.compose.org.jetbrains.kotlin.plugin.compose.gradle.plugin_2.5.0",
+]
+
 # Previous versions of KGP. This is used for Gradle recipe testing
 KGP_2_2_21 = [
     "@maven//:org.jetbrains.kotlin.kotlin-reflect_2.2.21",

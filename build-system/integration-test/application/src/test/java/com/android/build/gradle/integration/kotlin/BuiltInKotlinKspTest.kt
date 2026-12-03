@@ -42,9 +42,7 @@ class BuiltInKotlinKspTest {
         genericProject(":processor") {
           applyPlugin(PluginType.JAVA_LIBRARY)
           dependencies {
-            implementation(
-              "com.google.devtools.ksp:symbol-processing-api:${TestUtils.KSP_VERSION_FOR_TESTS}"
-            )
+            implementation("com.google.devtools.ksp:symbol-processing-api:${TestUtils.KSP_VERSION_FOR_TESTS}")
           }
           files {
             add(
@@ -182,7 +180,8 @@ class BuiltInKotlinKspTest {
     // KSP 2.3.10 calls Configuration.setVisible(boolean), which is deprecated in Gradle 9.8.2.
     val executor = build.executor.withFailOnWarning(false)
     // TODO(b/483083119): Remove once KSP switches to lazy kotlinCompileProvider.flatMap { it.libraries }.
-    // On KGP 2.5.0-Beta2 (LATEST), DefaultKotlinBasePlugin.apply() no longer initializes
+    // Starting with KGP 2.5.0-Beta2 (affecting both DEFAULT 2.5.0 and LATEST),
+    // DefaultKotlinBasePlugin.apply() no longer initializes
     // VariantImplementationFactories.getProvider(project) during plugin application (unlike
     // KotlinBasePluginWrapper or KGP <= 2.4.20). When KSP 2.3.10 configures kspDebugKotlin
     // (KspAATask.kt:280), it eagerly calls kotlinCompileProvider.get().libraries inside its
@@ -190,9 +189,9 @@ class BuiltInKotlinKspTest {
     // first time, GradleCompileTaskProvider.<init> -> VariantImplementationFactories.getProvider
     // calls project.tasks.withType(UsesVariantImplementationFactories).configureEach(...) while
     // Gradle's DefaultMutationGuard is active on project.tasks, throwing IllegalMutationException.
-    // Realizing :app:compileDebugKotlin before :app:assembleDebug on LATEST avoids this KSP/KGP
-    // interaction until KSP switches to lazy kotlinCompileProvider.flatMap { it.libraries }.
-    if (KgpTestLayer.fromSystemProperty() == KgpTestLayer.LATEST) {
+    // Realizing :app:compileDebugKotlin before :app:assembleDebug on DEFAULT (2.5.0) and LATEST
+    // avoids this KSP/KGP interaction until KSP switches to lazy kotlinCompileProvider.flatMap { it.libraries }.
+    if (KgpTestLayer.fromSystemProperty() != KgpTestLayer.MINIMUM) {
       executor.run(":app:compileDebugKotlin", ":app:assembleDebug")
     } else {
       executor.run(":app:assembleDebug")
