@@ -21,6 +21,7 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.options.BooleanOption
+import com.android.testutils.truth.PathSubject
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.util.Properties
@@ -118,7 +119,8 @@ class TestSuiteOnDeviceCoverageInputsTest {
       }
     }
 
-    build.executor.run(":app:$TEST_TASK")
+    val result = build.executor.run(":app:$TEST_TASK")
+    assertThat(result.didWorkTasks).contains(":app:generateDebugDeviceSuiteCoverageClassList")
 
     val classList = File(engineInputs().getProperty(INSTRUMENTATION_ARGS).substringAfter("$CLASS_LIST_ARG=").substringBefore(","))
     val lines = classList.readLines()
@@ -211,6 +213,97 @@ class TestSuiteOnDeviceCoverageInputsTest {
     t2Failure.assertErrorContains("There were failing tests")
   }
 
+  @Test
+  fun nonDebuggableReleaseVariantDisablesDeviceCoverageInputs() {
+    val build = rule.build {
+      androidApplication(":app") {
+        android { testOptions.customSuites.named("deviceSuite") { it.targetVariants.add("release") } }
+      }
+    }
+
+    for (useOnDeviceAgent in listOf(true, false)) {
+      val result =
+        build.executor.with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, useOnDeviceAgent).run(":app:testReleaseDeviceSuiteT1TestSuite")
+
+      assertThat(result.tasks).doesNotContain(":app:generateReleaseDeviceSuiteCoverageClassList")
+      result.assertOutputContains(
+        "Device code coverage is disabled for test suite 'deviceSuite' on variant 'release' because the variant is not debuggable."
+      )
+      val inputs = engineInputs(variantName = "release", taskName = "testReleaseDeviceSuiteT1TestSuite")
+      assertThat(inputs.getProperty("android-test.is-test-coverage-enabled")).isEqualTo("false")
+      assertThat(inputs.getProperty(COVERAGE_TYPE)).isEqualTo("NONE")
+      assertThat(inputs.getProperty(INSTRUMENTATION_ARGS)).isNull()
+
+      val reportDir = build.androidApplication(":app").buildDir.resolve("reports/coverage/testSuites/deviceSuite/release/t1")
+      PathSubject.assertThat(reportDir).doesNotExist()
+    }
+  }
+
+  @Test
+  fun hybridSuiteOnNonDebuggableVariantDisablesDeviceCoverageButKeepsHostCoverage() {
+    val build = rule.build {
+      androidApplication(":app") {
+        android {
+          testOptions.customSuites.create("hybridSuite") {
+            it.codeCoverage = true
+            it.useJunitEngine.apply {
+              includeEngines.add("[engine:toy-junit-engine-for-tests]")
+              enginesDependencies.add("com.android.tools.build:gradle-api:${Version.ANDROID_GRADLE_PLUGIN_VERSION}")
+              enginesDependencies.add("org.junit.platform:junit-platform-launcher")
+              enginesDependencies.add("com.test:toy-junit-engine:1.0")
+              enginesDependencies.add("org.junit.platform:junit-platform-engine:1.13.3")
+            }
+            it.hostJar {}
+            it.testApk {}
+            it.targetVariants.add("release")
+            it.targets.create("t1") {}
+          }
+        }
+        files {
+          add(
+            "src/main/java/com/example/app/AppHelper.java",
+            "package com.example.app; public class AppHelper { public static int one() { return 1; } }",
+          )
+          add(
+            "src/hybridSuite/test/java/com/example/app/HostSuiteTest.java",
+            """
+            package com.example.app;
+            public class HostSuiteTest {}
+            """
+              .trimIndent(),
+          )
+          add(
+            "src/hybridSuite/androidTest/java/com/example/app/DeviceSuiteTest.java",
+            """
+            package com.example.app;
+            public class DeviceSuiteTest {}
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+
+    val result = build.executor.with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true).run(":app:testReleaseHybridSuiteT1TestSuite")
+
+    result.assertOutputContains(
+      "Device code coverage is disabled for test suite 'hybridSuite' on variant 'release' because the variant is not debuggable."
+    )
+    val inputs = engineInputs(variantName = "release", taskName = "testReleaseHybridSuiteT1TestSuite")
+    assertThat(inputs.getProperty("android-test.is-test-coverage-enabled")).isEqualTo("false")
+    assertThat(inputs.getProperty(COVERAGE_TYPE)).isEqualTo("NONE")
+    assertThat(inputs.getProperty(INSTRUMENTATION_ARGS)).isNull()
+
+    // Host coverage still executes and writes execution data for the release variant.
+    val hostExecFile =
+      build
+        .androidApplication(":app")
+        .buildDir
+        .resolve("intermediates/test_suite_code_coverage/release/testReleaseHybridSuiteT1TestSuite/testReleaseHybridSuiteT1TestSuite.exec")
+    PathSubject.assertThat(hostExecFile).isFile()
+    assertThat(result.tasks).doesNotContain(":app:generateReleaseHybridSuiteAndroidTestCoverageClassList")
+  }
+
   class FailOnlyOnT2Callback : ApplicationComponentCallback {
     override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
       androidComponents.finalizeDsl { extension ->
@@ -221,8 +314,8 @@ class TestSuiteOnDeviceCoverageInputsTest {
     }
   }
 
-  private fun engineInputs(): Properties {
-    val inputsFile = File(rule.build.androidApplication(":app").buildDir.toFile(), "intermediates/debug/$TEST_TASK/junit_inputs.txt")
+  private fun engineInputs(variantName: String = "debug", taskName: String = TEST_TASK): Properties {
+    val inputsFile = File(rule.build.androidApplication(":app").buildDir.toFile(), "intermediates/$variantName/$taskName/junit_inputs.txt")
     return Properties().also { properties -> inputsFile.reader(Charsets.UTF_8).use { properties.load(it) } }
   }
 

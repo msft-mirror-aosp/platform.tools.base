@@ -202,7 +202,7 @@ constructor(
     }
   override val codeCoverageEnabled: Boolean = deviceTestBuilder._enableCoverage
 
-  // Only instrument library androidTests. In app modules, the main classes are instrumented.
+  // Only instrument and package the JaCoCo runtime for library androidTests. In app modules, the tested application handles both.
   override val requiresJacocoTransformation: Boolean
     get() = codeCoverageEnabled && mainVariant.componentType.isAar
 
@@ -274,11 +274,6 @@ constructor(
   override val shouldPackageProfilerDependencies: Boolean = false
 
   override val advancedProfilingTransforms: List<String> = emptyList()
-
-  // Only include the jacoco agent if coverage is enabled in library test components
-  // as in apps it will have already been included in the tested application.
-  override val packageJacocoRuntime: Boolean
-    get() = codeCoverageEnabled && mainVariant.componentType.isAar
 
   override val enableApiModeling: Boolean
     get() = isApiModelingEnabled()

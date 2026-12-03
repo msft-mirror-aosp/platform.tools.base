@@ -21,6 +21,7 @@ import com.android.build.api.variant.impl.AndroidResourcesImpl
 import com.android.build.api.variant.impl.BundleConfigImpl
 import com.android.build.api.variant.impl.SigningConfigImpl
 import com.android.build.gradle.internal.component.features.DexingCreationConfig
+import com.android.build.gradle.options.BooleanOption
 
 /** Interface for properties common to all variant generating APKs */
 interface ApkCreationConfig : ConsumableCreationConfig, TargetSdkAwareConfig {
@@ -43,7 +44,7 @@ interface ApkCreationConfig : ConsumableCreationConfig, TargetSdkAwareConfig {
     get() = null
 
   val packageJacocoRuntime: Boolean
-    get() = requiresJacocoTransformation
+    get() = requiresJacocoTransformation && !services.projectOptions[BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE]
 
   val dexing: DexingCreationConfig
 

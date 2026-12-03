@@ -178,7 +178,9 @@ class LibraryTaskManager(
     }
 
     maybeCreateTransformClassesWithAsmTask(libraryVariant)
-    if (libraryVariant.requiresJacocoTransformation) {
+    if (
+      libraryVariant.requiresJacocoTransformation && !libraryVariant.services.projectOptions[BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE]
+    ) {
       createJacocoTask(libraryVariant)
     }
 

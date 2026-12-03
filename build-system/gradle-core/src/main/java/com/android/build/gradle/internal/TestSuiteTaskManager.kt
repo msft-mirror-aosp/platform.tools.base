@@ -64,14 +64,15 @@ class TestSuiteTaskManager(project: Project, globalConfig: GlobalTaskCreationCon
   ): TaskProvider<out Task> {
     val apkCreationConfig = sourceContainer.creationConfig as ApkCreationConfig
 
+    val deviceCoverageEnabled = testSuite.codeCoverageEnabled && testSuite.testedVariant.debuggable
     // Like the androidTest APK, a suite's test APK carries the on-device coverage agent, which the test engine attaches from it.
-    // Only suites that collect coverage need it.
-    if (testSuite.codeCoverageEnabled) {
+    // Only suites that collect coverage on a debuggable variant need it.
+    if (deviceCoverageEnabled) {
       handleJacocoDependencies(apkCreationConfig)
       handleOnTheFlyCoverageDependencies(apkCreationConfig)
     }
     // The suite's test task passes the list to the test engine, for the coverage agent to instrument the classes that the report covers.
-    if (CoverageClassListTask.isEnabled(apkCreationConfig.services, testSuite.codeCoverageEnabled)) {
+    if (CoverageClassListTask.isEnabled(apkCreationConfig.services, deviceCoverageEnabled)) {
       taskFactory.register(
         CoverageClassListTask.CreationAction(
           apkCreationConfig,

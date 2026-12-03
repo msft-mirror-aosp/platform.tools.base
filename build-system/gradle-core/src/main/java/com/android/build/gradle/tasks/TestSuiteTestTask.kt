@@ -867,17 +867,26 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
       val hostJarSourceContainers = creationConfig.sourceContainers.filter { it.source is TestSuiteSourceSet.HostJar }
       val hasHostJar = hostJarSourceContainers.isNotEmpty()
+      val testApkSource =
+        creationConfig.sourceContainers.firstOrNull { it.source is TestSuiteSourceSet.TestApk }?.source as? TestSuiteSourceSet.TestApk
       val testedVariant = creationConfig.testedVariant
       val testSuiteName = creationConfig.name
       val targetName = testSuiteTarget.name
       val variantName = testedVariant.name
+      val collectsDeviceCoverage = testApkSource != null && creationConfig.codeCoverageEnabled && testedVariant.debuggable && !isUpdate
+      val collectsHostCoverage = hasHostJar && creationConfig.codeCoverageEnabled && !isUpdate
+      val coverageEnabledForTask =
+        if (testApkSource != null) {
+          collectsHostCoverage || collectsDeviceCoverage
+        } else {
+          creationConfig.codeCoverageEnabled && !isUpdate
+        }
 
       configureCoverageAndMetadata(
         task = task,
         services = creationConfig.services,
-        codeCoverageEnabled = creationConfig.codeCoverageEnabled && !isUpdate,
-        jacocoVersion =
-          if (creationConfig.codeCoverageEnabled && !isUpdate) getTestSuiteJacocoVersion(task.project, creationConfig) else null,
+        codeCoverageEnabled = coverageEnabledForTask,
+        jacocoVersion = if (coverageEnabledForTask) getTestSuiteJacocoVersion(task.project, creationConfig) else null,
         testedVariant = testedVariant,
         testSuiteName = testSuiteName,
         testSuiteTarget = targetName,
@@ -1228,23 +1237,18 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         creationConfig.global.buildToolsRevision,
       )
 
-      val testApkSource =
-        creationConfig.sourceContainers.firstOrNull { it.source is TestSuiteSourceSet.TestApk }?.source as? TestSuiteSourceSet.TestApk
       task.hasDeviceTests.setDisallowChanges(
         testApkSource != null && (!hasHostJar || "android-test-engine" in creationConfig.junitEngineSpec.includeEngines)
       )
 
-      val coverageEnabledForTask = creationConfig.codeCoverageEnabled && !isUpdate
-      // Only a suite that collects coverage carries the on-device coverage agent in its test APK, so only such a suite asks the
+      // Only a suite that collects device coverage carries the on-device coverage agent in its test APK, so only such a suite asks the
       // engine to attach it.
       val onDeviceCoverage =
-        testApkSource != null &&
-          coverageEnabledForTask &&
-          creationConfig.services.projectOptions.get(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE)
+        collectsDeviceCoverage && creationConfig.services.projectOptions.get(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE)
 
       if (testApkSource != null) {
         task.engineInputProperties.put(UNINSTALL_AFTER_TESTS_KEY, "true")
-        task.engineInputProperties.put(TEST_COVERAGE_ENABLED_KEY, coverageEnabledForTask.toString())
+        task.engineInputProperties.put(TEST_COVERAGE_ENABLED_KEY, collectsDeviceCoverage.toString())
       }
 
       task.engineInputProperties.putAll(junitEngineSpec.inputProperties)
@@ -1290,7 +1294,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           if (
             onDeviceCoverage &&
               testApkCreationConfig != null &&
-              CoverageClassListTask.isEnabled(creationConfig.services, coverageEnabledForTask)
+              CoverageClassListTask.isEnabled(creationConfig.services, collectsDeviceCoverage)
           ) {
             // The engine reads the list, so the list is an input of the task. The arguments only hold its location, without the task
             // that writes it: the configuration cache computes them before that task runs.

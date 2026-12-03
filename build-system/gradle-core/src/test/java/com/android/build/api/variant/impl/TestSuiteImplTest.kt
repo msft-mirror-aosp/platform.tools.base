@@ -34,9 +34,12 @@ import com.android.build.gradle.internal.component.TestSuiteCreationConfig
 import com.android.build.gradle.internal.component.VariantCreationConfig
 import com.android.build.gradle.internal.core.dsl.LibraryVariantDslInfo
 import com.android.build.gradle.internal.core.dsl.VariantDslInfo
+import com.android.build.gradle.internal.coverage.JacocoOptions
+import com.android.build.gradle.internal.coverage.getTestSuiteJacocoVersion
 import com.android.build.gradle.internal.dsl.AgpTestSuiteImpl
 import com.android.build.gradle.internal.dsl.BackupAgpTestSuiteImpl
 import com.android.build.gradle.internal.dsl.TestSuiteHostJarSpecImpl
+import com.android.build.gradle.internal.fixtures.FakeProviderFactory
 import com.android.build.gradle.internal.fixtures.ProjectFactory
 import com.android.build.gradle.internal.manifest.ManifestData
 import com.android.build.gradle.internal.manifest.ManifestDataProvider
@@ -46,6 +49,8 @@ import com.android.build.gradle.internal.services.BuiltInKaptSupportMode
 import com.android.build.gradle.internal.services.TaskCreationServices
 import com.android.build.gradle.internal.services.VariantServices
 import com.android.build.gradle.internal.services.createDslServices
+import com.android.build.gradle.internal.services.createProjectServices
+import com.android.build.gradle.internal.services.createTaskCreationServices
 import com.android.build.gradle.internal.services.createVariantPropertiesApiServices
 import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.android.build.gradle.internal.testsuites.impl.JUnitEngineSpecForVariantBuilder
@@ -57,6 +62,8 @@ import com.android.build.gradle.internal.testsuites.impl.TestSuiteHostJarSources
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteSources
 import com.android.build.gradle.internal.testsuites.impl.TestSuiteTargetBuilderImpl
 import com.android.build.gradle.internal.variant.VariantComponentInfo
+import com.android.build.gradle.options.BooleanOption
+import com.android.build.gradle.options.ProjectOptions
 import com.android.builder.core.ComponentTypeImpl
 import com.android.builder.errors.IssueReporter
 import com.google.common.truth.Truth.assertThat
@@ -69,6 +76,7 @@ import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.testing.Test as GradleTest
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -78,6 +86,7 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.withSettings
 import org.mockito.kotlin.any
+import org.mockito.kotlin.whenever
 
 class TestSuiteImplTest {
 
@@ -878,5 +887,116 @@ class TestSuiteImplTest {
     var hostJarKeepRulesCallbackInvoked = false
     hostJarSources.keepRules { hostJarKeepRulesCallbackInvoked = true }
     assertThat(hostJarKeepRulesCallbackInvoked).isFalse()
+  }
+
+  @Test
+  fun testTestSuiteApkCreationConfigRequiresJacocoAndPackageRuntime() {
+    fun createConfig(
+      isLibrary: Boolean,
+      debuggable: Boolean,
+      codeCoverageEnabled: Boolean,
+      onTheFly: Boolean,
+    ): TestSuiteApkCreationConfig {
+      val projectOptions =
+        ProjectOptions(
+          FakeProviderFactory(
+            FakeProviderFactory.factory,
+            mapOf(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE.propertyName to onTheFly.toString()),
+          )
+        )
+      val services = createTaskCreationServices(createProjectServices(ProjectFactory.project, projectOptions = projectOptions))
+      val testedVariant = if (isLibrary) mock(LibraryCreationConfig::class.java) else mock(ApplicationCreationConfig::class.java)
+      whenever(testedVariant.componentType).thenReturn(if (isLibrary) ComponentTypeImpl.LIBRARY else ComponentTypeImpl.BASE_APK)
+      whenever(testedVariant.debuggable).thenReturn(debuggable)
+      whenever(testedVariant.services).thenReturn(services)
+
+      val testSuite = mock(TestSuiteCreationConfig::class.java)
+      whenever(testSuite.testedVariant).thenReturn(testedVariant)
+      whenever(testSuite.codeCoverageEnabled).thenReturn(codeCoverageEnabled)
+
+      return TestSuiteApkCreationConfig(testSuite, mock(TestSuiteSourceContainer::class.java))
+    }
+
+    val debugLibOffline = createConfig(isLibrary = true, debuggable = true, codeCoverageEnabled = true, onTheFly = false)
+    assertThat(debugLibOffline.requiresJacocoTransformation).isTrue()
+    assertThat(debugLibOffline.packageJacocoRuntime).isTrue()
+
+    val debugLibOnTheFly = createConfig(isLibrary = true, debuggable = true, codeCoverageEnabled = true, onTheFly = true)
+    assertThat(debugLibOnTheFly.requiresJacocoTransformation).isTrue()
+    assertThat(debugLibOnTheFly.packageJacocoRuntime).isFalse()
+
+    val releaseLibOffline = createConfig(isLibrary = true, debuggable = false, codeCoverageEnabled = true, onTheFly = false)
+    assertThat(releaseLibOffline.requiresJacocoTransformation).isFalse()
+    assertThat(releaseLibOffline.packageJacocoRuntime).isFalse()
+
+    val releaseLibOnTheFly = createConfig(isLibrary = true, debuggable = false, codeCoverageEnabled = true, onTheFly = true)
+    assertThat(releaseLibOnTheFly.requiresJacocoTransformation).isFalse()
+    assertThat(releaseLibOnTheFly.packageJacocoRuntime).isFalse()
+
+    val debugAppOffline = createConfig(isLibrary = false, debuggable = true, codeCoverageEnabled = true, onTheFly = false)
+    assertThat(debugAppOffline.requiresJacocoTransformation).isFalse()
+    assertThat(debugAppOffline.packageJacocoRuntime).isFalse()
+  }
+
+  @Test
+  fun testVariantRequiresJacocoTransformationSkipsNonDebuggableDeviceSuites() {
+    fun createVariant(debuggable: Boolean, suites: Map<String, TestSuiteCreationConfig>): ApplicationVariantImpl {
+      val variant = mock(ApplicationVariantImpl::class.java)
+      whenever(variant.debuggable).thenReturn(debuggable)
+      whenever(variant.deviceTests).thenReturn(emptyMap())
+      whenever(variant.suites).thenReturn(suites)
+      whenever(variant.requiresJacocoTransformation).thenCallRealMethod()
+      return variant
+    }
+
+    val deviceSuite = mock(TestSuiteCreationConfig::class.java)
+    whenever(deviceSuite.codeCoverageEnabled).thenReturn(true)
+    whenever(deviceSuite.sources).thenReturn(listOf(mock(TestSuiteSourceSet.TestApk::class.java)))
+
+    val hostSuite = mock(TestSuiteCreationConfig::class.java)
+    whenever(hostSuite.codeCoverageEnabled).thenReturn(true)
+    whenever(hostSuite.sources).thenReturn(listOf(mock(TestSuiteSourceSet.HostJar::class.java)))
+
+    assertThat(createVariant(debuggable = true, suites = mapOf("device" to deviceSuite)).requiresJacocoTransformation).isTrue()
+    assertThat(createVariant(debuggable = false, suites = mapOf("device" to deviceSuite)).requiresJacocoTransformation).isFalse()
+    assertThat(createVariant(debuggable = true, suites = mapOf("host" to hostSuite)).requiresJacocoTransformation).isFalse()
+  }
+
+  @Test
+  fun testGetTestSuiteJacocoVersionIgnoresDeviceVersionForNonDebuggableHybridSuite() {
+    val project = mock(Project::class.java)
+    val extensions = mock(ExtensionContainer::class.java)
+    val jacocoPluginExtension = mock(JacocoPluginExtension::class.java)
+    whenever(jacocoPluginExtension.toolVersion).thenReturn("0.8.12")
+    whenever(extensions.findByType(JacocoPluginExtension::class.java)).thenReturn(jacocoPluginExtension)
+    whenever(project.extensions).thenReturn(extensions)
+
+    val projectOptions = ProjectOptions(FakeProviderFactory(FakeProviderFactory.factory, emptyMap()))
+    val services = createTaskCreationServices(createProjectServices(ProjectFactory.project, projectOptions = projectOptions))
+    val jacocoOptions = mock(JacocoOptions::class.java)
+    whenever(jacocoOptions.versionSetByUser).thenReturn(false)
+    whenever(jacocoOptions.jacocoVersion).thenReturn("0.8.16")
+    val global = mock(GlobalTaskCreationConfig::class.java)
+    whenever(global.testCoverage).thenReturn(jacocoOptions)
+
+    fun createHybridSuite(debuggable: Boolean): TestSuiteCreationConfig {
+      val testedVariant = mock(ApplicationCreationConfig::class.java)
+      whenever(testedVariant.debuggable).thenReturn(debuggable)
+      whenever(testedVariant.services).thenReturn(services)
+      whenever(testedVariant.global).thenReturn(global)
+
+      val hostContainer = mock(TestSuiteSourceContainer::class.java)
+      whenever(hostContainer.source).thenReturn(mock(TestSuiteSourceSet.HostJar::class.java))
+      val apkContainer = mock(TestSuiteSourceContainer::class.java)
+      whenever(apkContainer.source).thenReturn(mock(TestSuiteSourceSet.TestApk::class.java))
+
+      val suite = mock(TestSuiteCreationConfig::class.java)
+      whenever(suite.testedVariant).thenReturn(testedVariant)
+      whenever(suite.sourceContainers).thenReturn(listOf(hostContainer, apkContainer))
+      return suite
+    }
+
+    assertThat(getTestSuiteJacocoVersion(project, createHybridSuite(debuggable = true))).isNull()
+    assertThat(getTestSuiteJacocoVersion(project, createHybridSuite(debuggable = false))).isEqualTo("0.8.12")
   }
 }

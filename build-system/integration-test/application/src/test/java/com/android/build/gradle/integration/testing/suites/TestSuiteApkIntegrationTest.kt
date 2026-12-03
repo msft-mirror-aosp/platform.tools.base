@@ -18,17 +18,21 @@ package com.android.build.gradle.integration.testing.suites
 
 import com.android.Version
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.DESUGAR_DEPENDENCY_VERSION
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
+import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.integration.common.output.ApkSubject
 import com.android.build.gradle.integration.common.truth.TruthHelper.assertThatApk
 import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.MavenRepoGenerator
 import com.android.testutils.generateAarWithContent
+import com.android.testutils.truth.PathSubject
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.util.Properties
 import org.gradle.api.JavaVersion
+import org.gradle.api.Project
 import org.junit.Rule
 import org.junit.Test
 
@@ -804,6 +808,337 @@ class TestSuiteApkIntegrationTest {
     }
   }
 
+  @Test
+  fun testNonDebuggableAppVariantSkipsDeviceSuiteCoverageAndWarnsOnce() {
+    val build = rule.build {
+      androidApplication(":app") {
+        android {
+          lint { checkReleaseBuilds = false }
+          testOptions.customSuites.named("customTest") {
+            it.codeCoverage = true
+            it.targetVariants.add("release")
+          }
+          testOptions.customSuites.create("secondDeviceTest") {
+            it.codeCoverage = true
+            it.useJunitEngine.apply {
+              includeEngines.add("[engine:toy-junit-engine-for-tests]")
+              enginesDependencies.add("com.android.tools.build:gradle-api:${Version.ANDROID_GRADLE_PLUGIN_VERSION}")
+              enginesDependencies.add("org.junit.platform:junit-platform-launcher")
+              enginesDependencies.add("com.test:toy-junit-engine:1.0")
+              enginesDependencies.add("org.junit.platform:junit-platform-engine:1.13.3")
+              inputs.add(AgpTestSuiteInputParameters.TEST_APKS)
+            }
+            it.testApk {}
+            it.targetVariants.add("debug")
+            it.targetVariants.add("release")
+            it.targets.apply { create("t1") {} }
+          }
+        }
+        files {
+          add(
+            "src/secondDeviceTest/java/com/example/test/SecondSuiteTestClass.java",
+            """
+            package com.example.test;
+            public class SecondSuiteTestClass {}
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+
+    val result = build.executor.run(":app:assembleRelease", ":app:packageReleaseCustomTest", ":app:assembleDebug")
+
+    assertThat(result.tasks).doesNotContain(":app:jacocoRelease")
+    assertThat(result.didWorkTasks).contains(":app:jacocoDebug")
+
+    val appBuildDir = build.androidApplication(":app").buildDir.toFile()
+    val releaseApk = File(appBuildDir, "outputs/apk/release/app-release-unsigned.apk")
+    assertThatApk(releaseApk).apply {
+      hasClass("Lcom/example/test/MainAppClass;").that().apply {
+        doesNotHaveMethod("\$jacocoInit")
+        doesNotHaveField("\$jacocoData")
+      }
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+
+    val debugApk = File(appBuildDir, "outputs/apk/debug/app-debug.apk")
+    assertThatApk(debugApk).apply {
+      hasClass("Lcom/example/test/MainAppClass;").that().hasMethod("\$jacocoInit")
+      containsClass("Lorg/jacoco/agent/rt/IAgent;")
+      contains("jacoco-agent.properties")
+    }
+
+    val warningLines = mutableListOf<String>()
+    result.processOutput { line ->
+      if (line.contains("Device code coverage is disabled for test")) {
+        warningLines.add(line)
+      }
+    }
+    assertThat(warningLines).hasSize(1)
+    assertThat(warningLines.single())
+      .contains(
+        "Device code coverage is disabled for test suites 'customTest', 'secondDeviceTest' on variant 'release' because the variant is not debuggable."
+      )
+  }
+
+  @Test
+  fun testOnDeviceAgentSkipsJacocoRuntimeAndR8KeepRulesOnDebugAndRelease() {
+    val build = rule.build {
+      gradleProperties { add(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true) }
+      androidApplication(":app") {
+        android {
+          lint { checkReleaseBuilds = false }
+          buildTypes {
+            create("minifiedDebug") {
+              it.isDebuggable = true
+              it.isMinifyEnabled = true
+              it.matchingFallbacks += "debug"
+              it.proguardFiles += File("proguard-rules.pro")
+            }
+            named("release") {
+              it.isMinifyEnabled = true
+              it.proguardFiles += File("proguard-rules.pro")
+            }
+          }
+          testOptions.customSuites.named("customTest") {
+            it.codeCoverage = true
+            it.targetVariants.add("minifiedDebug")
+            it.targetVariants.add("release")
+          }
+        }
+        files { add("proguard-rules.pro", "-keep class com.example.test.MainAppClass { *; }\n") }
+      }
+    }
+
+    val appBuildDir = build.androidApplication(":app").buildDir.toFile()
+
+    build.executor.run(":app:assembleDebug", ":app:packageDebugCustomTest")
+    assertThatApk(File(appBuildDir, "outputs/apk/debug/app-debug.apk")).apply {
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+    assertThatApk(customTestApk(appBuildDir, "debug")).apply {
+      containsClass("Lcom/android/tools/coverage/CoverageAgentAttacher;")
+      contains("lib/x86_64/coverage_agent.so")
+    }
+
+    build.executor.run(":app:assembleMinifiedDebug")
+    assertThatApk(File(appBuildDir, "outputs/apk/minifiedDebug/app-minifiedDebug-unsigned.apk")).apply {
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+    val debugR8Config = File(appBuildDir, "outputs/mapping/minifiedDebug/configuration.txt").readText()
+    assertThat(debugR8Config).doesNotContain("org.jacoco")
+    assertThat(debugR8Config).doesNotContain("com.vladium")
+
+    val releaseResult = build.executor.run(":app:assembleRelease")
+    assertThatApk(File(appBuildDir, "outputs/apk/release/app-release-unsigned.apk")).apply {
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+    val releaseR8Config = File(appBuildDir, "outputs/mapping/release/configuration.txt").readText()
+    assertThat(releaseR8Config).doesNotContain("org.jacoco")
+    assertThat(releaseR8Config).doesNotContain("com.vladium")
+    releaseResult.assertOutputContains(
+      "Device code coverage is disabled for test suite 'customTest' on variant 'release' because the variant is not debuggable."
+    )
+
+    build.executor.run(":app:packageReleaseCustomTest")
+    assertThatApk(customTestApk(appBuildDir, "release")).apply {
+      doesNotContainClass("Lcom/android/tools/coverage/CoverageAgentAttacher;")
+      doesNotContain("lib/x86_64/coverage_agent.so")
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+  }
+
+  @Test
+  fun testNonDebuggableLibraryVariantSkipsDeviceSuiteCoverage() {
+    val build = rule.build {
+      androidLibrary(":lib") {
+        android {
+          testOptions.customSuites.create("customTest") {
+            it.codeCoverage = true
+            it.useJunitEngine.apply {
+              includeEngines.add("[engine:toy-junit-engine-for-tests]")
+              enginesDependencies.add("com.android.tools.build:gradle-api:${Version.ANDROID_GRADLE_PLUGIN_VERSION}")
+              enginesDependencies.add("org.junit.platform:junit-platform-launcher")
+              enginesDependencies.add("com.test:toy-junit-engine:1.0")
+              enginesDependencies.add("org.junit.platform:junit-platform-engine:1.13.3")
+              inputs.add(AgpTestSuiteInputParameters.TEST_APKS)
+            }
+            it.testApk {}
+            it.targetVariants.add("debug")
+            it.targetVariants.add("release")
+            it.targets.apply { create("t1") {} }
+          }
+        }
+        files {
+          add(
+            "src/customTest/java/com/example/lib/LibSuiteTest.java",
+            """
+            package com.example.lib;
+            public class LibSuiteTest {}
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+
+    val libBuildDir = build.androidLibrary(":lib").buildDir.toFile()
+
+    build.executor.run(":lib:packageDebugCustomTest")
+    assertThatApk(customTestApk(libBuildDir, "debug")).apply {
+      hasClass("Lcom/example/lib/LibClass;").that().hasMethod("\$jacocoInit")
+      containsClass("Lorg/jacoco/agent/rt/IAgent;")
+      contains("jacoco-agent.properties")
+    }
+
+    val offlineResult = build.executor.run(":lib:packageReleaseCustomTest")
+    assertThat(offlineResult.tasks).doesNotContain(":lib:jacocoRelease")
+    assertThatApk(customTestApk(libBuildDir, "release")).apply {
+      hasClass("Lcom/example/lib/LibClass;").that().apply {
+        doesNotHaveMethod("\$jacocoInit")
+        doesNotHaveField("\$jacocoData")
+      }
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+    offlineResult.assertOutputContains(
+      "Device code coverage is disabled for test suite 'customTest' on variant 'release' because the variant is not debuggable."
+    )
+
+    val onTheFlyReleaseResult =
+      build.executor.with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true).run(":lib:packageReleaseCustomTest")
+    assertThat(onTheFlyReleaseResult.tasks).doesNotContain(":lib:jacocoRelease")
+    assertThatApk(customTestApk(libBuildDir, "release")).apply {
+      hasClass("Lcom/example/lib/LibClass;").that().apply {
+        doesNotHaveMethod("\$jacocoInit")
+        doesNotHaveField("\$jacocoData")
+      }
+      doesNotContainClass("Lcom/android/tools/coverage/CoverageAgentAttacher;")
+      doesNotContain("lib/x86_64/coverage_agent.so")
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+
+    val onTheFlyDebugResult = build.executor.with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true).run(":lib:packageDebugCustomTest")
+    assertThat(onTheFlyDebugResult.tasks).doesNotContain(":lib:jacocoDebug")
+    assertThatApk(customTestApk(libBuildDir, "debug")).apply {
+      hasClass("Lcom/example/lib/LibClass;").that().apply {
+        doesNotHaveMethod("\$jacocoInit")
+        doesNotHaveField("\$jacocoData")
+      }
+      containsClass("Lcom/android/tools/coverage/CoverageAgentAttacher;")
+      contains("lib/x86_64/coverage_agent.so")
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+  }
+
+  @Test
+  fun testBeforeVariantsDebuggableFalseSkipsDeviceSuiteCoverage() {
+    val build = rule.build {
+      androidApplication(":app") {
+        pluginCallbacks += DisableDebugDebuggableCallback::class.java
+        android {
+          lint { checkReleaseBuilds = false }
+          testOptions.customSuites.named("customTest") { it.codeCoverage = true }
+        }
+      }
+    }
+
+    val result = build.executor.run(":app:assembleDebug", ":app:packageDebugCustomTest")
+
+    assertThat(result.tasks).doesNotContain(":app:jacocoDebug")
+    val appBuildDir = build.androidApplication(":app").buildDir.toFile()
+    assertThatApk(File(appBuildDir, "outputs/apk/debug/app-debug.apk")).apply {
+      hasClass("Lcom/example/test/MainAppClass;").that().apply {
+        doesNotHaveMethod("\$jacocoInit")
+        doesNotHaveField("\$jacocoData")
+      }
+      doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;")
+      doesNotContain("jacoco-agent.properties")
+    }
+    result.assertOutputContains(
+      "Device code coverage is disabled for test suite 'customTest' on variant 'debug' because the variant is not debuggable."
+    )
+  }
+
+  @Test
+  fun testHostOnlySuiteAndUnitTestCoverageStillWorkOnNonDebuggableVariant() {
+    val build = rule.build {
+      gradleProperties { add(BooleanOption.ONLY_ENABLE_UNIT_TEST_BY_DEFAULT_FOR_THE_TESTED_BUILD_TYPE, false) }
+      androidApplication(":app") {
+        android {
+          buildTypes { named("release") { it.enableUnitTestCoverage = true } }
+          testOptions.customSuites.create("hostOnlySuite") {
+            it.codeCoverage = true
+            it.useJunitEngine.apply {
+              includeEngines.add("[engine:toy-junit-engine-for-tests]")
+              enginesDependencies.add("com.android.tools.build:gradle-api:${Version.ANDROID_GRADLE_PLUGIN_VERSION}")
+              enginesDependencies.add("org.junit.platform:junit-platform-launcher")
+              enginesDependencies.add("com.test:toy-junit-engine:1.0")
+              enginesDependencies.add("org.junit.platform:junit-platform-engine:1.13.3")
+            }
+            it.hostJar {}
+            it.targetVariants.add("release")
+            it.targets.apply { create("t1") {} }
+          }
+        }
+        dependencies { testImplementation("junit:junit:4.13.2") }
+        files {
+          add(
+            "src/hostOnlySuite/java/com/example/test/HostOnlySuiteTest.java",
+            """
+            package com.example.test;
+            public class HostOnlySuiteTest {}
+            """
+              .trimIndent(),
+          )
+          add(
+            "src/test/java/com/example/test/MainAppUnitTest.java",
+            """
+            package com.example.test;
+            import org.junit.Test;
+            public class MainAppUnitTest {
+              @Test
+              public void exercisesMainAppClass() {
+                new MainAppClass();
+              }
+            }
+            """
+              .trimIndent(),
+          )
+        }
+      }
+    }
+
+    val result = build.executor.run(":app:testReleaseHostOnlySuiteT1TestSuite", ":app:testReleaseUnitTest")
+
+    assertThat(result.didWorkTasks).contains(":app:testReleaseUnitTest")
+    result.assertOutputDoesNotContain("Device code coverage is disabled for test")
+    val appBuildDir = build.androidApplication(":app").buildDir
+    PathSubject.assertThat(
+        appBuildDir.resolve(
+          "intermediates/test_suite_code_coverage/release/testReleaseHostOnlySuiteT1TestSuite/testReleaseHostOnlySuiteT1TestSuite.exec"
+        )
+      )
+      .isFile()
+    PathSubject.assertThat(appBuildDir.resolve("outputs/unit_test_code_coverage/releaseUnitTest/testReleaseUnitTest.exec")).isFile()
+  }
+
+  class DisableDebugDebuggableCallback : ApplicationComponentCallback {
+    override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
+      androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) { variantBuilder ->
+        variantBuilder.debuggable = false
+      }
+    }
+  }
+
   private fun layoutWithTextView(textViewId: String): String =
     """
     <?xml version="1.0" encoding="utf-8"?>
@@ -820,8 +1155,12 @@ class TestSuiteApkIntegrationTest {
     """
       .trimIndent()
 
-  private fun customTestApk(buildDir: File = rule.build.androidApplication(":app").buildDir.toFile()): File {
-    val testApk = buildDir.walkTopDown().firstOrNull { it.name.endsWith(".apk") && it.name.contains("customTest", ignoreCase = true) }
-    return checkNotNull(testApk) { "No customTest APK found under $buildDir" }
+  private fun customTestApk(
+    buildDir: File = rule.build.androidApplication(":app").buildDir.toFile(),
+    variantName: String = "debug",
+  ): File {
+    val apkDir = File(buildDir, "outputs/apk/${variantName}CustomTest")
+    val testApk = apkDir.walkTopDown().firstOrNull { it.name.endsWith(".apk") }
+    return checkNotNull(testApk) { "No $variantName customTest APK found under $apkDir" }
   }
 }

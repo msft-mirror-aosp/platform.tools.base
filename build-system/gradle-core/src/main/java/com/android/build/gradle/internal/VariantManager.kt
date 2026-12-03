@@ -37,6 +37,7 @@ import com.android.build.api.variant.HasTestSuitesBuilder
 import com.android.build.api.variant.HostTestBuilder
 import com.android.build.api.variant.ScopedArtifacts
 import com.android.build.api.variant.TestSuiteBuilder
+import com.android.build.api.variant.TestSuiteSourceSet
 import com.android.build.api.variant.Variant
 import com.android.build.api.variant.VariantBuilder
 import com.android.build.api.variant.VariantExtensionConfig
@@ -987,6 +988,21 @@ class VariantManager<
 
         variant.addTestSuite(testSuiteBuilder.name, testSuite)
         testSuites.add(testSuite)
+      }
+
+      if (!variant.debuggable && variant is HasTestSuitesCreationConfig) {
+        val skippedSuites =
+          variant.suites.values
+            .filter { it.codeCoverageEnabled && it.sources.any { source -> source is TestSuiteSourceSet.TestApk } }
+            .map { it.name }
+            .sorted()
+        if (skippedSuites.isNotEmpty()) {
+          projectServices.issueReporter.reportWarning(
+            IssueReporter.Type.GENERIC,
+            "Device code coverage is disabled for test ${if (skippedSuites.size == 1) "suite" else "suites"} " +
+              "${skippedSuites.joinToString(", ") { "'$it'" }} on variant '${variant.name}' because the variant is not debuggable.",
+          )
+        }
       }
     }
 

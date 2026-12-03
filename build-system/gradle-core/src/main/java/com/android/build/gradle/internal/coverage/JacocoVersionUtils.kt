@@ -56,7 +56,8 @@ fun getUnitTestJacocoVersion(project: Project, creationConfig: ComponentCreation
  */
 fun getTestSuiteJacocoVersion(project: Project, creationConfig: TestSuiteCreationConfig): String? {
   val hasHostJar = creationConfig.sourceContainers.any { it.source is TestSuiteSourceSet.HostJar }
-  val hasDeviceSpecific = creationConfig.sourceContainers.any { it.source is TestSuiteSourceSet.TestApk }
+  val hasDeviceSpecific =
+    creationConfig.sourceContainers.any { it.source is TestSuiteSourceSet.TestApk } && creationConfig.testedVariant.debuggable
 
   return if (hasHostJar && hasDeviceSpecific) {
     val hostVersion = getUnitTestJacocoVersion(project, creationConfig.testedVariant)

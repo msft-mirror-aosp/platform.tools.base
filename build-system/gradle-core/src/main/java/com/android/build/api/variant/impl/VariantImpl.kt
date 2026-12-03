@@ -263,9 +263,10 @@ abstract class VariantImpl<DslInfoT : VariantDslInfo>(
   override val requiresJacocoTransformation: Boolean
     get() =
       ((this as? HasDeviceTests)?.deviceTests?.values?.any { it.codeCoverageEnabled } ?: false) ||
-        ((this as? HasTestSuitesCreationConfig)?.suites?.values?.any { suite ->
-          suite.codeCoverageEnabled && suite.sources.any { it is TestSuiteSourceSet.TestApk }
-        } ?: false)
+        (debuggable &&
+          ((this as? HasTestSuitesCreationConfig)?.suites?.values?.any { suite ->
+            suite.codeCoverageEnabled && suite.sources.any { it is TestSuiteSourceSet.TestApk }
+          } ?: false))
 
   override val isCoreLibraryDesugaringEnabledLintCheck: Boolean
     get() =

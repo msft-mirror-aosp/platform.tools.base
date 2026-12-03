@@ -374,7 +374,8 @@ abstract class ProguardConfigurableTask(@get:Internal val projectLayout: Project
             continue
           }
           when (ch) {
-            '\'', '"' -> quoteChar = ch
+            '\'',
+            '"' -> quoteChar = ch
             '{' -> braceDepth++
             '}' -> {
               braceDepth--
@@ -681,7 +682,10 @@ abstract class ProguardConfigurableTask(@get:Internal val projectLayout: Project
         keep("class **.R$* {*;}")
       }
 
-      if (creationConfig.requiresJacocoTransformation) {
+      if (
+        creationConfig.requiresJacocoTransformation &&
+          !creationConfig.services.projectOptions[BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE]
+      ) {
         // when collecting coverage, don't remove the JaCoCo runtime
         keep("class com.vladium.** {*;}")
         keep("class org.jacoco.** {*;}")

@@ -297,6 +297,36 @@ public class JacocoTest {
 
             classSubject.doesNotHaveMethod("$jacocoInit");
             classSubject.doesNotHaveField("$jacocoData");
+            assertThat(mainApk).doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;");
+            assertThat(mainApk).doesNotContain("jacoco-agent.properties");
+        }
+    }
+
+    @Test
+    public void testOnTheFlyMinifiedDoesNotEmitJacocoProguardRules() throws Exception {
+        File proguardRules = new File(project.getProjectDir(), "proguard-rules.pro");
+        Files.write(
+                proguardRules.toPath(),
+                "-keep class com.example.helloworld.HelloWorld { *; }\n".getBytes(Charsets.UTF_8));
+        TestFileUtils.appendToFile(
+                project.getBuildFile(),
+                "\nandroid.buildTypes.debug {\n"
+                        + "    minifyEnabled true\n"
+                        + "    proguardFiles 'proguard-rules.pro'\n"
+                        + "}\n");
+
+        project.executor()
+                .with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true)
+                .run("assembleDebug");
+
+        File r8ConfigFile =
+                new File(project.getBuildDir(), "outputs/mapping/debug/configuration.txt");
+        String r8Config = new String(Files.readAllBytes(r8ConfigFile.toPath()), Charsets.UTF_8);
+        assertThat(r8Config).doesNotContain("org.jacoco");
+        assertThat(r8Config).doesNotContain("com.vladium");
+        try (Apk mainApk = project.getApk(GradleTestProject.ApkType.DEBUG)) {
+            assertThat(mainApk).doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;");
+            assertThat(mainApk).doesNotContain("jacoco-agent.properties");
         }
     }
 
@@ -438,7 +468,18 @@ public void testLegacyFailsIfNoLegacyFilesFoundEvenWithPb() throws Exception {
 
             classSubject.doesNotHaveMethod("$jacocoInit");
             classSubject.doesNotHaveField("$jacocoData");
+            assertThat(androidTestApk).doesNotContainClass("Lorg/jacoco/agent/rt/IAgent;");
+            assertThat(androidTestApk).doesNotContain("jacoco-agent.properties");
         }
+
+        // Verify LibraryTaskManager does not register :jacocoDebug when on-the-fly coverage is
+        // enabled.
+        GradleBuildResult jacocoTaskResult =
+                project.executor()
+                        .with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true)
+                        .expectFailure()
+                        .run("jacocoDebug");
+        jacocoTaskResult.assertFailureMessage().contains("Task 'jacocoDebug' not found");
     }
 
     @Test

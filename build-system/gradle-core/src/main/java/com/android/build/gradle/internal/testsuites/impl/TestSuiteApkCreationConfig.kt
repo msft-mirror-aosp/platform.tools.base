@@ -114,7 +114,7 @@ class TestSuiteApkCreationConfig(val testSuite: TestSuiteCreationConfig, val sou
     get() = true
 
   override val requiresJacocoTransformation: Boolean
-    get() = testSuite.codeCoverageEnabled && mainVariant.componentType.isAar
+    get() = testSuite.codeCoverageEnabled && mainVariant.debuggable && mainVariant.componentType.isAar
 
   override val instrumentationCreationConfig: InstrumentationCreationConfig?
     get() = null
