@@ -374,6 +374,44 @@ class L8DexDesugarTest {
     result.assertOutputContains("Running ${L8DesugarLibTransform::class.java.simpleName} with minSdkVersion = 24")
   }
 
+  /**
+   * L8 uses the shared R8/D8 thread pool only in minified builds, where it runs after R8 on the critical path. Debug and non-minified
+   * release builds keep running L8 on a direct executor.
+   */
+  @Test
+  fun testL8UsesSharedThreadPoolOnlyWhenMinified() {
+    normalSetUp()
+    project.buildFile.appendText(
+      "\n" +
+        """
+        android {
+            buildTypes {
+                release {
+                    minifyEnabled true
+                    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                }
+                unminifiedRelease {
+                    initWith release
+                    minifyEnabled false
+                }
+            }
+        }
+        tasks.withType(com.android.build.gradle.internal.tasks.L8DexDesugarLibTask).configureEach {
+            doFirst { task ->
+                println("${'$'}{task.name} useSharedThreadPool=${'$'}{task.useSharedThreadPool.get()}")
+            }
+        }
+        """
+          .trimIndent()
+    )
+    // Keep a class so that R8 produces code for L8 to trace.
+    project.file("proguard-rules.pro").writeText("-keep class com.example.test.BuildConfig { *; }")
+    val result = project.executor().run(":l8DexDesugarLibDebug", ":l8DexDesugarLibRelease", ":l8DexDesugarLibUnminifiedRelease")
+    result.assertOutputContains("l8DexDesugarLibDebug useSharedThreadPool=false")
+    result.assertOutputContains("l8DexDesugarLibRelease useSharedThreadPool=true")
+    result.assertOutputContains("l8DexDesugarLibUnminifiedRelease useSharedThreadPool=false")
+  }
+
   private fun normalSetUp() {
     project.buildFile.appendText(
       "\n" +

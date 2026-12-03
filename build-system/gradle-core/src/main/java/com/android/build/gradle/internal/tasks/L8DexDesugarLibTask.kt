@@ -39,6 +39,7 @@ import com.android.build.gradle.internal.utils.setDisallowChanges
 import com.android.buildanalyzer.common.TaskCategory
 import com.android.builder.dexing.KeepRulesConfig
 import com.android.builder.dexing.L8OutputMode
+import com.google.common.util.concurrent.MoreExecutors
 import java.nio.file.Path
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -51,6 +52,7 @@ import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
@@ -104,6 +106,13 @@ abstract class L8DexDesugarLibTask : NonIncrementalTask(), IsolatedR8TaskInputs 
 
   @get:ServiceReference abstract val r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>
 
+  /**
+   * Whether L8 runs on the shared R8/D8 thread pool. This is only the case in minified builds, where L8 waits for R8 and is on the critical
+   * path. In other builds L8 runs at the same time as compilation and is not on the critical path, so extra threads would only take CPU
+   * away from the tasks the build is waiting for.
+   */
+  @get:Internal abstract val useSharedThreadPool: Property<Boolean>
+
   override fun doTaskAction() {
     workerExecutor.noIsolation().submit(L8DexWorkAction::class.java) {
       it.initializeFromBaseTask(this)
@@ -127,6 +136,7 @@ abstract class L8DexDesugarLibTask : NonIncrementalTask(), IsolatedR8TaskInputs 
       it.r8Classpath.from(r8Classpath)
       it.r8ClassloaderBuildService.set(r8ClassloaderBuildService)
       it.r8D8ThreadPoolBuildService.set(r8D8ThreadPoolBuildService)
+      it.useSharedThreadPool.set(useSharedThreadPool)
     }
   }
 
@@ -171,6 +181,7 @@ abstract class L8DexDesugarLibTask : NonIncrementalTask(), IsolatedR8TaskInputs 
         R8D8ThreadPoolBuildService.RegistrationAction(task.project, creationConfig.services.projectOptions).execute()
       )
       task.configureIsolatedR8(task.project, creationConfig.services)
+      task.useSharedThreadPool.setDisallowChanges(creationConfig.optimizationCreationConfig.minifiedEnabled)
 
       if (dexingCreationConfig.needsShrinkDesugarLibrary && creationConfig.optimizationCreationConfig.minifiedEnabled) {
         creationConfig.artifacts.setTaskInputToFinalProduct(InternalArtifactType.UNMERGED_OBFUSCATION_MAPPING_FILE, task.inputMappingFile)
@@ -230,6 +241,7 @@ abstract class L8DexWorkAction : ProfileAwareWorkAction<L8DexWorkAction.Params>(
     abstract val r8Classpath: ConfigurableFileCollection
     abstract val r8ClassloaderBuildService: Property<R8ClassloaderBuildService>
     abstract val r8D8ThreadPoolBuildService: Property<R8D8ThreadPoolBuildService>
+    abstract val useSharedThreadPool: Property<Boolean>
   }
 
   override fun run() {
@@ -266,7 +278,11 @@ abstract class L8DexWorkAction : ProfileAwareWorkAction<L8DexWorkAction.Params>(
           parameters.inputPartitionMappingFile.orNull?.asFile?.toPath(),
           parameters.outputPartitionMappingFile.orNull?.asFile?.toPath(),
           parameters.tempDir.orNull?.asFile?.toPath(),
-          parameters.r8D8ThreadPoolBuildService.get().threadPool,
+          if (parameters.useSharedThreadPool.get()) {
+            parameters.r8D8ThreadPoolBuildService.get().threadPool
+          } else {
+            MoreExecutors.newDirectExecutorService()
+          },
         )
       }
     }
