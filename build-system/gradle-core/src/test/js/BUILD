@@ -15,6 +15,21 @@ RENDERERS = [
 ]
 
 js_test(
+    name = "coverage_report_renderer_test",
+    size = "small",
+    data = [
+        "report_harness.js",
+        ":node_modules/happy-dom",
+    ] + RENDERERS,
+    entry_point = "coverage_report_renderer_test.js",
+    no_copy_to_bin = RENDERERS,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+js_test(
     name = "test_report_renderer_test",
     size = "small",
     data = RENDERERS,
