@@ -139,7 +139,6 @@ kotlin_library(
         "src/main/java/com/android/tools/deployer/common/DeployerMultiReceiver.java",
         "src/main/java/com/android/tools/deployer/common/DeployerNullOutputReceiver.java",
         "src/main/java/com/android/tools/deployer/common/DeployerOption.java",
-        "src/main/java/com/android/tools/deployer/common/DeployerProperties.kt",
         "src/main/java/com/android/tools/deployer/common/DeploymentCacheDatabase.java",
         "src/main/java/com/android/tools/deployer/common/DeviceHolder.kt",
         "src/main/java/com/android/tools/deployer/common/InstallMetrics.java",
