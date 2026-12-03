@@ -214,6 +214,7 @@ class ManagedDeviceInstrumentationTestTaskTest {
 
     doReturn(FakeGradleProperty(false)).whenever(task).testReportAggregationEnabled
     doReturn(FakeGradleProperty("variant_name")).whenever(task).testedVariantName
+    doReturn(FakeGradleProperty<String>()).whenever(task).jacocoVersion
 
     doReturn(workerExecutor).whenever(task).workerExecutor
 
@@ -518,6 +519,7 @@ class ManagedDeviceInstrumentationTestTaskTest {
     whenever(deviceTestCreationConfig.mainVariant.artifacts).thenReturn(mainVariantArtifacts)
     whenever(deviceTestCreationConfig.services.configurations).thenReturn(project.configurations)
     whenever(deviceTestCreationConfig.services.dependencies).thenReturn(project.dependencies)
+    whenever(deviceTestCreationConfig.codeCoverageEnabled).thenReturn(true)
 
     val managedDevice = ManagedVirtualDevice("device1")
     val coverageOutputDir = temporaryFolderRule.newFolder("coverageOutputDir")
@@ -536,7 +538,10 @@ class ManagedDeviceInstrumentationTestTaskTest {
     action.handleProvider(taskProvider)
 
     val expectedCoverageDir =
-      project.layout.buildDirectory.dir("intermediates/test_suite_code_coverage/debug/device1DebugAndroidTest").get().asFile
+      project.layout.buildDirectory
+        .dir("intermediates/test_suite_code_coverage/debug/device1DebugAndroidTest/testSuiteName/androidTest/testTarget/device1")
+        .get()
+        .asFile
     assertThat(mainVariantArtifacts.getAll(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE).get().map { it.asFile })
       .containsExactly(expectedCoverageDir)
     assertThat(deviceTestArtifacts.get(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE).get().asFile).isEqualTo(expectedCoverageDir)

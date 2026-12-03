@@ -1183,15 +1183,16 @@ class TestSuiteTestTaskTest {
   }
 
   @Test
-  fun writeMetadata_roundTripsThroughParseMetadata() {
+  fun writeCoverageMetadata_roundTripsThroughParseMetadata() {
     val coverageDir = File(folder.root, "nested/coverage")
     val metadataFile =
-      TestSuiteTestTask.writeMetadata(
+      TestSuiteTestTask.writeCoverageMetadata(
         directory = coverageDir,
         modulePath = ":app",
-        variantName = "debug",
-        suiteName = CONNECTED_TEST_TEST_SUITE_NAME,
-        target = "pixel6",
+        testedVariantName = "debug",
+        testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+        testSuiteTarget = "pixel6",
+        jacocoVersion = "0.8.14",
       )
 
     assertThat(metadataFile).isEqualTo(File(coverageDir, TestSuiteTestTask.TEST_SUITE_METADATA_FILE))
@@ -1205,6 +1206,7 @@ class TestSuiteTestTaskTest {
           TestSuiteTestTask.TEST_SUITE_METADATA_TARGET_KEY to "pixel6",
         )
       )
+    assertThat(metadataFile.readLines()).contains("${TestSuiteTestTask.TEST_SUITE_METADATA_JACOCO_VERSION_KEY}=0.8.14")
   }
 
   @Test
@@ -1216,6 +1218,7 @@ class TestSuiteTestTaskTest {
     whenever(deviceTestCreationConfig.computeTaskNameInternal(any(), any())).thenReturn("device1DebugAndroidTest")
     whenever(deviceTestCreationConfig.artifacts).thenReturn(deviceTestArtifacts)
     whenever(deviceTestCreationConfig.mainVariant.artifacts).thenReturn(mainVariantArtifacts)
+    whenever(deviceTestCreationConfig.codeCoverageEnabled).thenReturn(true)
 
     val coverageOutputDir = folder.newFolder("coverageOutputDir")
     val action =
@@ -1233,7 +1236,10 @@ class TestSuiteTestTaskTest {
     action.handleProvider(taskProvider)
 
     val expectedCoverageDir =
-      project.layout.buildDirectory.dir("intermediates/test_suite_code_coverage/debug/device1DebugAndroidTest").get().asFile
+      project.layout.buildDirectory
+        .dir("intermediates/test_suite_code_coverage/debug/device1DebugAndroidTest/testSuiteName/androidTest/testTarget/device1")
+        .get()
+        .asFile
     assertThat(mainVariantArtifacts.getAll(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE).get().map { it.asFile })
       .containsExactly(expectedCoverageDir)
     assertThat(deviceTestArtifacts.get(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE).get().asFile).isEqualTo(expectedCoverageDir)

@@ -299,7 +299,10 @@ class TestSuiteOnDeviceCoverageInputsTest {
       build
         .androidApplication(":app")
         .buildDir
-        .resolve("intermediates/test_suite_code_coverage/release/testReleaseHybridSuiteT1TestSuite/testReleaseHybridSuiteT1TestSuite.exec")
+        .resolve(
+          "intermediates/test_suite_code_coverage/release/testReleaseHybridSuiteT1TestSuite/" +
+            "testSuiteName/hybridSuite/testTarget/t1/testReleaseHybridSuiteT1TestSuite.exec"
+        )
     PathSubject.assertThat(hostExecFile).isFile()
     assertThat(result.tasks).doesNotContain(":app:generateReleaseHybridSuiteAndroidTestCoverageClassList")
   }

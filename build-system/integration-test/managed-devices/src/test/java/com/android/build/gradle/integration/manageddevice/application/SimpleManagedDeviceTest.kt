@@ -337,13 +337,25 @@ class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
 
     val appBuildDir = rule.build.androidApplication().buildDir.toFile()
     val metadataFile =
-      FileUtils.join(appBuildDir, "intermediates", "test_suite_code_coverage", "debug", "device1DebugAndroidTest", "metadata.txt")
+      FileUtils.join(
+        appBuildDir,
+        "intermediates",
+        "test_suite_code_coverage",
+        "debug",
+        "device1DebugAndroidTest",
+        "testSuiteName",
+        "androidTest",
+        "testTarget",
+        "device1",
+        "metadata.txt",
+      )
     assertThat(metadataFile).exists()
     val metadataContent = metadataFile.readText()
     Truth.assertThat(metadataContent).contains("modulePath=:app")
     Truth.assertThat(metadataContent).contains("testedVariantName=debug")
     Truth.assertThat(metadataContent).contains("testSuiteName=androidTest")
     Truth.assertThat(metadataContent).contains("testTarget=device1")
+    Truth.assertThat(metadataContent).contains("jacocoVersion=")
 
     val coverageXmlDir = FileUtils.join(appBuildDir, "intermediates", "code_coverage_data", "global", "testResultsCollectionDebug")
     val androidTestXml = File(coverageXmlDir, "debugAppAndroidTestXmlReport.xml")

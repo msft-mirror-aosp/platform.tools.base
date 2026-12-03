@@ -64,6 +64,7 @@ import com.android.build.gradle.internal.testing.utp.UtpTestUtilsKt;
 import com.android.build.gradle.options.BooleanOption;
 import com.android.build.gradle.options.IntegerOption;
 import com.android.build.gradle.options.ProjectOptions;
+import com.android.build.gradle.tasks.TestSuiteTestTask;
 import com.android.buildanalyzer.common.TaskCategory;
 import com.android.builder.core.ComponentType;
 import com.android.builder.model.TestOptions.Execution;
@@ -308,6 +309,7 @@ public abstract class DeviceProviderInstrumentTestTask extends NonIncrementalTas
                 getTestRunnerFactory(),
                 getReportsDir().getAsFile().get(),
                 getCodeCoverageEnabled().get(),
+                getJacocoVersion().getOrNull(),
                 getOnTheFlyCoverageEnabled().get(),
                 getTestReportAggregationEnabled().get(),
                 getAnalyticsService().get(),
@@ -336,6 +338,7 @@ public abstract class DeviceProviderInstrumentTestTask extends NonIncrementalTas
             TestRunnerFactory testRunnerFactory,
             File reportDir,
             Boolean enableCoverage,
+            @Nullable String jacocoVersion,
             Boolean onTheFlyCoverageEnabled,
             Boolean enableTestReportAggregation,
             AnalyticsService analyticsService,
@@ -382,41 +385,55 @@ public abstract class DeviceProviderInstrumentTestTask extends NonIncrementalTas
 
         boolean success;
 
-        // If there are tests to run, and the test runner returns with no results, we fail (since
-        // this is most likely a problem with the device setup). If no, the task will succeed.
-        if (!testsFound) {
-            logger.info("No tests found, nothing to do.");
-            // If we don't create the coverage file, createXxxCoverageReport task will fail.
-            if (onTheFlyCoverageEnabled) {
-                new File(coverageDir, "coverage_metadata.pb").createNewFile();
-                new File(coverageDir, "coverage_hits.pb").createNewFile();
+        try {
+            // If there are tests to run, and the test runner returns with no results, we fail
+            // (since this is most likely a problem with the device setup). If no, the task will
+            // succeed.
+            if (!testsFound) {
+                logger.info("No tests found, nothing to do.");
+                // If we don't create the coverage file, createXxxCoverageReport task will fail.
+                if (onTheFlyCoverageEnabled) {
+                    new File(coverageDir, "coverage_metadata.pb").createNewFile();
+                    new File(coverageDir, "coverage_hits.pb").createNewFile();
+                } else {
+                    new File(coverageDir, "coverage.ec").createNewFile();
+                }
+                success = true;
             } else {
-                new File(coverageDir, "coverage.ec").createNewFile();
+                TestRunner testRunner =
+                        testRunnerFactory.createTestRunner(
+                                workerExecutor, objectFactory, executorServiceAdapter);
+                success =
+                        runTestsWithTestRunner(
+                                testRunner,
+                                projectPath,
+                                testData.getAsStaticData(),
+                                buddyApkFiles,
+                                installOptions,
+                                resultsOutputDir,
+                                additionalTestOutputDir,
+                                coverageDir,
+                                deviceProvider,
+                                analyticsService,
+                                logger,
+                                useAdditionalTargetOutputDir,
+                                enableCoverage,
+                                dependencies,
+                                targetSerials,
+                                testRunnerFactory.getExecutionEnum().get());
             }
-            success = true;
-        } else {
-            TestRunner testRunner =
-                    testRunnerFactory.createTestRunner(
-                            workerExecutor, objectFactory, executorServiceAdapter);
-            success =
-                    runTestsWithTestRunner(
-                            testRunner,
-                            projectPath,
-                            testData.getAsStaticData(),
-                            buddyApkFiles,
-                            installOptions,
-                            resultsOutputDir,
-                            additionalTestOutputDir,
-                            coverageDir,
-                            deviceProvider,
-                            analyticsService,
-                            logger,
-                            useAdditionalTargetOutputDir,
-                            enableCoverage,
-                            dependencies,
-                            targetSerials,
-                            testRunnerFactory.getExecutionEnum().get()
-                    );
+        } finally {
+            if (enableCoverage && testRunnerFactory.getTestSuiteName().isPresent()) {
+                // The coverage directory is published per test suite, and its consumers only know
+                // which module, variant and test suite the data is from through this file.
+                TestSuiteTestTask.writeCoverageMetadata(
+                        coverageDir,
+                        testRunnerFactory.getModulePath().get(),
+                        testRunnerFactory.getTestedVariantName().get(),
+                        testRunnerFactory.getTestSuiteName().get(),
+                        testRunnerFactory.getTestSuiteTarget().get(),
+                        jacocoVersion);
+            }
         }
 
         // run the report from the results.
@@ -617,6 +634,11 @@ public abstract class DeviceProviderInstrumentTestTask extends NonIncrementalTas
 
     @Input
     public abstract Property<Boolean> getCodeCoverageEnabled();
+
+    /** The version of JaCoCo that collects the coverage data, recorded in its metadata. */
+    @Input
+    @Optional
+    public abstract Property<String> getJacocoVersion();
 
     @Input
     public abstract Property<Boolean> getOnTheFlyCoverageEnabled();
@@ -983,6 +1005,11 @@ public abstract class DeviceProviderInstrumentTestTask extends NonIncrementalTas
                     .getTargetIsSplitApk()
                     .set(componentType != null && componentType.isDynamicFeature());
             task.getCodeCoverageEnabled().set(creationConfig.getCodeCoverageEnabled());
+            if (creationConfig.getCodeCoverageEnabled()) {
+                task.getJacocoVersion()
+                        .set(creationConfig.getGlobal().getTestCoverage().getJacocoVersion());
+            }
+            task.getJacocoVersion().disallowChanges();
             task.getOnTheFlyCoverageEnabled()
                     .set(projectOptions.get(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE));
             boolean useJacocoTransformOutputs = creationConfig.getCodeCoverageEnabled();

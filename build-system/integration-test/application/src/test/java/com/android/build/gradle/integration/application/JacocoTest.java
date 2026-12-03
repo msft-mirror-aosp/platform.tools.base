@@ -126,7 +126,9 @@ public class JacocoTest {
         return runWithBuiltInPlatform
                 ? new File(
                         project.getProjectDir(),
-                        "build/intermediates/test_suite_code_coverage/debug/connectedDebugAndroidTest")
+                        "build/intermediates/test_suite_code_coverage/debug/"
+                                + "connectedDebugAndroidTest/testSuiteName/androidTest/"
+                                + "testTarget/connected")
                 : new File(
                         project.getProjectDir(),
                         "build/outputs/code_coverage/debugAndroidTest/connected");

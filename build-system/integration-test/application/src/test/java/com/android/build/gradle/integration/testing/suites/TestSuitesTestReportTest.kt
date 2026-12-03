@@ -343,7 +343,12 @@ class TestSuitesTestReportTest {
     build.executor.run(":app:testDebugFirstT1TestSuite")
 
     val junitXmlDir = build.androidApplication().buildDir.resolve("test-results/testDebugFirstT1TestSuite").toFile()
-    val suiteResultsDir = build.androidApplication().intermediatesDir.resolve("test_suite_results/debug/testDebugFirstT1TestSuite").toFile()
+    val suiteResultsDir =
+      build
+        .androidApplication()
+        .intermediatesDir
+        .resolve("test_suite_results/debug/testDebugFirstT1TestSuite/testSuiteName/first/testTarget/t1")
+        .toFile()
     val suiteReportData = build.androidApplication().buildDir.resolve("reports/tests/testDebugFirstT1TestSuite/data.js").toFile()
 
     assertThat(junitXmlDir.xmlFiles()).isNotEmpty()
@@ -463,7 +468,12 @@ class TestSuitesTestReportTest {
     // the coverage data of the test suites.
     val app = build.androidApplication()
     val taskName = "testDebugHostCoverageSuiteT1TestSuite"
-    PathSubject.assertThat(app.intermediatesDir.resolve("test_suite_code_coverage/debug/$taskName/$taskName.exec")).isFile()
+    PathSubject.assertThat(
+        app.intermediatesDir.resolve(
+          "test_suite_code_coverage/debug/$taskName/testSuiteName/hostCoverageSuite/testTarget/t1/$taskName.exec"
+        )
+      )
+      .isFile()
     PathSubject.assertThat(app.buildDir.resolve("jacoco/$taskName.exec")).doesNotExist()
     PathSubject.assertThat(
         app.intermediatesDir.resolve("code_coverage_data/global/testResultsCollectionDebug/debugAppHostCoverageSuiteXmlReport.xml")

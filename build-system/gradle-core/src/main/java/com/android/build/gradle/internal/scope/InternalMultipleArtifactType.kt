@@ -77,13 +77,18 @@ sealed class InternalMultipleArtifactType<T : FileSystemLocation>(kind: Artifact
   // Code coverage data collected from all variants for current and dependant modules.
   object AGGREGATED_CODE_COVERAGE_DATA : InternalMultipleArtifactType<Directory>(DIRECTORY, Category.INTERMEDIATES)
 
-  // Test result data from all test suite tasks of a single variant.
-  object TEST_SUITE_RESULTS : InternalMultipleArtifactType<Directory>(DIRECTORY)
+  // Test result data from all test suite tasks of a single variant, including the connected and managed device tasks of the built-in
+  // test platform. Each task appends its results with its test suite and target, which are published per test suite (see
+  // publishTestDataByTestSuite). The module and variant aren't qualifiers: they're the same for all the producers of a variant.
+  object TEST_SUITE_RESULTS : InternalMultipleArtifactType<Directory>(DIRECTORY), Artifact.WithQualifiers {
+    override val qualifierKeys: List<String> = listOf(TEST_SUITE_METADATA_SUITE_KEY, TEST_SUITE_METADATA_TARGET_KEY)
+  }
 
-  // Code coverage data from all test suite tasks of a single variant.
+  // Code coverage data from all test suite tasks of a single variant. Like TEST_SUITE_RESULTS, each task that has code coverage enabled
+  // appends its coverage directory with its test suite and target, and these directories are published per test suite (see
+  // publishTestDataByTestSuite). The other tasks append theirs without qualifiers: it only holds their metadata.
   object TEST_SUITE_CODE_COVERAGE : InternalMultipleArtifactType<Directory>(DIRECTORY), Artifact.WithQualifiers {
-    override val qualifierKeys: List<String> =
-      listOf(TEST_SUITE_METADATA_MODULE_KEY, TEST_SUITE_METADATA_VARIANT_KEY, TEST_SUITE_METADATA_SUITE_KEY, TEST_SUITE_METADATA_TARGET_KEY)
+    override val qualifierKeys: List<String> = listOf(TEST_SUITE_METADATA_SUITE_KEY, TEST_SUITE_METADATA_TARGET_KEY)
   }
 
   // Test result data from all test suite update/recording tasks of a single variant.

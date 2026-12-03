@@ -48,6 +48,7 @@ import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.options.IntegerOption
 import com.android.build.gradle.tasks.TestSuiteTestTask
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_NAME
+import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.testResultsQualifiers
 import com.android.buildanalyzer.common.TaskCategory
 import com.android.builder.model.TestOptions
 import com.android.repository.Revision
@@ -208,6 +209,9 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
 
   @get:Input abstract val testedVariantName: Property<String>
 
+  /** The version of JaCoCo that collects the coverage data, recorded in its metadata. */
+  @get:Input @get:Optional abstract val jacocoVersion: Property<String>
+
   public override fun doTaskAction() {
     val device = device.get()
     DeviceProviderInstrumentTestTask.checkForNonApks(buddyApks.files) { message: String -> throw InvalidUserDataException(message) }
@@ -252,12 +256,13 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
         }
       }
 
-    TestSuiteTestTask.writeMetadata(
+    TestSuiteTestTask.writeCoverageMetadata(
       directory = codeCoverageOutDir,
       modulePath = projectPath.get(),
-      variantName = testedVariantName.get(),
-      suiteName = CONNECTED_TEST_TEST_SUITE_NAME,
-      target = device.name,
+      testedVariantName = testedVariantName.get(),
+      testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      testSuiteTarget = device.name,
+      jacocoVersion = jacocoVersion.orNull,
     )
 
     val reportOutDir = getReportsDir().get().asFile
@@ -338,6 +343,8 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
           .on(InternalArtifactType.MANAGED_DEVICE_ANDROID_TEST_ADDITIONAL_OUTPUT)
       }
 
+      // The managed device is the target, as in the metadata of the results.
+      val resultsQualifiers = testResultsQualifiers(CONNECTED_TEST_TEST_SUITE_NAME, device.name)
       if (creationConfig is DeviceTestCreationConfig) {
         // Appending to TEST_SUITE_CODE_COVERAGE intentionally sets getCoverageDirectory() to
         // build/intermediates/test_suite_code_coverage/<variant>/<taskName> so both
@@ -346,15 +353,18 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
           .setInitialProvider(taskProvider, ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
           .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
 
-        creationConfig.mainVariant.artifacts
-          .use(taskProvider)
-          .wiredWith(ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+        val coverageDirRequest =
+          creationConfig.mainVariant.artifacts.use(taskProvider).wiredWith(ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
+        if (creationConfig.codeCoverageEnabled) {
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE, resultsQualifiers)
+        } else {
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+        }
 
         creationConfig.mainVariant.artifacts
           .use(taskProvider)
           .wiredWith(ManagedDeviceInstrumentationTestTask::xmlResultsDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, resultsQualifiers)
       } else {
         creationConfig.artifacts
           .setInitialProvider(taskProvider, ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
@@ -364,7 +374,7 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
         creationConfig.artifacts
           .use(taskProvider)
           .wiredWith(ManagedDeviceInstrumentationTestTask::xmlResultsDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, resultsQualifiers)
       }
 
       maybeCreateUtpConfigurations(creationConfig.services.configurations, creationConfig.services.dependencies)
@@ -388,6 +398,10 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
 
       task.testReportAggregationEnabled.setDisallowChanges(projectOptions.get(BooleanOption.REPORT_AGGREGATION_SUPPORT))
       task.testedVariantName.setDisallowChanges(variantName)
+      if (creationConfig.codeCoverageEnabled) {
+        task.jacocoVersion.set(globalConfig.testCoverage.jacocoVersion)
+      }
+      task.jacocoVersion.disallowChanges()
 
       task.device.setDisallowChanges(device)
 

@@ -560,10 +560,14 @@ fun getTestSuiteJacocoExecutionDataFile(
   taskName: String,
   variantName: String = "debug",
   isUpdate: Boolean = false,
+  suiteName: String = "screenshotTest",
+  targetName: String = "default",
+  qualified: Boolean = !isUpdate,
 ): Path {
   val artifactDir = if (isUpdate) "test_suite_update_code_coverage" else "test_suite_code_coverage"
   val simpleTaskName = taskName.substringAfterLast(':')
-  return project.buildDir.resolve("intermediates/$artifactDir/$variantName/$simpleTaskName/$simpleTaskName.exec")
+  val qualifierPath = if (qualified) "testSuiteName/$suiteName/testTarget/$targetName/" else ""
+  return project.buildDir.resolve("intermediates/$artifactDir/$variantName/$simpleTaskName/$qualifierPath$simpleTaskName.exec")
 }
 
 fun getTestSuiteHtmlReportIndexFile(

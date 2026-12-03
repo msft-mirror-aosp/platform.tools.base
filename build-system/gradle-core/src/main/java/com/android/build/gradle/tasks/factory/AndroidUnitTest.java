@@ -46,6 +46,7 @@ import com.android.build.gradle.options.BooleanOption;
 import com.android.build.gradle.options.ProjectOptions;
 import com.android.build.gradle.tasks.AndroidAnalyticsTestListener;
 import com.android.build.gradle.tasks.GenerateTestConfig;
+import com.android.build.gradle.tasks.TestSuiteTestTask;
 import com.android.buildanalyzer.common.TaskCategory;
 import com.android.builder.core.ComponentType;
 
@@ -128,6 +129,20 @@ public abstract class AndroidUnitTest extends Test implements VariantTask, UsesA
     @Optional
     public abstract RegularFileProperty getJacocoCoverageOutputFile();
 
+    /**
+     * The metadata of the coverage data, written next to it. Their directory is published per test
+     * suite, and its consumers only know which module, variant and test suite the data is from
+     * through this file.
+     */
+    @OutputFile
+    @Optional
+    public abstract RegularFileProperty getCoverageMetadataFile();
+
+    /** The version of JaCoCo that collects the coverage data, recorded in its metadata. */
+    @Input
+    @Optional
+    public abstract Property<String> getJacocoVersion();
+
     @OutputDirectory
     @Optional
     public abstract DirectoryProperty getXmlResultsDirectory();
@@ -153,16 +168,16 @@ public abstract class AndroidUnitTest extends Test implements VariantTask, UsesA
     @Input
     public abstract Property<Boolean> getMarkdownReportEnabled();
 
-    @Internal
+    @Input
     public abstract Property<String> getModulePath();
 
-    @Internal
+    @Input
     public abstract Property<String> getTestedVariantName();
 
-    @Internal
+    @Input
     public abstract Property<String> getTestSuiteName();
 
-    @Internal
+    @Input
     public abstract Property<String> getTestSuiteTarget();
 
     @Input
@@ -221,6 +236,15 @@ public abstract class AndroidUnitTest extends Test implements VariantTask, UsesA
         } catch (VerificationException e) {
             testFailure = e;
         } finally {
+            if (getCoverageMetadataFile().isPresent()) {
+                TestSuiteTestTask.writeCoverageMetadata(
+                        getCoverageMetadataFile().get().getAsFile().getParentFile(),
+                        getModulePath().get(),
+                        getTestedVariantName().get(),
+                        getTestSuiteName().get(),
+                        getTestSuiteTarget().get(),
+                        getJacocoVersion().getOrNull());
+            }
             if (this.getTestReportAggregationEnabled().get()) {
                 TestReportAggregationUtils.clearTestReportAggregationResults(
                         getXmlResultsDirectory());
@@ -369,6 +393,25 @@ public abstract class AndroidUnitTest extends Test implements VariantTask, UsesA
             task.systemProperty("java.awt.headless", "true");
             task.getTestReportAggregationEnabled()
                     .set(configOptions.get(BooleanOption.REPORT_AGGREGATION_SUPPORT));
+            if (hostTestCreationConfig.getCodeCoverageEnabled()) {
+                // Only the location of the coverage file is mapped: the output of the task itself
+                // can't be queried before the task runs.
+                task.getCoverageMetadataFile()
+                        .fileProvider(
+                                task.getJacocoCoverageOutputFile()
+                                        .getLocationOnly()
+                                        .map(
+                                                coverageFile ->
+                                                        new File(
+                                                                coverageFile
+                                                                        .getAsFile()
+                                                                        .getParentFile(),
+                                                                TestSuiteTestTask
+                                                                        .TEST_SUITE_METADATA_FILE)));
+                task.getCoverageMetadataFile().disallowChanges();
+                task.getJacocoVersion().set(jacocoVersion);
+            }
+            task.getJacocoVersion().disallowChanges();
             // The new HTML report, which report.md is rendered from, needs report aggregation.
             task.getMarkdownReportEnabled()
                     .set(

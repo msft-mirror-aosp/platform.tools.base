@@ -309,6 +309,9 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   @get:Input @get:Optional abstract val coverageEnabled: Property<Boolean>
 
+  /** The version of JaCoCo that collects the coverage data of the task, recorded in the [TEST_SUITE_METADATA_FILE] of the data. */
+  @get:Input @get:Optional abstract val coverageJacocoVersion: Property<String>
+
   @get:OutputDirectory @get:Optional abstract val coverageReportDir: DirectoryProperty
 
   /**
@@ -766,13 +769,15 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         markdownReport = aggregator.writeReport(htmlOutputDirFile, writeMarkdown = markdownReportEnabled.getOrElse(false))
       }
 
-      // Also write metadata to coverage directory so that the coverage collection task can identify the suite
-      writeMetadata(
+      // Also write metadata to coverage directory so that the consumers of the coverage data can identify the suite: the coverage
+      // collection task, and the consumers of the directory, which is published per test suite.
+      writeCoverageMetadata(
         directory = this.coverageDir.get().asFile,
         modulePath = this.modulePath.get(),
-        variantName = this.testedVariantName.get(),
-        suiteName = this.testSuiteName.get(),
-        target = this.testSuiteTarget.get(),
+        testedVariantName = this.testedVariantName.get(),
+        testSuiteName = this.testSuiteName.get(),
+        testSuiteTarget = this.testSuiteTarget.get(),
+        jacocoVersion = coverageJacocoVersion.orNull,
       )
 
       if (coverageEnabled.getOrElse(false)) {
@@ -918,13 +923,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       val targetName = testSuiteTarget.name
       val variantName = testedVariant.name
       val collectsDeviceCoverage = testApkSource != null && creationConfig.codeCoverageEnabled && testedVariant.debuggable && !isUpdate
-      val collectsHostCoverage = hasHostJar && creationConfig.codeCoverageEnabled && !isUpdate
-      val coverageEnabledForTask =
-        if (testApkSource != null) {
-          collectsHostCoverage || collectsDeviceCoverage
-        } else {
-          creationConfig.codeCoverageEnabled && !isUpdate
-        }
+      val coverageEnabledForTask = coverageEnabledForTask()
 
       configureCoverageAndMetadata(
         task = task,
@@ -1452,22 +1451,46 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         }
       )
 
+    private fun coverageEnabledForTask(): Boolean {
+      if (!creationConfig.codeCoverageEnabled || isUpdate) return false
+      val hasTestApk = creationConfig.sourceContainers.any { it.source is TestSuiteSourceSet.TestApk }
+      if (!hasTestApk) return true
+      val hasHostJar = creationConfig.sourceContainers.any { it.source is TestSuiteSourceSet.HostJar }
+      return hasHostJar || creationConfig.testedVariant.debuggable
+    }
+
     override fun handleProvider(taskProvider: TaskProvider<LegacyReportingTestSuiteTestTask>) {
       super.handleProvider(taskProvider)
 
-      // Verification test tasks publish to TEST_SUITE_RESULTS (which is aggregated into testAllSuites).
+      // Verification test tasks publish to TEST_SUITE_RESULTS (which is aggregated into testAllSuites, and published per test suite).
       // Update/recording tasks publish to TEST_SUITE_UPDATE_RESULTS so that running aggregate reporting tasks
       // (like testAllSuites) does not schedule update tasks.
-      val (resultsArtifact, coverageArtifact) =
-        if (isUpdate) {
-          Pair(InternalMultipleArtifactType.TEST_SUITE_UPDATE_RESULTS, InternalMultipleArtifactType.TEST_SUITE_UPDATE_CODE_COVERAGE)
+      val artifacts = creationConfig.testedVariant.artifacts
+      if (isUpdate) {
+        artifacts
+          .use(taskProvider)
+          .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_UPDATE_RESULTS)
+        artifacts
+          .use(taskProvider)
+          .wiredWith(TestSuiteTestTask::coverageDir)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_UPDATE_CODE_COVERAGE)
+      } else {
+        artifacts
+          .use(taskProvider)
+          .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, testResultsQualifiers(creationConfig.name, testSuiteTarget.name))
+        // Without code coverage, the coverage directory only holds the metadata of the task: it isn't qualified, so it isn't published.
+        val coverageDirRequest = artifacts.use(taskProvider).wiredWith(TestSuiteTestTask::coverageDir)
+        if (coverageEnabledForTask()) {
+          coverageDirRequest.toAppendTo(
+            InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE,
+            testResultsQualifiers(creationConfig.name, testSuiteTarget.name),
+          )
         } else {
-          Pair(InternalMultipleArtifactType.TEST_SUITE_RESULTS, InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
         }
-
-      creationConfig.testedVariant.artifacts.use(taskProvider).wiredWith(TestSuiteTestTask::xmlResultsDirectory).toAppendTo(resultsArtifact)
-
-      creationConfig.testedVariant.artifacts.use(taskProvider).wiredWith(TestSuiteTestTask::coverageDir).toAppendTo(coverageArtifact)
+      }
     }
   }
 
@@ -1587,21 +1610,25 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         .withName("connected")
         .on(InternalArtifactType.CODE_COVERAGE)
 
+      val connectedResultsQualifiers = testResultsQualifiers(CONNECTED_TEST_TEST_SUITE_NAME, CONNECTED_TEST_TEST_SUITE_TARGET_NAME)
       if (creationConfig is DeviceTestCreationConfig) {
-        creationConfig.mainVariant.artifacts
-          .use(taskProvider)
-          .wiredWith(TestSuiteTestTask::coverageDir)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+        // As for test suites, only the coverage directory of a task with code coverage is qualified, and published.
+        val coverageDirRequest = creationConfig.mainVariant.artifacts.use(taskProvider).wiredWith(TestSuiteTestTask::coverageDir)
+        if (creationConfig.codeCoverageEnabled) {
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE, connectedResultsQualifiers)
+        } else {
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+        }
 
         creationConfig.mainVariant.artifacts
           .use(taskProvider)
           .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, connectedResultsQualifiers)
       } else {
         creationConfig.artifacts
           .use(taskProvider)
           .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, connectedResultsQualifiers)
       }
 
       val artifacts =
@@ -1679,6 +1706,8 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           .on(InternalArtifactType.MANAGED_DEVICE_ANDROID_TEST_ADDITIONAL_OUTPUT)
       }
 
+      // The managed device is the target, as in the metadata of the results (see configureCoverageAndMetadata).
+      val resultsQualifiers = testResultsQualifiers(CONNECTED_TEST_TEST_SUITE_NAME, device.name)
       if (creationConfig is DeviceTestCreationConfig) {
         // Appending to TEST_SUITE_CODE_COVERAGE intentionally sets coverageDir to
         // build/intermediates/test_suite_code_coverage/<variant>/<taskName> so both
@@ -1687,15 +1716,17 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           .setInitialProvider(taskProvider, LegacyReportingTestSuiteTestTask::coverageDir)
           .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
 
-        creationConfig.mainVariant.artifacts
-          .use(taskProvider)
-          .wiredWith(TestSuiteTestTask::coverageDir)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+        val coverageDirRequest = creationConfig.mainVariant.artifacts.use(taskProvider).wiredWith(TestSuiteTestTask::coverageDir)
+        if (creationConfig.codeCoverageEnabled) {
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE, resultsQualifiers)
+        } else {
+          coverageDirRequest.toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+        }
 
         creationConfig.mainVariant.artifacts
           .use(taskProvider)
           .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, resultsQualifiers)
       } else {
         creationConfig.artifacts
           .setInitialProvider(taskProvider, LegacyReportingTestSuiteTestTask::coverageDir)
@@ -1705,7 +1736,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         creationConfig.artifacts
           .use(taskProvider)
           .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
-          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS, resultsQualifiers)
       }
     }
 
@@ -1860,11 +1891,47 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     const val TEST_SUITE_METADATA_SUITE_KEY = "testSuiteName"
     const val TEST_SUITE_METADATA_TARGET_KEY = "testTarget"
 
+    /** The version of JaCoCo that collected the coverage data, in the [TEST_SUITE_METADATA_FILE] of a coverage directory. */
+    const val TEST_SUITE_METADATA_JACOCO_VERSION_KEY = "jacocoVersion"
+
     const val CONNECTED_TEST_TEST_SUITE_NAME = "androidTest"
 
     const val UNIT_TEST_TEST_SUITE_NAME = "UnitTest"
 
     const val CONNECTED_TEST_TEST_SUITE_TARGET_NAME = "connected"
+
+    /**
+     * The qualifiers of the results and of the coverage data that a test task appends to [InternalMultipleArtifactType.TEST_SUITE_RESULTS]
+     * and [InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE]: its test suite and its target, which identify the task within a variant.
+     */
+    fun testResultsQualifiers(testSuiteName: String, testSuiteTarget: String): Map<String, String> =
+      mapOf(TEST_SUITE_METADATA_SUITE_KEY to testSuiteName, TEST_SUITE_METADATA_TARGET_KEY to testSuiteTarget)
+
+    /**
+     * Writes [TEST_SUITE_METADATA_FILE] to [directory], which holds the coverage data of a test task: the module, variant, test suite and
+     * target of the task, and the version of JaCoCo that collected the data, if any. The directory is published per test suite, so its
+     * consumers only know the data from this file.
+     */
+    @JvmStatic
+    fun writeCoverageMetadata(
+      directory: File,
+      modulePath: String,
+      testedVariantName: String,
+      testSuiteName: String,
+      testSuiteTarget: String,
+      jacocoVersion: String? = null,
+    ): File {
+      directory.mkdirs()
+      val metadata =
+        listOfNotNull(
+          "$TEST_SUITE_METADATA_MODULE_KEY=$modulePath",
+          "$TEST_SUITE_METADATA_VARIANT_KEY=$testedVariantName",
+          "$TEST_SUITE_METADATA_SUITE_KEY=$testSuiteName",
+          "$TEST_SUITE_METADATA_TARGET_KEY=$testSuiteTarget",
+          jacocoVersion?.let { "$TEST_SUITE_METADATA_JACOCO_VERSION_KEY=$it" },
+        )
+      return File(directory, TEST_SUITE_METADATA_FILE).also { it.writeText(metadata.joinToString("\n")) }
+    }
 
     /** Engine input property holding the test library version shown in the report's suite environment. */
     internal const val KEY_INPUT_TEST_LIBRARY_VERSION = "com.android.agp.test.TEST_LIBRARY_VERSION"
@@ -2091,21 +2158,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       return computeBestOutput(deviceConfigProvider().abis, builtArtifacts, supportedAbis)
     }
 
-    internal fun writeMetadata(directory: File, modulePath: String, variantName: String, suiteName: String, target: String): File {
-      directory.mkdirs()
-      val metadataFile = File(directory, TEST_SUITE_METADATA_FILE)
-      metadataFile.writeText(
-        """
-          $TEST_SUITE_METADATA_MODULE_KEY=$modulePath
-          $TEST_SUITE_METADATA_VARIANT_KEY=$variantName
-          $TEST_SUITE_METADATA_SUITE_KEY=$suiteName
-          $TEST_SUITE_METADATA_TARGET_KEY=$target
-        """
-          .trimIndent()
-      )
-      return metadataFile
-    }
-
     fun parseMetadata(metadataFile: File): Map<String, String> {
       val metadata =
         metadataFile
@@ -2204,6 +2256,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       if (codeCoverageEnabled) {
         task.coverageEnabled.setDisallowChanges(true)
         if (jacocoVersion != null) {
+          task.coverageJacocoVersion.setDisallowChanges(jacocoVersion)
           val jacocoAntConfiguration = JacocoConfigurations.getJacocoAntTaskConfiguration(task.project, jacocoVersion)
           task.jacocoAntClasspath.from(task.project.files(jacocoAntConfiguration))
 

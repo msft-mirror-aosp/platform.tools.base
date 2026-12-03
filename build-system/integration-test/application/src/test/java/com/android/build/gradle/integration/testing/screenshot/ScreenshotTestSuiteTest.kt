@@ -279,7 +279,7 @@ class ScreenshotTestSuiteTest {
     build.updateReferenceImageWithTestSuite()
     build.validateScreenshotTestWithTestSuite().assertTask(getTestSuiteValidateTaskName()).didWork()
 
-    assertThat(getTestSuiteJacocoExecutionDataFile(appProject, getTestSuiteValidateTaskName())).doesNotExist()
+    assertThat(getTestSuiteJacocoExecutionDataFile(appProject, getTestSuiteValidateTaskName(), qualified = false)).doesNotExist()
     assertThat(getTestSuiteCoverageReportDir(appProject)).doesNotExist()
     // Without code coverage, the JaCoCo agent dumps no classes.
     assertThat(appProject.buildDir.resolve("intermediates/test_suite_coverage_class_dump")).doesNotExist()

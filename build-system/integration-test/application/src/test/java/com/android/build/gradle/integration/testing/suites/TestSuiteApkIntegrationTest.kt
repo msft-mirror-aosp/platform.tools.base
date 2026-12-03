@@ -1124,7 +1124,8 @@ class TestSuiteApkIntegrationTest {
     val appBuildDir = build.androidApplication(":app").buildDir
     PathSubject.assertThat(
         appBuildDir.resolve(
-          "intermediates/test_suite_code_coverage/release/testReleaseHostOnlySuiteT1TestSuite/testReleaseHostOnlySuiteT1TestSuite.exec"
+          "intermediates/test_suite_code_coverage/release/testReleaseHostOnlySuiteT1TestSuite/" +
+            "testSuiteName/hostOnlySuite/testTarget/t1/testReleaseHostOnlySuiteT1TestSuite.exec"
         )
       )
       .isFile()

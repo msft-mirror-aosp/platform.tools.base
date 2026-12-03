@@ -757,7 +757,8 @@ public class AppPluginInternalTest {
                             .dir(
                                     "intermediates/test_suite_code_coverage/debug/"
                                             + deviceName
-                                            + "DebugAndroidTest")
+                                            + "DebugAndroidTest/testSuiteName/androidTest/testTarget/"
+                                            + deviceName)
                             .get()
                             .getAsFile());
         }
