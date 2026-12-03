@@ -74,101 +74,81 @@ class DeviceHolder(
 
   val version: AndroidVersion
     get() {
-      return runMigrated(
-        onMigrated = { connectedDevice ->
-          // Retrieve using ConnectedDevice
-          val properties =
-            try {
-              runBlocking { connectedDevice.deviceProperties().allReadonly() }
-            } catch (_: Exception) {
-              // Do not throw exceptions to match the iDevice.version behavior
-              null
-            }
-          properties?.let { AndroidVersionUtil.androidVersionFromDeviceProperties(it) } ?: AndroidVersion.DEFAULT
-        },
-        onMigratedWhenDeviceNotFound = { AndroidVersion.DEFAULT },
-      )
+      if (connectedDevice == null) return AndroidVersion.DEFAULT
+      val properties =
+        try {
+          runBlocking { connectedDevice.deviceProperties().allReadonly() }
+        } catch (_: Exception) {
+          // Do not throw exceptions to match the iDevice.version behavior
+          null
+        }
+      return properties?.let { AndroidVersionUtil.androidVersionFromDeviceProperties(it) } ?: AndroidVersion.DEFAULT
     }
 
   val serialNumber: String
-    get() =
-      runMigrated(
-        onMigrated = { connectedDevice -> connectedDevice.serialNumber },
-        onMigratedWhenDeviceNotFound = { deviceSerial },
-      )
+    get() = deviceSerial
 
   val abis: List<String>
-    get() =
-      runMigrated(
-        onMigrated = { connectedDevice ->
-          val properties =
-            try {
-              runBlocking { connectedDevice.deviceProperties().allReadonly() }
-            } catch (_: Exception) {
-              null
-            }
-          val abiList = properties?.get(DevicePropertyNames.RO_PRODUCT_CPU_ABILIST)
-          if (abiList != null) {
-            abiList.split(",")
-          } else {
-            val abi = properties?.get(DevicePropertyNames.RO_PRODUCT_CPU_ABI)
-            val abi2 = properties?.get(DevicePropertyNames.RO_PRODUCT_CPU_ABI2)
-            listOfNotNull(abi, abi2)
-          }
-        },
-        onMigratedWhenDeviceNotFound = { emptyList() },
-      )
+    get() {
+      if (connectedDevice == null) return emptyList()
+      val properties =
+        try {
+          runBlocking { connectedDevice.deviceProperties().allReadonly() }
+        } catch (_: Exception) {
+          null
+        }
+      val abiList = properties?.get(DevicePropertyNames.RO_PRODUCT_CPU_ABILIST)
+      return if (abiList != null) {
+        abiList.split(",")
+      } else {
+        val abi = properties?.get(DevicePropertyNames.RO_PRODUCT_CPU_ABI)
+        val abi2 = properties?.get(DevicePropertyNames.RO_PRODUCT_CPU_ABI2)
+        listOfNotNull(abi, abi2)
+      }
+    }
 
   fun getPidsForPackageName(packageName: String): List<Int> {
-    return runMigrated(
-      onMigrated = { connectedDevice ->
-        val realPkgNameSupported = isRealPkgNameSupported
-        connectedDevice.jdwpProcessTracker.processesFlow.value
-          .filter { process ->
-            val properties = process.properties
-            val processPackageName =
-              if (realPkgNameSupported) {
-                properties.packageName.getOrNull()
-              } else {
-                properties.processName.getOrNull()?.substringBefore(':')
-              }
-            processPackageName == packageName
+    if (connectedDevice == null) return emptyList()
+    val realPkgNameSupported = isRealPkgNameSupported
+    return connectedDevice.jdwpProcessTracker.processesFlow.value
+      .filter { process ->
+        val properties = process.properties
+        val processPackageName =
+          if (realPkgNameSupported) {
+            properties.packageName.getOrNull()
+          } else {
+            properties.processName.getOrNull()?.substringBefore(':')
           }
-          .map { it.pid }
-      },
-      onMigratedWhenDeviceNotFound = { emptyList() },
-    )
+        processPackageName == packageName
+      }
+      .map { it.pid }
   }
 
   fun getArchForPid(pid: Int): Deploy.Arch {
-    return runMigrated(
-      onMigrated = { connectedDevice ->
-        val process = connectedDevice.jdwpProcessTracker.processesFlow.value.firstOrNull { it.pid == pid }
-        val instructionSet = process?.properties?.instructionSet?.getOrNull() ?: return@runMigrated Deploy.Arch.ARCH_UNKNOWN
-        if (instructionSet.is64Bit) Deploy.Arch.ARCH_64_BIT else Deploy.Arch.ARCH_32_BIT
-      },
-      onMigratedWhenDeviceNotFound = { Deploy.Arch.ARCH_UNKNOWN },
-    )
+    if (connectedDevice == null) return Deploy.Arch.ARCH_UNKNOWN
+    val process = connectedDevice.jdwpProcessTracker.processesFlow.value.firstOrNull { it.pid == pid }
+    val instructionSet = process?.properties?.instructionSet?.getOrNull() ?: return Deploy.Arch.ARCH_UNKNOWN
+    return if (instructionSet.is64Bit) Deploy.Arch.ARCH_64_BIT else Deploy.Arch.ARCH_32_BIT
   }
 
   val isRoot: Boolean
-    get() = runMigrated(onMigrated = { connectedDevice -> runBlocking { connectedDevice.isRoot() } })
+    get() {
+      if (connectedDevice == null) throw IOException("Connected device is not present")
+      return runBlocking { connectedDevice.isRoot() }
+    }
 
   @Throws(IOException::class)
   fun rawExec2(executable: String, parameters: Array<String>): DeployerConnectedSocket {
-    return runMigrated(
-      onMigrated = { connectedDevice ->
-        val command = (listOf(executable) + parameters).joinToString(" ")
-        try {
-          val channel = runBlocking {
-            connectedDevice.session.deviceServices.rawExec(DeviceSelector.fromSerialNumber(connectedDevice.serialNumber), command)
-          }
-          AdblibChannelSocket(channel)
-        } catch (e: TimeoutException) {
-          throw IOException(e)
-        }
+    if (connectedDevice == null) throw IOException("Connected device is not present")
+    val command = (listOf(executable) + parameters).joinToString(" ")
+    return try {
+      val channel = runBlocking {
+        connectedDevice.session.deviceServices.rawExec(DeviceSelector.fromSerialNumber(connectedDevice.serialNumber), command)
       }
-    )
+      AdblibChannelSocket(channel)
+    } catch (e: TimeoutException) {
+      throw IOException(e)
+    }
   }
 
   @Throws(IOException::class)
@@ -178,29 +158,26 @@ class DeviceHolder(
     maxTimeToOutputResponse: Long,
     maxTimeToOutputResponseUnit: TimeUnit,
   ) {
-    runMigrated(
-      onMigrated = { connectedDevice ->
-        try {
-          runBlocking {
-            val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
-            // forceLegacyShell() call is needed so that we match `legacy` behavior where shell v1 protocol is forced
-            val shellCommand =
-              connectedDevice.session.deviceServices
-                .shellCommand(deviceSelector, command)
-                .forceLegacyShell()
-                .shutdownOutputForLegacyShell(true)
+    if (connectedDevice == null) throw IOException("Connected device is not present")
+    try {
+      runBlocking {
+        val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
+        // forceLegacyShell() call is needed so that we match `legacy` behavior where shell v1 protocol is forced
+        val shellCommand =
+          connectedDevice.session.deviceServices
+            .shellCommand(deviceSelector, command)
+            .forceLegacyShell()
+            .shutdownOutputForLegacyShell(true)
 
-            if (maxTimeToOutputResponse > 0) {
-              shellCommand.withCommandOutputTimeout(Duration.ofMillis(maxTimeToOutputResponseUnit.toMillis(maxTimeToOutputResponse)))
-            }
-
-            shellCommand.withLegacyCollector(IShellOutputReceiverCollector(receiver)).execute().single()
-          }
-        } catch (e: TimeoutException) {
-          throw IOException(e)
+        if (maxTimeToOutputResponse > 0) {
+          shellCommand.withCommandOutputTimeout(Duration.ofMillis(maxTimeToOutputResponseUnit.toMillis(maxTimeToOutputResponse)))
         }
+
+        shellCommand.withLegacyCollector(IShellOutputReceiverCollector(receiver)).execute().single()
       }
-    )
+    } catch (e: TimeoutException) {
+      throw IOException(e)
+    }
   }
 
   @Throws(IOException::class)
@@ -211,161 +188,115 @@ class DeviceHolder(
     maxTimeToOutputResponseUnit: TimeUnit,
     inputStream: InputStream?,
   ) {
-    runMigrated(
-      onMigrated = { connectedDevice ->
-        try {
-          runBlocking {
-            val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
-            val availableFeatures = connectedDevice.availableFeatures()
-            val stdinChannel = inputStream?.let { connectedDevice.session.channelFactory.wrapInputStream(it) }
-            val outputTimeout =
-              if (maxTimeToOutputResponse > 0) {
-                Duration.ofMillis(maxTimeToOutputResponseUnit.toMillis(maxTimeToOutputResponse))
-              } else null
+    if (connectedDevice == null) throw IOException("Connected device is not present")
+    try {
+      runBlocking {
+        val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
+        val availableFeatures = connectedDevice.availableFeatures()
+        val stdinChannel = inputStream?.let { connectedDevice.session.channelFactory.wrapInputStream(it) }
+        val outputTimeout =
+          if (maxTimeToOutputResponse > 0) {
+            Duration.ofMillis(maxTimeToOutputResponseUnit.toMillis(maxTimeToOutputResponse))
+          } else null
 
-            if (availableFeatures.contains("abb_exec")) {
-              val abbCommand =
-                connectedDevice.session.deviceServices
-                  .abbCommand(deviceSelector, parameters.toList())
-                  .forceExecProtocol()
-                  .shutdownOutputForExecProtocol(false)
+        if (availableFeatures.contains("abb_exec")) {
+          val abbCommand =
+            connectedDevice.session.deviceServices
+              .abbCommand(deviceSelector, parameters.toList())
+              .forceExecProtocol()
+              .shutdownOutputForExecProtocol(false)
 
-              outputTimeout?.let { abbCommand.withCommandOutputTimeout(it) }
-              stdinChannel?.let { abbCommand.withStdin(it) }
+          outputTimeout?.let { abbCommand.withCommandOutputTimeout(it) }
+          stdinChannel?.let { abbCommand.withStdin(it) }
 
-              abbCommand.withLegacyCollector(IShellOutputReceiverCollector(receiver)).execute().single()
-            } else {
-              val command = "cmd " + parameters.joinToString(" ")
-              val shellCommand =
-                connectedDevice.session.deviceServices
-                  .shellCommand(deviceSelector, command)
-                  .forceLegacyShell()
-                  .shutdownOutputForLegacyShell(true)
+          abbCommand.withLegacyCollector(IShellOutputReceiverCollector(receiver)).execute().single()
+        } else {
+          val command = "cmd " + parameters.joinToString(" ")
+          val shellCommand =
+            connectedDevice.session.deviceServices
+              .shellCommand(deviceSelector, command)
+              .forceLegacyShell()
+              .shutdownOutputForLegacyShell(true)
 
-              outputTimeout?.let { shellCommand.withCommandOutputTimeout(it) }
-              stdinChannel?.let { shellCommand.withStdin(it) }
+          outputTimeout?.let { shellCommand.withCommandOutputTimeout(it) }
+          stdinChannel?.let { shellCommand.withStdin(it) }
 
-              shellCommand.withLegacyCollector(IShellOutputReceiverCollector(receiver)).execute().single()
-            }
-          }
-        } catch (e: TimeoutException) {
-          throw IOException(e)
+          shellCommand.withLegacyCollector(IShellOutputReceiverCollector(receiver)).execute().single()
         }
       }
-    )
+    } catch (e: TimeoutException) {
+      throw IOException(e)
+    }
   }
 
   @Throws(IOException::class)
   fun uninstallPackage(packageName: String): String? {
-    return runMigrated(
-      onMigrated = { connectedDevice ->
-        try {
-          runBlocking { connectedDevice.packageManager.uninstall(packageName) }
-          null
-        } catch (e: AdbPackageManagerException) {
-          parsePmInstallErrorOutput(e.errorOutput)
-        }
-      }
-    )
+    if (connectedDevice == null) throw IOException("Connected device is not present")
+    return try {
+      runBlocking { connectedDevice.packageManager.uninstall(packageName) }
+      null
+    } catch (e: AdbPackageManagerException) {
+      parsePmInstallErrorOutput(e.errorOutput)
+    }
   }
 
   val isRealPkgNameSupported: Boolean
-    get() =
-      runMigrated(
-        onMigrated = { _ -> version.isAtLeast(29, "R") },
-        onMigratedWhenDeviceNotFound = { false },
-      )
+    get() = connectedDevice != null && version.isAtLeast(29, "R")
 
+  /** Relaxed check: only support API >= 30, ignoring pre-release R previews (API 29 with "R" codename). */
   val isSkipVerificationSupported: Boolean
-    get() =
-      runMigrated(
-        onMigrated = { _ ->
-          // Relaxed check: only support API >= 30, ignoring pre-release R previews (API 29 with "R" codename).
-          version.isAtLeast(30)
-        },
-        onMigratedWhenDeviceNotFound = { false },
-      )
+    get() = connectedDevice != null && version.isAtLeast(30)
 
   val isEmbedded: Boolean
-    get() =
-      runMigrated(
-        onMigrated = { connectedDevice ->
-          try {
-            runBlocking {
-              val characteristics = connectedDevice.deviceProperties().allReadonly()[DevicePropertyNames.RO_BUILD_CHARACTERISTICS] ?: ""
-              characteristics.split(",").contains("embedded")
-            }
-          } catch (_: Exception) {
-            false
-          }
-        },
-        onMigratedWhenDeviceNotFound = { false },
-      )
+    get() {
+      if (connectedDevice == null) return false
+      return try {
+        runBlocking {
+          val characteristics = connectedDevice.deviceProperties().allReadonly()[DevicePropertyNames.RO_BUILD_CHARACTERISTICS] ?: ""
+          characteristics.split(",").contains("embedded")
+        }
+      } catch (_: Exception) {
+        false
+      }
+    }
 
   @Throws(IOException::class)
   fun pushFile(local: String, remote: String) {
-    runMigrated(
-      onMigrated = { connectedDevice ->
-        val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
-        val localFile = File(local).toPath()
-        val localFileDate =
-          try {
-            Files.getLastModifiedTime(localFile)
-          } catch (e: Exception) {
-            throw IOException(e)
-          }
-        try {
-          runBlocking {
-            connectedDevice.session.deviceServices.syncSend(
-              deviceSelector,
-              localFile,
-              remote,
-              RemoteFileMode.fromPath(localFile) ?: RemoteFileMode.DEFAULT,
-              localFileDate,
-            )
-          }
-        } catch (e: TimeoutException) {
-          throw IOException(e)
-        }
+    if (connectedDevice == null) throw IOException("Connected device is not present")
+    val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
+    val localFile = File(local).toPath()
+    val localFileDate =
+      try {
+        Files.getLastModifiedTime(localFile)
+      } catch (e: Exception) {
+        throw IOException(e)
       }
-    )
+    try {
+      runBlocking {
+        connectedDevice.session.deviceServices.syncSend(
+          deviceSelector,
+          localFile,
+          remote,
+          RemoteFileMode.fromPath(localFile) ?: RemoteFileMode.DEFAULT,
+          localFileDate,
+        )
+      }
+    } catch (e: TimeoutException) {
+      throw IOException(e)
+    }
   }
 
   @Throws(IOException::class)
   fun root(): Boolean {
-    return runMigrated(
-      onMigrated = { connectedDevice ->
-        try {
-          runBlocking {
-            val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
-            connectedDevice.session.deviceServices.rootAndWait(deviceSelector)
-          }
-          isRoot
-        } catch (e: TimeoutException) {
-          throw IOException(e)
-        }
+    if (connectedDevice == null) throw IOException("Connected device is not present")
+    return try {
+      runBlocking {
+        val deviceSelector = DeviceSelector.fromSerialNumber(connectedDevice.serialNumber)
+        connectedDevice.session.deviceServices.rootAndWait(deviceSelector)
       }
-    )
-  }
-
-  /**
-   * Executes an operation using the migrated [ConnectedDevice] path.
-   *
-   * Execution branches:
-   * - If [connectedDevice] is present, [onMigrated] is executed with the unwrapped [ConnectedDevice].
-   * - If [connectedDevice] is missing, [onMigratedWhenDeviceNotFound] is executed.
-   *
-   *     TODO: Consider logging missing device warnings at call sites (e.g. Deployer/AdbInstaller) or device lookup site rather than inside
-   *       individual methods here.
-   */
-  private inline fun <T> runMigrated(
-    crossinline onMigrated: (ConnectedDevice) -> T,
-    crossinline onMigratedWhenDeviceNotFound: () -> T = { throw IOException("Connected device is not present") },
-  ): T {
-    return if (connectedDevice != null) {
-      onMigrated(connectedDevice)
-    } else {
-      onMigratedWhenDeviceNotFound()
+      isRoot
+    } catch (e: TimeoutException) {
+      throw IOException(e)
     }
   }
 
