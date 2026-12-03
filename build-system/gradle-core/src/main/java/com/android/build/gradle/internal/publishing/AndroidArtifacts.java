@@ -219,6 +219,8 @@ public class AndroidArtifacts {
 
     public static final String PATH_SHARED_LIBRARY_RESOURCES_APK_PATH = "shared";
     public static final String TYPE_TEST_RESULTS = "android-test-results";
+    public static final String TYPE_TEST_COVERAGE_DATA = "android-test-coverage-data";
+    public static final String TYPE_COVERAGE_CLASSES = "android-coverage-classes";
 
     public enum ConsumedConfigType {
         COMPILE_CLASSPATH("compileClasspath", API_ELEMENTS, true),
@@ -652,7 +654,16 @@ public class AndroidArtifacts {
 
         CODE_COVERAGE_DATA(TYPE_CODE_COVERAGE_DATA),
 
-        TEST_RESULTS(TYPE_TEST_RESULTS);
+        // The test results of a variant, published per test suite (see TestSuitePublishing.kt).
+        TEST_RESULTS(TYPE_TEST_RESULTS),
+
+        // The coverage data that the test tasks of a variant collect, before any report is
+        // computed from it: a directory per test task, published per test suite.
+        TEST_COVERAGE_DATA(TYPE_TEST_COVERAGE_DATA),
+
+        // What computing code coverage from TEST_COVERAGE_DATA needs: the directory of the classes
+        // of the variant that the reports cover, and the file that lists its source directories.
+        COVERAGE_CLASSES(TYPE_COVERAGE_CLASSES);
 
         @NonNull private final String type;
         @Nullable private final ArtifactCategory category;

@@ -31,7 +31,10 @@ import com.android.build.gradle.internal.coverage.getUnitTestJacocoVersion
 import com.android.build.gradle.internal.coverage.readOnDeviceCoverage
 import com.android.build.gradle.internal.coverage.report.ReportType
 import com.android.build.gradle.internal.coverage.tasks.TestReportCreationConfig
+import com.android.build.gradle.internal.dependency.AndroidAttributes
+import com.android.build.gradle.internal.publishing.ALL_TEST_SUITES
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
+import com.android.build.gradle.internal.publishing.TEST_SUITE_ATTRIBUTE
 import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.scope.InternalMultipleArtifactType
 import com.android.build.gradle.internal.tasks.BuildAnalyzer
@@ -222,11 +225,13 @@ abstract class TestResultsCollectionTask : NonIncrementalTask() {
     override fun configure(task: TestResultsCollectionTask) {
       super.configure(task)
 
+      // Dependencies publish their test results per test suite: this requests the variant with all of them.
       task.dependentModuleTestResults.from(
         creationConfig.variantCreationConfig.variantDependencies.getArtifactFileCollection(
           AndroidArtifacts.ConsumedConfigType.RUNTIME_CLASSPATH,
           AndroidArtifacts.ArtifactScope.PROJECT,
           AndroidArtifacts.ArtifactType.TEST_RESULTS,
+          AndroidAttributes(TEST_SUITE_ATTRIBUTE to ALL_TEST_SUITES),
         )
       )
 
