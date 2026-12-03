@@ -219,6 +219,27 @@ common:remote --config=_remote_base
 common:remote --config=remote-exec
 common:remote --config=sponge
 
+## Enables baremetal remote execution (mirrors remote-exec so CI composes
+## --config=ci --config=baremetal-exec without re-applying _remote_base's bes_timeout).
+## Routes actions with backend=baremetal to the baremetal scheduler and everything
+## else to RBE.
+common:baremetal-exec --remote_executor=adtremoteexecution.pa.googleapis.com
+common:baremetal-exec --remote_timeout=3600
+common:baremetal-exec --show_timestamps
+common:baremetal-exec --jobs=350
+common:baremetal-exec --//tools/base/bazel/baremetal
+## Hermetic Xcode/MSVC so local Mac compiles under baremetal don't upload
+## host-SDK outputs to the shared RBE cache.
+common:baremetal-exec --config=hermetic
+## Fail loudly instead of quietly running baremetal tests on the host (e.g. with
+## --config=rcache, which enables local fallback).
+common:baremetal-exec --noremote_local_fallback
+
+## Baremetal combines all the configs used for baremetal remote execution.
+common:baremetal --config=_remote_base
+common:baremetal --config=baremetal-exec
+common:baremetal --config=sponge
+
 common:dl-staging --downloader_config=tools/base/bazel/ci/data/downloader-staging.cfg
 common:dl-ci --downloader_config=tools/base/bazel/ci/data/downloader.cfg
 

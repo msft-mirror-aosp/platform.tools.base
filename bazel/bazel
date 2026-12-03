@@ -68,6 +68,8 @@ def main():
     # at least.
     if command in ['build', 'test'] and (
         not '--config=remote' in args
+        and not '--config=baremetal' in args
+        and not '--config=baremetal-exec' in args
         and not '--config=dynamic' in args
         and not '--config=ci' in args
     ):
