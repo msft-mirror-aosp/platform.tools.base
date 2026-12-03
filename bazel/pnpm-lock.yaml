@@ -217,6 +217,12 @@ importers:
         specifier: 3.2.4
         version: 3.2.4(@types/node@18.19.130)(happy-dom@18.0.1)(jiti@2.7.0)(lightningcss@1.32.0)
 
+  ../build-system/gradle-core/src/test/js:
+    devDependencies:
+      happy-dom:
+        specifier: 18.0.1
+        version: 18.0.1
+
 packages:
 
   '@ampproject/remapping@2.3.0':

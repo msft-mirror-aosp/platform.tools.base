@@ -1,0 +1,8 @@
+{
+  "name": "agp-report-renderer-tests",
+  "private": true,
+  "description": "Tests of the JavaScript of the Android Gradle plugin's HTML test and coverage reports. See BUILD.",
+  "devDependencies": {
+    "happy-dom": "18.0.1"
+  }
+}
