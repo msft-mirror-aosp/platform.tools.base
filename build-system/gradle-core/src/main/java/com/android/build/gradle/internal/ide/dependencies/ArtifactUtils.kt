@@ -215,7 +215,7 @@ class ArtifactCollections(
   val allFileCollection: FileCollection
     get() = all.artifactFiles
 
-  @get:Internal val lintJar: ArtifactCollection = variantDependencies.lintJars(consumedConfigType, externalOnly = false)
+  @get:Internal val lintJar: ArtifactCollection = variantDependencies.lintJars(consumedConfigType)
 
   // We still need to understand wrapped jars and aars. The former is difficult (TBD), but
   // the latter can be done by querying for EXPLODED_AAR. If a sub-project is in this list,
@@ -252,6 +252,35 @@ fun getArtifactsForModelBuilder(
   configType: AndroidArtifacts.ConsumedConfigType,
   root: ResolvedComponentResult? = null,
   dependencyFailureHandler: (Collection<Throwable>) -> Any = {},
+): Set<ResolvedArtifact> =
+  getArtifactsForModelBuilder(root, dependencyFailureHandler) { scope, artifactType, additionalFilter ->
+    component.variantDependencies.getArtifactCollectionForToolingModel(configType, scope, artifactType, additionalFilter)
+  }
+
+fun getArtifactsForModelBuilder(
+  testSuiteSourceContainer: TestSuiteSourceContainer,
+  configType: AndroidArtifacts.ConsumedConfigType,
+  root: ResolvedComponentResult? = null,
+  dependencyFailureHandler: (Collection<Throwable>) -> Any = {},
+): Set<ResolvedArtifact> =
+  getArtifactsForModelBuilder(root, dependencyFailureHandler) { scope, artifactType, additionalFilter ->
+    testSuiteSourceContainer.suiteSourceClasspath.getArtifactCollectionForToolingModel(
+      configType,
+      scope,
+      artifactType,
+      additionalFilter,
+    )
+  }
+
+private inline fun getArtifactsForModelBuilder(
+  root: ResolvedComponentResult?,
+  noinline dependencyFailureHandler: (Collection<Throwable>) -> Any,
+  artifactCollectionProvider:
+    (
+      scope: AndroidArtifacts.ArtifactScope,
+      artifactType: AndroidArtifacts.ArtifactType,
+      additionalFilter: ((ComponentIdentifier) -> Boolean)?,
+    ) -> ArtifactCollection,
 ): Set<ResolvedArtifact> {
   // For project Android variant dependencies, we don't actually need the AARs or JARs, as just
   // the module path is enough for us to set up dependencies correctly. Here, a filter is created
@@ -259,20 +288,18 @@ fun getArtifactsForModelBuilder(
   // results in significant performance improvements for larger builds with many projects.
   val nonAndroidProjectsFilter = root?.let { filterProjectDependenciesWithNonAndroidVariants(it) }
   return resolveArtifacts(
-    component.variantDependencies.aarOrJar(configType, nonAndroidProjectsFilter),
-    component.variantDependencies.aarsOrAsars(configType, nonAndroidProjectsFilter),
-    component.variantDependencies.lintJars(configType, externalOnly = true),
+    allArtifacts =
+      artifactCollectionProvider(AndroidArtifacts.ArtifactScope.ALL, AndroidArtifacts.ArtifactType.AAR_OR_JAR, nonAndroidProjectsFilter),
+    aarOrAsar =
+      artifactCollectionProvider(
+        AndroidArtifacts.ArtifactScope.ALL,
+        AndroidArtifacts.ArtifactType.EXPLODED_AAR_OR_ASAR_INTERFACE_DESCRIPTOR,
+        nonAndroidProjectsFilter,
+      ),
+    lintJar = artifactCollectionProvider(AndroidArtifacts.ArtifactScope.EXTERNAL, AndroidArtifacts.ArtifactType.LINT, null),
     dependencyFailureHandler = dependencyFailureHandler,
   )
 }
-
-fun getArtifactsForModelBuilder(
-  testSuiteSourceContainer: TestSuiteSourceContainer,
-  configType: AndroidArtifacts.ConsumedConfigType,
-): Set<ResolvedArtifact> =
-  testSuiteSourceContainer.suiteSourceClasspath.resolvedArtifacts(
-    testSuiteSourceContainer.suiteSourceClasspath.getArtifactCollection(configType, AndroidArtifacts.ArtifactType.AAR_OR_JAR)
-  )
 
 /**
  * Returns a set of ResolvedArtifact where the [ResolvedArtifact.dependencyType] and [ResolvedArtifact.isWrappedModule] fields have been
@@ -490,31 +517,15 @@ fun ResolvedVariantResult.isAndroidProjectDependency(): Boolean {
 
 private fun ResolvedArtifactResult.isAndroidProjectDependency() = variant.isAndroidProjectDependency()
 
-private fun VariantDependencies.aarOrJar(
-  configType: AndroidArtifacts.ConsumedConfigType,
-  additionalFilter: ((ComponentIdentifier) -> Boolean)? = null,
-) =
-  getArtifactCollectionForToolingModel(
-    configType,
-    AndroidArtifacts.ArtifactScope.ALL,
-    AndroidArtifacts.ArtifactType.AAR_OR_JAR,
-    additionalFilter,
-  )
+private fun VariantDependencies.aarOrJar(configType: AndroidArtifacts.ConsumedConfigType) =
+  getArtifactCollectionForToolingModel(configType, AndroidArtifacts.ArtifactScope.ALL, AndroidArtifacts.ArtifactType.AAR_OR_JAR)
 
-private fun VariantDependencies.lintJars(configType: AndroidArtifacts.ConsumedConfigType, externalOnly: Boolean) =
-  getArtifactCollectionForToolingModel(
-    configType,
-    if (externalOnly) AndroidArtifacts.ArtifactScope.EXTERNAL else AndroidArtifacts.ArtifactScope.ALL,
-    AndroidArtifacts.ArtifactType.LINT,
-  )
+private fun VariantDependencies.lintJars(configType: AndroidArtifacts.ConsumedConfigType) =
+  getArtifactCollectionForToolingModel(configType, AndroidArtifacts.ArtifactScope.ALL, AndroidArtifacts.ArtifactType.LINT)
 
-private fun VariantDependencies.aarsOrAsars(
-  configType: AndroidArtifacts.ConsumedConfigType,
-  additionalFilter: ((ComponentIdentifier) -> Boolean)? = null,
-) =
+private fun VariantDependencies.aarsOrAsars(configType: AndroidArtifacts.ConsumedConfigType) =
   getArtifactCollectionForToolingModel(
     configType,
     AndroidArtifacts.ArtifactScope.ALL,
     AndroidArtifacts.ArtifactType.EXPLODED_AAR_OR_ASAR_INTERFACE_DESCRIPTOR,
-    additionalFilter,
   )

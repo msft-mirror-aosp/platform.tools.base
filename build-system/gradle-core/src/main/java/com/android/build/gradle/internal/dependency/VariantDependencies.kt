@@ -76,6 +76,7 @@ import org.gradle.api.attributes.Usage
 import org.gradle.api.attributes.java.TargetJvmEnvironment
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.FileCollection
+import org.gradle.api.model.ObjectFactory
 import org.gradle.api.specs.Spec
 import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
@@ -143,69 +144,18 @@ internal constructor(
       else -> throw RuntimeException("Unsupported ConsumedConfigType value: $configType")
     }
 
-  override fun getAdditionalArtifacts(configType: ConsumedConfigType, type: AdditionalArtifactType): ArtifactCollection {
-    val configuration =
-      when (configType) {
-        ConsumedConfigType.COMPILE_CLASSPATH -> compileClasspath
-        ConsumedConfigType.RUNTIME_CLASSPATH -> runtimeClasspath
-        ConsumedConfigType.LINT_CHECKS_CLASSPATH -> lintChecksClasspath
-        else -> throw RuntimeException("Unsupported ConsumedConfigType value: $configType")
-      }
-    val docsType =
-      when (type) {
-        AdditionalArtifactType.SOURCE -> DocsType.SOURCES
-        AdditionalArtifactType.JAVADOC -> DocsType.JAVADOC
-      }
-
-    val buildType = configuration.attributes.getAttribute(BuildTypeAttr.ATTRIBUTE)
-    val flavorMap =
-      configuration.attributes
-        .keySet()
-        .filter { it.type == ProductFlavorAttr::class.java }
-        .associateWith { configuration.attributes.getAttribute(it) } as Map<Attribute<ProductFlavorAttr>, ProductFlavorAttr>
-    val kotlinPlatformTypeAttribute = configuration.attributes.keySet().find { it.name == KotlinPlatformType.attribute.name }
-
-    return configuration.incoming
-      .artifactView { view ->
-        view.isLenient = true
-        view.withVariantReselection()
-        // Only external module dependencies publish sources/javadoc documentation variants
-        // (project dependencies are linked to their modules in the IDE, and local file
-        // dependencies have no module metadata). Filtering to ModuleComponentIdentifier avoids
-        // expensive variant reselection for project and local-file nodes.
-        view.componentFilter { it is ModuleComponentIdentifier }
-        val objects = project.objects
-
-        view.attributes.apply {
-          buildType?.let { attribute(BuildTypeAttr.ATTRIBUTE, buildType) }
-          flavorMap.entries.forEach { attribute(it.key, it.value) }
-          copyAttribute(
-            TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
-            from = configuration.attributes,
-            to = this,
-          )
-          kotlinPlatformTypeAttribute?.let {
-            copyAttribute(it, from = configuration.attributes, to = this)
-          }
-
-          attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objects.named(DocsType::class.java, docsType))
-          attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category::class.java, Category.DOCUMENTATION))
-          attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
-          attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements::class.java, LibraryElements.JAR))
-          attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling::class.java, Bundling.EXTERNAL))
-          attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
-        }
-      }
-      .artifacts
-  }
-
-  private fun <T : Any> copyAttribute(
-    attribute: Attribute<T>,
-    from: AttributeContainer,
-    to: AttributeContainer,
-  ) {
-    from.getAttribute(attribute)?.let { to.attribute(attribute, it) }
-  }
+  override fun getAdditionalArtifacts(configType: ConsumedConfigType, type: AdditionalArtifactType): ArtifactCollection =
+    getAdditionalArtifacts(
+      objectFactory = project.objects,
+      configuration =
+        when (configType) {
+          ConsumedConfigType.COMPILE_CLASSPATH -> compileClasspath
+          ConsumedConfigType.RUNTIME_CLASSPATH -> runtimeClasspath
+          ConsumedConfigType.LINT_CHECKS_CLASSPATH -> lintChecksClasspath
+          else -> throw RuntimeException("Unsupported ConsumedConfigType value: $configType")
+        },
+      type = type,
+    )
 
   @JvmOverloads
   fun getArtifactFileCollection(
@@ -533,10 +483,90 @@ internal constructor(
       artifactType: AndroidArtifacts.ArtifactType,
       attributes: AndroidAttributes? = null,
       additionalFilter: ((ComponentIdentifier) -> Boolean)? = null,
+    ): ArtifactCollection =
+      getArtifactCollection(
+        project.objects,
+        projectOptions,
+        configuration,
+        scope,
+        artifactType,
+        attributes,
+        additionalFilter,
+      )
+
+    internal fun getAdditionalArtifacts(
+      objectFactory: ObjectFactory,
+      configuration: Configuration,
+      type: AdditionalArtifactType,
+    ): ArtifactCollection {
+      val docsType =
+        when (type) {
+          AdditionalArtifactType.SOURCE -> DocsType.SOURCES
+          AdditionalArtifactType.JAVADOC -> DocsType.JAVADOC
+        }
+
+      val buildType = configuration.attributes.getAttribute(BuildTypeAttr.ATTRIBUTE)
+      @Suppress("UNCHECKED_CAST")
+      val flavorMap =
+        configuration.attributes
+          .keySet()
+          .filter { it.type == ProductFlavorAttr::class.java }
+          .associateWith { configuration.attributes.getAttribute(it) } as Map<Attribute<ProductFlavorAttr>, ProductFlavorAttr>
+      val kotlinPlatformTypeAttribute = configuration.attributes.keySet().find { it.name == KotlinPlatformType.attribute.name }
+
+      return configuration.incoming
+        .artifactView { view ->
+          view.isLenient = true
+          view.withVariantReselection()
+          // Only external module dependencies publish sources/javadoc documentation variants
+          // (project dependencies are linked to their modules in the IDE, and local file
+          // dependencies have no module metadata). Filtering to ModuleComponentIdentifier avoids
+          // expensive variant reselection for project and local-file nodes.
+          view.componentFilter { it is ModuleComponentIdentifier }
+
+          view.attributes.apply {
+            buildType?.let { attribute(BuildTypeAttr.ATTRIBUTE, buildType) }
+            flavorMap.entries.forEach { attribute(it.key, it.value) }
+            copyAttribute(
+              TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+              from = configuration.attributes,
+              to = this,
+            )
+            kotlinPlatformTypeAttribute?.let {
+              copyAttribute(it, from = configuration.attributes, to = this)
+            }
+
+            attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objectFactory.named(DocsType::class.java, docsType))
+            attribute(Category.CATEGORY_ATTRIBUTE, objectFactory.named(Category::class.java, Category.DOCUMENTATION))
+            attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, ArtifactTypeDefinition.JAR_TYPE)
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objectFactory.named(LibraryElements::class.java, LibraryElements.JAR))
+            attribute(Bundling.BUNDLING_ATTRIBUTE, objectFactory.named(Bundling::class.java, Bundling.EXTERNAL))
+            attribute(Usage.USAGE_ATTRIBUTE, objectFactory.named(Usage::class.java, Usage.JAVA_RUNTIME))
+          }
+        }
+        .artifacts
+    }
+
+    private fun <T : Any> copyAttribute(
+      attribute: Attribute<T>,
+      from: AttributeContainer,
+      to: AttributeContainer,
+    ) {
+      from.getAttribute(attribute)?.let { to.attribute(attribute, it) }
+    }
+
+    internal fun getArtifactCollection(
+      objectFactory: ObjectFactory,
+      projectOptions: ProjectOptions,
+      configuration: Configuration,
+      scope: ArtifactScope,
+      artifactType: AndroidArtifacts.ArtifactType,
+      attributes: AndroidAttributes? = null,
+      additionalFilter: ((ComponentIdentifier) -> Boolean)? = null,
     ): ArtifactCollection {
       val attributesAction = Action { container: AttributeContainer ->
         container.attribute(AndroidArtifacts.ARTIFACT_TYPE, artifactType.type)
-        artifactType.getAttributes { type, name -> project.objects.named(type, name) }.addAttributesToContainer(container)
+        artifactType.getAttributes { type, name -> objectFactory.named(type, name) }.addAttributesToContainer(container)
         attributes?.addAttributesToContainer(container)
       }
       val filter = getComponentFilter(scope, additionalFilter)

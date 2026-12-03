@@ -874,7 +874,7 @@ class ModelBuilder<ExtensionT : CommonExtension>(
       val testSuiteArtifacts = mutableMapOf<String, TestSuiteDependenciesAdjacencyList>()
       (variant as? HasTestSuitesCreationConfig)?.suites?.values?.forEach { testSuite ->
         testSuiteArtifacts[testSuite.name] =
-          createDependenciesWithAdjacencyList(testSuite, libraryService, graphEdgeCache, parameter.dontBuildUnitTestRuntimeClasspath)
+          createDependenciesWithAdjacencyList(testSuite, libraryService, graphEdgeCache, parameter.additionalArtifactsInModel)
       }
 
       return VariantDependenciesAdjacencyListImpl(
@@ -921,7 +921,7 @@ class ModelBuilder<ExtensionT : CommonExtension>(
 
       val testSuiteArtifacts = mutableMapOf<String, TestSuiteDependencies>()
       (variant as? HasTestSuitesCreationConfig)?.suites?.values?.forEach { testSuite ->
-        testSuiteArtifacts[testSuite.name] = createDependencies(testSuite, libraryService)
+        testSuiteArtifacts[testSuite.name] = createDependencies(testSuite, libraryService, parameter.additionalArtifactsInModel)
       }
 
       return VariantDependenciesImpl(
@@ -1313,13 +1313,17 @@ class ModelBuilder<ExtensionT : CommonExtension>(
     }
   }
 
-  private fun createDependencies(testSuite: TestSuiteCreationConfig, libraryServices: LibraryService) =
+  private fun createDependencies(
+    testSuite: TestSuiteCreationConfig,
+    libraryServices: LibraryService,
+    additionalArtifactsInModel: Boolean,
+  ) =
     TestSuiteDependenciesImpl(
       testSuite.sourceContainers.map { testSuiteSourceContainer ->
         TestSuiteSourceDependenciesImpl(
           testSuiteSourceContainer.identifier,
           createTestSuiteType(testSuiteSourceContainer.source.type),
-          getGraphBuilder(testSuiteSourceContainer, libraryServices).build(),
+          getGraphBuilder(testSuiteSourceContainer, libraryServices, additionalArtifactsInModel).build(),
         )
       }
     )
@@ -1338,14 +1342,14 @@ class ModelBuilder<ExtensionT : CommonExtension>(
     testSuite: TestSuiteCreationConfig,
     libraryService: LibraryService,
     graphEdgeCache: GraphEdgeCache,
-    dontBuildRuntimeClasspath: Boolean,
+    additionalArtifactsInModel: Boolean,
   ) =
     TestSuiteDependenciesAdjacencyListImpl(
       testSuite.sourceContainers.map { testSuiteSourceContainer ->
         TestSuiteSourceDependenciesAdjacencyListImpl(
           testSuiteSourceContainer.identifier,
           createTestSuiteType(testSuiteSourceContainer.source.type),
-          getGraphBuilder(testSuiteSourceContainer, libraryService, graphEdgeCache).buildWithAdjacencyList(),
+          getGraphBuilder(testSuiteSourceContainer, libraryService, additionalArtifactsInModel, graphEdgeCache).buildWithAdjacencyList(),
         )
       }
     )
@@ -1370,15 +1374,16 @@ class ModelBuilder<ExtensionT : CommonExtension>(
   private fun getGraphBuilder(
     testSuiteSourceContainer: TestSuiteSourceContainer,
     libraryService: LibraryService,
+    additionalArtifactsInModel: Boolean,
     graphEdgeCache: GraphEdgeCache? = null,
   ) =
     FullDependencyGraphBuilder(
-      artifactsProvider = { configType, root -> getArtifactsForModelBuilder(testSuiteSourceContainer, configType) },
+      artifactsProvider = { configType, root -> getArtifactsForModelBuilder(testSuiteSourceContainer, configType, root) },
       projectPath = project.path,
       resolutionResultProvider = testSuiteSourceContainer.suiteSourceClasspath,
       libraryService = libraryService,
       graphEdgeCache = graphEdgeCache,
-      addAdditionalArtifactsInModel = false,
+      addAdditionalArtifactsInModel = additionalArtifactsInModel,
       dontBuildRuntimeClasspath = true,
     )
 

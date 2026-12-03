@@ -153,6 +153,7 @@ internal constructor(
       enginesClasspath = enginesClasspath,
       layoutlibConsumerId = identifier,
       objectFactory = project.objects,
+      projectOptions = projectOptions,
     )
   }
 
