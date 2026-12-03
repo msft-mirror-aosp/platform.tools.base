@@ -17,37 +17,10 @@
 #include "tools/base/android-test/coverage/agent/native/kotlin_generated_filter.h"
 
 #include "slicer/code_ir.h"
-#include "slicer/dex_format.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
-
-namespace {
-
-// Returns the annotation of the first line number of the method, or nullptr if
-// the method has no line numbers.
-//
-// Slicer places the annotation of each line number right before the first
-// instruction of the line. In a method with debug information, it also places
-// an annotation of the start line of the debug information before them, which
-// is not a line number of the method.
-lir::DbgInfoAnnotation* FindFirstLine(const lir::CodeIr& code_ir) {
-  bool skipped_start_line = false;
-  for (auto* instr : code_ir.instructions) {
-    auto* annotation = dynamic_cast<lir::DbgInfoAnnotation*>(instr);
-    if (annotation == nullptr ||
-        annotation->dbg_opcode != dex::DBG_ADVANCE_LINE) {
-      continue;
-    }
-    if (skipped_start_line) {
-      return annotation;
-    }
-    skipped_start_line = true;
-  }
-  return nullptr;
-}
-
-}  // namespace
 
 void KotlinGeneratedFilter::Filter(const FilterContext& context,
                                    ir::EncodedMethod* ir_method,
@@ -57,7 +30,14 @@ void KotlinGeneratedFilter::Filter(const FilterContext& context,
     // then have no line numbers, but they are not all generated.
     return;
   }
-  lir::DbgInfoAnnotation* first_line = FindFirstLine(code_ir);
+  LineNumberTracker line_tracker;
+  lir::Instruction* first_line = nullptr;
+  for (auto* instr : code_ir.instructions) {
+    if (line_tracker.Advance(instr)) {
+      first_line = instr;
+      break;
+    }
+  }
   if (first_line != nullptr) {
     // Ignores the code before the first line number.
     for (auto* instr : code_ir.instructions) {

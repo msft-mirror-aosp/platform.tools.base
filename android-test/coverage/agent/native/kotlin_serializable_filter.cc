@@ -26,6 +26,7 @@
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -68,19 +69,6 @@ bool IsAgentCopy(dex::Opcode opcode) {
          opcode == dex::OP_MOVE_OBJECT_16;
 }
 
-// Returns the line number that `instr` sets, or kNoLine if it isn't the
-// annotation of a line number.
-int LineOf(const lir::Instruction* instr) {
-  auto* annotation = dynamic_cast<const lir::DbgInfoAnnotation*>(instr);
-  if (annotation == nullptr ||
-      annotation->dbg_opcode != dex::DBG_ADVANCE_LINE ||
-      annotation->operands.empty()) {
-    return kNoLine;
-  }
-  auto* line = dynamic_cast<const lir::LineNumber*>(annotation->operands[0]);
-  return line == nullptr ? kNoLine : line->line;
-}
-
 // The code of a method, after the copies with which the agent starts it when
 // it grows its frame.
 struct MethodCode {
@@ -90,11 +78,10 @@ struct MethodCode {
 };
 
 // Reads the bytecodes of `code_ir` and the line number right before the first
-// one. Slicer first puts the annotation of the start line of the debug
-// information, which isn't a line number of the method.
+// one.
 MethodCode ReadCode(const lir::CodeIr& code_ir) {
   MethodCode code;
-  bool skipped_start_line = false;
+  LineNumberTracker line_tracker;
   for (auto* instr : code_ir.instructions) {
     if (auto* bytecode = dynamic_cast<const lir::Bytecode*>(instr)) {
       if (code.bytecodes.empty() && IsAgentCopy(bytecode->opcode)) {
@@ -103,14 +90,8 @@ MethodCode ReadCode(const lir::CodeIr& code_ir) {
       code.bytecodes.push_back(bytecode);
       continue;
     }
-    int line = LineOf(instr);
-    if (line == kNoLine) {
-      continue;
-    }
-    if (!skipped_start_line) {
-      skipped_start_line = true;
-    } else if (code.bytecodes.empty()) {
-      code.first_line = line;
+    if (line_tracker.Advance(instr) && code.bytecodes.empty()) {
+      code.first_line = *line_tracker.current_line();
     }
   }
   return code;
@@ -118,16 +99,11 @@ MethodCode ReadCode(const lir::CodeIr& code_ir) {
 
 // Returns the first line number of `code_ir`, or kNoLine.
 int FirstLine(const lir::CodeIr& code_ir) {
-  bool skipped_start_line = false;
+  LineNumberTracker line_tracker;
   for (auto* instr : code_ir.instructions) {
-    int line = LineOf(instr);
-    if (line == kNoLine) {
-      continue;
+    if (line_tracker.Advance(instr)) {
+      return *line_tracker.current_line();
     }
-    if (skipped_start_line) {
-      return line;
-    }
-    skipped_start_line = true;
   }
   return kNoLine;
 }

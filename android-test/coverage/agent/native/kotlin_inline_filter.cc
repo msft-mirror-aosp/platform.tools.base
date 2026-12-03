@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "slicer/code_ir.h"
-#include "slicer/dex_format.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -223,37 +223,17 @@ void KotlinInlineFilter::Filter(const FilterContext& context,
     return;
   }
 
-  // Follows the line numbers in code order. Slicer places the annotation of
-  // each line number right before the first instruction of the line. In a
-  // method with debug information, it also places an annotation of the start
-  // line of the debug information before them, which is not a line number of
-  // the method. The code before the first line number is on line 0.
-  int32_t line = 0;
-  bool skipped_start_line = false;
+  // Code before the first line number is on line 0.
+  LineNumberTracker line_tracker;
   lir::Instruction* first_ignored = nullptr;
   lir::Instruction* last_ignored = nullptr;
   for (auto* instr : code_ir.instructions) {
-    if (auto* annotation = dynamic_cast<lir::DbgInfoAnnotation*>(instr)) {
-      if (annotation->dbg_opcode != dex::DBG_ADVANCE_LINE) {
-        continue;
-      }
-      if (!skipped_start_line) {
-        skipped_start_line = true;
-        continue;
-      }
-      if (!annotation->operands.empty()) {
-        if (auto* number =
-                dynamic_cast<lir::LineNumber*>(annotation->operands[0])) {
-          line = static_cast<int32_t>(number->line);
-        }
-      }
-      continue;
-    }
-    if (dynamic_cast<lir::Bytecode*>(instr) == nullptr) {
+    if (line_tracker.Advance(instr) ||
+        dynamic_cast<lir::Bytecode*>(instr) == nullptr) {
       continue;
     }
     // Ignores each run of inlined instructions as one range.
-    if (line >= *first_inlined_line) {
+    if (line_tracker.current_line().value_or(0) >= *first_inlined_line) {
       if (first_ignored == nullptr) {
         first_ignored = instr;
       }

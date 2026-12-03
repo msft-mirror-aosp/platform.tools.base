@@ -23,6 +23,7 @@
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -38,21 +39,12 @@ bool HasParameters(const ir::EncodedMethod* ir_method) {
   return parameters != nullptr && !parameters->types.empty();
 }
 
-// Returns true if `instr` is the annotation of a line number, including the
-// annotation of the start line of the debug information, which slicer adds
-// first and which isn't a line of the method.
-bool IsLine(const lir::Instruction* instr) {
-  auto* annotation = dynamic_cast<const lir::DbgInfoAnnotation*>(instr);
-  return annotation != nullptr &&
-         annotation->dbg_opcode == dex::DBG_ADVANCE_LINE;
-}
-
 // Returns the first bytecode of `code_ir` if no line of the method comes
 // before it, or nullptr.
 const lir::Bytecode* FirstBytecodeBeforeAnyLine(const lir::CodeIr& code_ir) {
-  int lines = 0;
+  LineNumberTracker line_tracker;
   for (auto* instr : code_ir.instructions) {
-    if (IsLine(instr) && ++lines > 1) {
+    if (line_tracker.Advance(instr)) {
       return nullptr;
     }
     if (auto* bytecode = dynamic_cast<const lir::Bytecode*>(instr)) {
