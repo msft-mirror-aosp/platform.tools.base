@@ -244,6 +244,8 @@ class ScreenshotCallback : GenericCallback {
     project.tasks.withType(org.gradle.api.tasks.testing.Test::class.java) {
       it.addTestListener(
         object : TestListener {
+          // ScreenshotPerformanceTestSuiteTest parses the "Starting/Finished test suite: Gradle Test Executor <n>" lines to check that the
+          // test JVMs ran in parallel.
           override fun beforeSuite(suite: TestDescriptor) {
             println("Starting test suite: ${suite.name}")
           }
