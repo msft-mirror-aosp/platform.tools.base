@@ -44,6 +44,7 @@ import com.android.build.gradle.internal.tasks.Blocks
 import com.android.build.gradle.internal.tasks.BuildAnalyzer
 import com.android.build.gradle.internal.tasks.NewIncrementalTask
 import com.android.build.gradle.internal.tasks.Workers.withGradleWorkers
+import com.android.build.gradle.internal.tasks.cleanUpTaskOutputs
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.features.AndroidResourcesTaskCreationAction
 import com.android.build.gradle.internal.tasks.factory.features.AndroidResourcesTaskCreationActionImpl
@@ -94,6 +95,7 @@ import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.LocalState
 import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
@@ -175,7 +177,7 @@ abstract class MergeResources : NewIncrementalTask() {
   /** Optional blame output folder for the case where the task generates it. */
   @get:Optional @get:OutputDirectory abstract val blameLogOutputFolder: DirectoryProperty
 
-  @get:Optional @get:OutputDirectory abstract val incrementalFolder: DirectoryProperty
+  @get:LocalState abstract val incrementalFolder: DirectoryProperty
 
   @get:Optional @get:OutputDirectory abstract val mergedNotCompiledResourcesOutputDirectory: DirectoryProperty
 
@@ -204,12 +206,11 @@ abstract class MergeResources : NewIncrementalTask() {
     val preprocessor = preprocessor
     val incrementalFolder = incrementalFolder.get().asFile
 
-    // this is full run, clean the previous outputs
+    // This is a full run, so remove all previous outputs and the incremental state. We also get here from incremental runs that can't
+    // use the incremental state, e.g. after a build cache hit, which doesn't restore the incremental folder.
+    cleanUpTaskOutputs()
+    FileUtils.cleanOutputDir(incrementalFolder)
     val destinationDir = outputDir.get().asFile
-    FileUtils.cleanOutputDir(destinationDir)
-    if (dataBindingLayoutInfoOutFolder.isPresent) {
-      FileUtils.deleteDirectoryContents(dataBindingLayoutInfoOutFolder.get().asFile)
-    }
     val resourceSets = getConfiguredResourceSets(preprocessor, aaptEnv.orNull)
 
     // create a new merger and populate it with the sets.

@@ -31,12 +31,16 @@ import com.android.testutils.truth.ZipFileSubject.assertThat
 import com.google.common.truth.Truth.assertThat
 import java.nio.file.Path
 import kotlin.io.path.getLastModifiedTime
+import kotlin.io.path.readBytes
 import kotlin.io.path.readLines
 import org.gradle.api.JavaVersion
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class MergeResourcesTest {
+
+  @get:Rule val buildCacheDir = TemporaryFolder()
 
   @get:Rule
   val project = GradleRule.from {
@@ -284,6 +288,54 @@ class MergeResourcesTest {
     assertThat(inIntermediate).exists()
 
     assertThat(apUnderscore) { it.containsFileWithContent("res/raw/me.raw", byteArrayOf(1, 2, 3, 4)) }
+  }
+
+  @Test
+  fun incrementalBuildAfterCacheHit() {
+    val build = project.build {
+      settings { enableLocalCache(buildCacheDir.root.toPath()) }
+      androidApplication {
+        // Resource shrinking makes the task also output the merged not compiled resources.
+        android {
+          buildTypes {
+            named("release") {
+              it.isMinifyEnabled = true
+              it.isShrinkResources = true
+            }
+          }
+        }
+        files {
+          add("src/main/res/raw/me.raw", byteArrayOf(0, 1, 2))
+          add("src/main/res/raw/removed.raw", byteArrayOf(0))
+        }
+      }
+    }
+    val app = build.androidApplication()
+    val mergerXml = app.resolve(InternalArtifactType.MERGED_RES_INCREMENTAL_FOLDER).resolve("release/mergeReleaseResources/merger.xml")
+    val mergedRes = app.resolve(MERGED_RES).resolve("release/mergeReleaseResources")
+    val notCompiledRes = app.buildDir.resolve("intermediates/merged-not-compiled-resources/release")
+
+    build.executor.withArgument("--build-cache").run(":app:mergeReleaseResources")
+    assertThat(mergerXml).exists()
+    assertThat(notCompiledRes.resolve("raw/removed.raw")).exists()
+
+    build.executor.withArgument("--build-cache").run("clean", ":app:mergeReleaseResources").apply {
+      assertTask(":app:mergeReleaseResources").wasFromCache()
+    }
+    // The incremental folder is local state, so it is not stored in or restored from the cache.
+    assertThat(mergerXml).doesNotExist()
+
+    // The next build has no merger state, so it falls back to a full merge, which must not leave stale outputs behind.
+    app.files.update("src/main/res/raw/me.raw").replaceWith(byteArrayOf(1, 2, 3, 4))
+    app.files.remove("src/main/res/raw/removed.raw")
+    build.executor.withArgument("--build-cache").run(":app:mergeReleaseResources").apply {
+      assertTask(":app:mergeReleaseResources").didWork()
+    }
+    assertThat(mergerXml).exists()
+    assertThat(mergedRes.resolve("raw_me.raw.flat")).exists()
+    assertThat(mergedRes.resolve("raw_removed.raw.flat")).doesNotExist()
+    assertThat(notCompiledRes.resolve("raw/me.raw").readBytes()).isEqualTo(byteArrayOf(1, 2, 3, 4))
+    assertThat(notCompiledRes.resolve("raw/removed.raw")).doesNotExist()
   }
 
   // Regression test for b/448768899
