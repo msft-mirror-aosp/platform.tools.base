@@ -96,7 +96,10 @@ _gradle_build = rule(
         "problems_report_path": attr.string(),
         "problems_txt": attr.output(),
         "problems_html": attr.output(),
-        "java_runtime": attr.label(mandatory = True),
+        "java_runtime": attr.label(
+            cfg = "exec",
+            mandatory = True,
+        ),
         "distribution": attr.label(allow_files = True),
         "max_workers": attr.int(default = 0, doc = "Max number of workers, 0 or negative means unset (Gradle will use the default: number of CPU cores)."),
         "gradle_properties": attr.string_dict(),
