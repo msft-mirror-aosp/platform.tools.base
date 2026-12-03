@@ -26,6 +26,7 @@ cc_library(
     srcs = [
         "assert_filter.cc",
         "bridge_filter.cc",
+        "code_ir_helpers.cc",
         "constructor_analyzer.cc",
         "enum_empty_constructor_filter.cc",
         "enum_filter.cc",
@@ -68,6 +69,7 @@ cc_library(
     hdrs = [
         "assert_filter.h",
         "bridge_filter.h",
+        "code_ir_helpers.h",
         "constructor_analyzer.h",
         "enum_empty_constructor_filter.h",
         "enum_filter.h",

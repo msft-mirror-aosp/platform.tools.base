@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/constructor_analyzer.h"
 #include "tools/base/android-test/coverage/agent/native/instrumenter.h"
 #include "tools/base/android-test/coverage/agent/native/parameter_shifter.h"
@@ -428,6 +429,49 @@ TEST(RegisterScannerTest, DoesNotSelectParameterOrRegisterAboveFourBitLimit) {
   bool found_unused = true;
   RegisterScanner::FindUnusedScratchRegister(&method, code_ir, found_unused);
   EXPECT_FALSE(found_unused);
+}
+
+TEST(CodeIrHelpersTest, LineNumberTrackerSkipsLeadingStartLineAnnotation) {
+  LineNumberTracker tracker;
+  EXPECT_FALSE(tracker.has_line());
+  EXPECT_FALSE(tracker.current_line().has_value());
+
+  lir::DbgInfoAnnotation set_file(dex::DBG_SET_FILE);
+  lir::DbgInfoAnnotation missing_operand(dex::DBG_ADVANCE_LINE);
+  lir::DbgInfoAnnotation wrong_operand(dex::DBG_ADVANCE_LINE);
+  lir::VReg wrong_reg(0);
+  wrong_operand.operands.push_back(&wrong_reg);
+  lir::Bytecode nop;
+  nop.opcode = dex::OP_NOP;
+  EXPECT_FALSE(tracker.Advance(nullptr));
+  EXPECT_FALSE(tracker.Advance(&set_file));
+  EXPECT_FALSE(tracker.Advance(&missing_operand));
+  EXPECT_FALSE(tracker.Advance(&wrong_operand));
+  EXPECT_FALSE(tracker.Advance(&nop));
+  EXPECT_FALSE(tracker.has_line());
+
+  lir::DbgInfoAnnotation start_line(dex::DBG_ADVANCE_LINE);
+  lir::LineNumber start_num(10);
+  start_line.operands.push_back(&start_num);
+  EXPECT_FALSE(tracker.Advance(&start_line));
+  EXPECT_FALSE(tracker.has_line());
+  EXPECT_FALSE(tracker.current_line().has_value());
+
+  lir::DbgInfoAnnotation first_line(dex::DBG_ADVANCE_LINE);
+  lir::LineNumber first_num(12);
+  first_line.operands.push_back(&first_num);
+  EXPECT_TRUE(tracker.Advance(&first_line));
+  EXPECT_TRUE(tracker.has_line());
+  EXPECT_EQ(tracker.current_line(), 12);
+
+  EXPECT_FALSE(tracker.Advance(&nop));
+  EXPECT_EQ(tracker.current_line(), 12);
+
+  lir::DbgInfoAnnotation next_line(dex::DBG_ADVANCE_LINE);
+  lir::LineNumber next_num(15);
+  next_line.operands.push_back(&next_num);
+  EXPECT_TRUE(tracker.Advance(&next_line));
+  EXPECT_EQ(tracker.current_line(), 15);
 }
 
 }  // namespace coverage

@@ -44,6 +44,7 @@
 #include "slicer/instrumentation.h"
 #include "slicer/reader.h"
 #include "slicer/writer.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/constructor_analyzer.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 #include "tools/base/android-test/coverage/agent/native/metadata_collector.h"
@@ -571,30 +572,17 @@ bool Instrumenter::InstrumentMethod(
 
   // 2. Track line numbers to map instructions to source lines.
   std::unordered_map<lir::Instruction*, int32_t> instr_to_line;
-  int32_t current_line = -1;
+  int32_t start_line = -1;
   if (ir_method->code->debug_info != nullptr) {
-    current_line =
-        static_cast<int32_t>(ir_method->code->debug_info->line_start);
+    start_line = static_cast<int32_t>(ir_method->code->debug_info->line_start);
   }
-  // The code before the first line number of the method. Slicer places an
-  // annotation of the start line of the debug information before the line
-  // numbers, so this code gets the start line, but it has no line.
   std::unordered_set<lir::Instruction*> before_first_line;
-  int line_annotations = 0;
+  LineNumberTracker line_tracker;
 
   for (auto* instr : code_ir.instructions) {
-    if (auto* dbg_annot = dynamic_cast<lir::DbgInfoAnnotation*>(instr)) {
-      if (dbg_annot->dbg_opcode == dex::DBG_ADVANCE_LINE &&
-          !dbg_annot->operands.empty()) {
-        if (auto* line_op =
-                dynamic_cast<lir::LineNumber*>(dbg_annot->operands[0])) {
-          current_line = static_cast<int32_t>(line_op->line);
-          ++line_annotations;
-        }
-      }
-    }
-    instr_to_line[instr] = current_line;
-    if (line_annotations < 2) {
+    line_tracker.Advance(instr);
+    instr_to_line[instr] = line_tracker.current_line().value_or(start_line);
+    if (!line_tracker.has_line()) {
       before_first_line.insert(instr);
     }
   }
