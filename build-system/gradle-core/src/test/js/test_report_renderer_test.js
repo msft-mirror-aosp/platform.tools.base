@@ -18,940 +18,31 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+const { loadCoverageReport, loadTestReport } = require('./report_harness');
 
-function resolveRendererDir() {
-  const candidates = [
-    path.resolve(__dirname, '../../main/resources/com/android/build/gradle/internal/test/report/renderer'),
-    path.resolve(process.cwd(), 'src/main/resources/com/android/build/gradle/internal/test/report/renderer'),
-    process.env.TEST_SRCDIR
-      ? path.resolve(
-          process.env.TEST_SRCDIR,
-          '_main/tools/base/build-system/gradle-core/src/main/resources/com/android/build/gradle/internal/test/report/renderer'
-        )
-      : '',
-  ].filter(Boolean);
-
-  for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, 'index.html'))) {
-      return dir;
-    }
-  }
-  throw new Error(`Could not locate renderer resources in: ${candidates.join(', ')}`);
-}
-
-const RENDERER_DIR = resolveRendererDir();
-const INDEX_HTML = fs.readFileSync(path.join(RENDERER_DIR, 'index.html'), 'utf8');
-const SCRIPT_FILES = [
-  'suites/suite-registry.js',
-  'suites/screenshot.js',
-  'suites/backup.js',
-  'detail-view.js',
-  'script.js',
-];
-
-function decodeEntities(str) {
-  return String(str)
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0*39;/g, "'")
-    .replace(/&#x27;/gi, "'")
-    .replace(/&amp;/g, '&');
-}
-
-function encodeEntities(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function toCamelKey(attrName) {
-  return attrName
-    .slice(5)
-    .replace(/-([a-z0-9])/gi, (_, ch) => ch.toUpperCase());
-}
-
-function toDataAttr(propName) {
-  return 'data-' + String(propName).replace(/[A-Z]/g, ch => '-' + ch.toLowerCase());
-}
-
-const VOID_TAGS = new Set([
-  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-  'link', 'meta', 'param', 'source', 'track', 'wbr',
-]);
-
-class MiniTextNode {
-  constructor(text, ownerDocument) {
-    this.nodeType = 3;
-    this.nodeValue = text;
-    this.parentNode = null;
-    this.parentElement = null;
-    this.ownerDocument = ownerDocument;
-  }
-
-  get textContent() {
-    return this.nodeValue;
-  }
-
-  set textContent(val) {
-    this.nodeValue = String(val ?? '');
-  }
-}
-
-class MiniClassList {
-  constructor(el) {
-    this._el = el;
-  }
-
-  _tokens() {
-    const raw = this._el._attrs.get('class') || '';
-    return raw.split(/\s+/).filter(Boolean);
-  }
-
-  _write(tokens) {
-    this._el._attrs.set('class', tokens.join(' '));
-  }
-
-  add(...names) {
-    const set = new Set(this._tokens());
-    for (const n of names) {
-      if (n) set.add(String(n));
-    }
-    this._write([...set]);
-  }
-
-  remove(...names) {
-    const removeSet = new Set(names.map(String));
-    this._write(this._tokens().filter(t => !removeSet.has(t)));
-  }
-
-  contains(name) {
-    return this._tokens().includes(String(name));
-  }
-
-  toggle(name, force) {
-    const key = String(name);
-    const has = this.contains(key);
-    const shouldHave = force === undefined ? !has : Boolean(force);
-    if (shouldHave && !has) this.add(key);
-    if (!shouldHave && has) this.remove(key);
-    return shouldHave;
-  }
-}
-
-function splitTopLevelCommas(selector) {
-  const parts = [];
-  let depth = 0;
-  let quote = null;
-  let start = 0;
-  for (let i = 0; i < selector.length; i++) {
-    const ch = selector[i];
-    if (quote) {
-      if (ch === quote && selector[i - 1] !== '\\') quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '[' || ch === '(') {
-      depth++;
-    } else if (ch === ']' || ch === ')') {
-      depth = Math.max(0, depth - 1);
-    } else if (ch === ',' && depth === 0) {
-      parts.push(selector.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  const tail = selector.slice(start).trim();
-  if (tail) parts.push(tail);
-  return parts;
-}
-
-function tokenizeCombinators(selector) {
-  const tokens = [];
-  let buf = '';
-  let depth = 0;
-  let quote = null;
-  for (let i = 0; i < selector.length; i++) {
-    const ch = selector[i];
-    if (quote) {
-      buf += ch;
-      if (ch === quote && selector[i - 1] !== '\\') quote = null;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      buf += ch;
-    } else if (ch === '[' || ch === '(') {
-      depth++;
-      buf += ch;
-    } else if (ch === ']' || ch === ')') {
-      depth = Math.max(0, depth - 1);
-      buf += ch;
-    } else if (depth === 0 && (ch === '>' || /\s/.test(ch))) {
-      if (buf) {
-        tokens.push({ type: 'compound', value: buf });
-        buf = '';
+async function createReportHarness(t, testDataSource, lazyDetails = {}, { expectConsoleProblems = false } = {}) {
+  const report = await loadTestReport({ testDataSource, lazyDetails });
+  t.after(async () => {
+    try {
+      if (!expectConsoleProblems) {
+        assert.deepEqual(report.consoleProblems(), []);
       }
-      let comb = ch === '>' ? '>' : ' ';
-      while (i + 1 < selector.length && (selector[i + 1] === '>' || /\s/.test(selector[i + 1]))) {
-        i++;
-        if (selector[i] === '>') comb = '>';
-      }
-      if (tokens.length > 0) {
-        tokens.push({ type: 'combinator', value: comb });
-      }
-    } else {
-      buf += ch;
+    } finally {
+      await report.close();
     }
-  }
-  if (buf) tokens.push({ type: 'compound', value: buf });
-  return tokens;
-}
-
-function matchesCompound(el, compound) {
-  if (!el || el.nodeType !== 1) return false;
-  let rest = compound;
-
-  // Handle :not(...) clauses
-  while (true) {
-    const notIdx = rest.indexOf(':not(');
-    if (notIdx === -1) break;
-    let depth = 0;
-    let endIdx = -1;
-    for (let i = notIdx + 4; i < rest.length; i++) {
-      if (rest[i] === '(') depth++;
-      else if (rest[i] === ')') {
-        depth--;
-        if (depth === 0) {
-          endIdx = i;
-          break;
-        }
-      }
-    }
-    if (endIdx === -1) break;
-    const inner = rest.slice(notIdx + 5, endIdx).trim();
-    if (matchesSelector(el, inner)) return false;
-    rest = rest.slice(0, notIdx) + rest.slice(endIdx + 1);
-  }
-
-  // Handle [attr...] clauses
-  while (true) {
-    const openIdx = rest.indexOf('[');
-    if (openIdx === -1) break;
-    const closeIdx = rest.indexOf(']', openIdx + 1);
-    if (closeIdx === -1) break;
-    const rawAttr = rest.slice(openIdx + 1, closeIdx).trim();
-    const eqIdx = rawAttr.indexOf('=');
-    if (eqIdx === -1) {
-      if (!el.hasAttribute(rawAttr)) return false;
-    } else {
-      const attrName = rawAttr.slice(0, eqIdx).trim();
-      let expected = rawAttr.slice(eqIdx + 1).trim();
-      if ((expected.startsWith('"') && expected.endsWith('"')) || (expected.startsWith("'") && expected.endsWith("'"))) {
-        expected = expected.slice(1, -1);
-      }
-      if (el.getAttribute(attrName) !== expected) return false;
-    }
-    rest = rest.slice(0, openIdx) + rest.slice(closeIdx + 1);
-  }
-
-  rest = rest.trim();
-  if (!rest || rest === '*') return true;
-
-  const parts = rest.match(/^[a-zA-Z0-9_-]+|#[a-zA-Z0-9_.:-]+|\.[a-zA-Z0-9_-]+/g);
-  if (!parts || parts.join('') !== rest) return false;
-
-  for (const token of parts) {
-    if (token.startsWith('#')) {
-      if (el.id !== token.slice(1)) return false;
-    } else if (token.startsWith('.')) {
-      if (!el.classList.contains(token.slice(1))) return false;
-    } else {
-      if (el.tagName.toLowerCase() !== token.toLowerCase()) return false;
-    }
-  }
-  return true;
-}
-
-function matchesChain(el, tokens, tokenIdx) {
-  if (!matchesCompound(el, tokens[tokenIdx].value)) return false;
-  if (tokenIdx === 0) return true;
-  const comb = tokens[tokenIdx - 1].value;
-  if (comb === '>') {
-    return Boolean(el.parentElement && matchesChain(el.parentElement, tokens, tokenIdx - 2));
-  }
-  let anc = el.parentElement;
-  while (anc) {
-    if (matchesChain(anc, tokens, tokenIdx - 2)) return true;
-    anc = anc.parentElement;
-  }
-  return false;
-}
-
-function matchesSelector(el, selector) {
-  const groups = splitTopLevelCommas(selector);
-  for (const group of groups) {
-    const tokens = tokenizeCombinators(group);
-    if (tokens.length > 0 && matchesChain(el, tokens, tokens.length - 1)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-class MiniElement {
-  constructor(tagName, ownerDocument) {
-    this.nodeType = 1;
-    this.tagName = String(tagName || 'DIV').toUpperCase();
-    this.ownerDocument = ownerDocument;
-    this.parentNode = null;
-    this.parentElement = null;
-    this.childNodes = [];
-    this._attrs = new Map();
-    this._listeners = new Map();
-    this.classList = new MiniClassList(this);
-    this.style = {
-      _props: new Map(),
-      setProperty(k, v) {
-        this._props.set(k, String(v));
-      },
-      getPropertyValue(k) {
-        return this._props.get(k) || '';
-      },
-    };
-    this.scrollTop = 0;
-    this.scrollLeft = 0;
-    this.scrollWidth = 100;
-    this.clientWidth = 200;
-    this._value = undefined;
-    this._checked = undefined;
-
-    const self = this;
-    this.dataset = new Proxy(
-      {},
-      {
-        get(_, prop) {
-          if (typeof prop !== 'string') return undefined;
-          const attr = toDataAttr(prop);
-          return self._attrs.has(attr) ? self._attrs.get(attr) : undefined;
-        },
-        set(_, prop, val) {
-          if (typeof prop === 'string') {
-            self._attrs.set(toDataAttr(prop), String(val));
-          }
-          return true;
-        },
-        deleteProperty(_, prop) {
-          if (typeof prop === 'string') {
-            self._attrs.delete(toDataAttr(prop));
-          }
-          return true;
-        },
-        has(_, prop) {
-          return typeof prop === 'string' && self._attrs.has(toDataAttr(prop));
-        },
-        ownKeys() {
-          const keys = [];
-          for (const k of self._attrs.keys()) {
-            if (k.startsWith('data-')) keys.push(toCamelKey(k));
-          }
-          return keys;
-        },
-        getOwnPropertyDescriptor(_, prop) {
-          if (typeof prop === 'string' && self._attrs.has(toDataAttr(prop))) {
-            return { enumerable: true, configurable: true, value: self._attrs.get(toDataAttr(prop)) };
-          }
-          return undefined;
-        },
-      }
-    );
-  }
-
-  get children() {
-    return this.childNodes.filter(n => n.nodeType === 1);
-  }
-
-  get firstElementChild() {
-    return this.children[0] || null;
-  }
-
-  get id() {
-    return this._attrs.get('id') || '';
-  }
-
-  set id(val) {
-    this.setAttribute('id', val);
-  }
-
-  get className() {
-    return this._attrs.get('class') || '';
-  }
-
-  set className(val) {
-    this.setAttribute('class', val);
-  }
-
-  get src() {
-    return this._attrs.get('src') || '';
-  }
-
-  set src(val) {
-    this.setAttribute('src', val);
-  }
-
-  get href() {
-    return this._attrs.get('href') || '';
-  }
-
-  set href(val) {
-    this.setAttribute('href', val);
-  }
-
-  get value() {
-    if (this._value !== undefined) return this._value;
-    return this._attrs.get('value') || '';
-  }
-
-  set value(val) {
-    this._value = String(val ?? '');
-  }
-
-  get checked() {
-    if (this._checked !== undefined) return this._checked;
-    return this._attrs.has('checked');
-  }
-
-  set checked(val) {
-    this._checked = Boolean(val);
-  }
-
-  get disabled() {
-    return this._attrs.has('disabled');
-  }
-
-  set disabled(val) {
-    if (val) this._attrs.set('disabled', '');
-    else this._attrs.delete('disabled');
-  }
-
-  get inert() {
-    return this._attrs.has('inert');
-  }
-
-  set inert(val) {
-    if (val) this._attrs.set('inert', '');
-    else this._attrs.delete('inert');
-  }
-
-  setAttribute(name, val) {
-    this._attrs.set(String(name).toLowerCase(), String(val ?? ''));
-  }
-
-  getAttribute(name) {
-    const key = String(name).toLowerCase();
-    return this._attrs.has(key) ? this._attrs.get(key) : null;
-  }
-
-  hasAttribute(name) {
-    return this._attrs.has(String(name).toLowerCase());
-  }
-
-  removeAttribute(name) {
-    this._attrs.delete(String(name).toLowerCase());
-  }
-
-  appendChild(child) {
-    if (!child) return child;
-    if (child.parentNode) {
-      child.parentNode.removeChild(child);
-    }
-    child.parentNode = this;
-    child.parentElement = this;
-    this.childNodes.push(child);
-
-    if (
-      child.nodeType === 1 &&
-      child.tagName === 'SCRIPT' &&
-      child.src &&
-      this.ownerDocument &&
-      typeof this.ownerDocument._onScriptAppended === 'function'
-    ) {
-      this.ownerDocument._onScriptAppended(child);
-    }
-    return child;
-  }
-
-  removeChild(child) {
-    const idx = this.childNodes.indexOf(child);
-    if (idx !== -1) {
-      this.childNodes.splice(idx, 1);
-      child.parentNode = null;
-      child.parentElement = null;
-    }
-    return child;
-  }
-
-  remove() {
-    if (this.parentNode) {
-      this.parentNode.removeChild(this);
-    }
-  }
-
-  contains(other) {
-    let cur = other;
-    while (cur) {
-      if (cur === this) return true;
-      cur = cur.parentNode;
-    }
-    return false;
-  }
-
-  matches(selector) {
-    return matchesSelector(this, selector);
-  }
-
-  closest(selector) {
-    let cur = this;
-    while (cur && cur.nodeType === 1) {
-      if (matchesSelector(cur, selector)) return cur;
-      cur = cur.parentElement;
-    }
-    return null;
-  }
-
-  querySelector(selector) {
-    const stack = [...this.children];
-    while (stack.length > 0) {
-      const node = stack.shift();
-      if (matchesSelector(node, selector)) return node;
-      if (node.children.length > 0) {
-        stack.unshift(...node.children);
-      }
-    }
-    return null;
-  }
-
-  querySelectorAll(selector) {
-    const out = [];
-    const visit = (el) => {
-      for (const child of el.children) {
-        if (matchesSelector(child, selector)) out.push(child);
-        visit(child);
-      }
-    };
-    visit(this);
-    return out;
-  }
-
-  get textContent() {
-    let out = '';
-    for (const child of this.childNodes) {
-      out += child.textContent;
-    }
-    return out;
-  }
-
-  set textContent(val) {
-    for (const c of this.childNodes) {
-      c.parentNode = null;
-      c.parentElement = null;
-    }
-    this.childNodes = [];
-    const str = String(val ?? '');
-    if (str.length > 0) {
-      this.appendChild(new MiniTextNode(str, this.ownerDocument));
-    }
-  }
-
-  get innerHTML() {
-    return this.childNodes.map(serializeNode).join('');
-  }
-
-  set innerHTML(html) {
-    for (const c of this.childNodes) {
-      c.parentNode = null;
-      c.parentElement = null;
-    }
-    this.childNodes = [];
-    parseHTMLInto(this, String(html ?? ''), this.ownerDocument);
-  }
-
-  addEventListener(type, fn) {
-    if (typeof fn !== 'function') return;
-    if (!this._listeners.has(type)) this._listeners.set(type, []);
-    this._listeners.get(type).push(fn);
-  }
-
-  removeEventListener(type, fn) {
-    const arr = this._listeners.get(type);
-    if (!arr) return;
-    const idx = arr.indexOf(fn);
-    if (idx !== -1) arr.splice(idx, 1);
-  }
-
-  dispatchEvent(rawEvent) {
-    const event = {
-      bubbles: true,
-      defaultPrevented: false,
-      _stopped: false,
-      ...rawEvent,
-      target: rawEvent.target || this,
-      currentTarget: this,
-      preventDefault() {
-        this.defaultPrevented = true;
-      },
-      stopPropagation() {
-        this._stopped = true;
-      },
-    };
-
-    let cur = this;
-    while (cur) {
-      event.currentTarget = cur;
-      const listeners = cur._listeners && cur._listeners.get(event.type);
-      if (listeners) {
-        for (const fn of [...listeners]) {
-          fn.call(cur, event);
-        }
-      }
-      if (!event.bubbles || event._stopped) break;
-      cur = cur.parentNode;
-    }
-    return !event.defaultPrevented;
-  }
-
-  click() {
-    this.dispatchEvent({ type: 'click', bubbles: true });
-  }
-
-  focus() {
-    if (this.closest('[inert]')) return;
-    if (this.ownerDocument) {
-      this.ownerDocument.activeElement = this;
-    }
-  }
-
-  select() {}
-
-  getBoundingClientRect() {
-    return { top: 20, left: 20, bottom: 60, right: 220, width: 200, height: 40 };
-  }
-
-  getClientRects() {
-    let cur = this;
-    while (cur && cur.nodeType === 1) {
-      if (cur.classList.contains('hidden') || cur.classList.contains('hidden-view')) return [];
-      cur = cur.parentElement;
-    }
-    return [this.getBoundingClientRect()];
-  }
-}
-
-function serializeNode(node) {
-  if (node.nodeType === 3) {
-    return encodeEntities(node.nodeValue);
-  }
-  const tag = node.tagName.toLowerCase();
-  const attrs = [];
-  for (const [k, v] of node._attrs.entries()) {
-    attrs.push(v === '' ? k : `${k}="${encodeEntities(v)}"`);
-  }
-  const open = attrs.length > 0 ? `<${tag} ${attrs.join(' ')}>` : `<${tag}>`;
-  if (VOID_TAGS.has(tag)) return open;
-  return `${open}${node.childNodes.map(serializeNode).join('')}</${tag}>`;
-}
-
-function parseAttributes(attrText, el) {
-  const attrRegex = /([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
-  let match;
-  while ((match = attrRegex.exec(attrText)) !== null) {
-    const name = match[1].toLowerCase();
-    const rawVal = match[2] !== undefined ? match[2] : (match[3] !== undefined ? match[3] : (match[4] !== undefined ? match[4] : ''));
-    el.setAttribute(name, decodeEntities(rawVal));
-  }
-}
-
-function parseHTMLInto(rootEl, html, ownerDocument) {
-  const cleaned = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<!DOCTYPE[^>]*>/gi, '');
-  const tagRegex = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)(\s[^>]*?)?\s*(\/?)>/g;
-  const stack = [rootEl];
-  let lastIdx = 0;
-  let match;
-
-  while ((match = tagRegex.exec(cleaned)) !== null) {
-    if (match.index > lastIdx) {
-      const text = decodeEntities(cleaned.slice(lastIdx, match.index));
-      if (text) {
-        stack[stack.length - 1].appendChild(new MiniTextNode(text, ownerDocument));
-      }
-    }
-    lastIdx = tagRegex.lastIndex;
-
-    const full = match[0];
-    const tagLower = match[1].toLowerCase();
-    const attrPart = match[2] || '';
-    const selfClosing = match[3] === '/' || VOID_TAGS.has(tagLower);
-    const isClosing = full.startsWith('</');
-
-    if (isClosing) {
-      for (let i = stack.length - 1; i > 0; i--) {
-        if (stack[i].tagName.toLowerCase() === tagLower) {
-          stack.length = i;
-          break;
-        }
-      }
-      continue;
-    }
-
-    const el = new MiniElement(tagLower, ownerDocument);
-    if (attrPart) parseAttributes(attrPart, el);
-    stack[stack.length - 1].appendChild(el);
-
-    if (tagLower === 'script' || tagLower === 'style') {
-      const closePattern = new RegExp(`</${tagLower}\\s*>`, 'ig');
-      closePattern.lastIndex = tagRegex.lastIndex;
-      const closeMatch = closePattern.exec(cleaned);
-      if (closeMatch) {
-        const rawInner = cleaned.slice(tagRegex.lastIndex, closeMatch.index);
-        if (rawInner) el.appendChild(new MiniTextNode(rawInner, ownerDocument));
-        tagRegex.lastIndex = closePattern.lastIndex;
-        lastIdx = tagRegex.lastIndex;
-      }
-      continue;
-    }
-
-    if (!selfClosing) {
-      stack.push(el);
-    }
-  }
-
-  if (lastIdx < cleaned.length) {
-    const tail = decodeEntities(cleaned.slice(lastIdx));
-    if (tail) {
-      stack[stack.length - 1].appendChild(new MiniTextNode(tail, ownerDocument));
-    }
-  }
-}
-
-class MiniDocument {
-  constructor(html, onScriptAppended) {
-    this.nodeType = 9;
-    this._listeners = new Map();
-    this._onScriptAppended = onScriptAppended;
-    this.documentElement = new MiniElement('html', this);
-    this.documentElement.parentNode = this;
-    parseHTMLInto(this.documentElement, html, this);
-    this.head = this.documentElement.querySelector('head') || new MiniElement('head', this);
-    this.body = this.documentElement.querySelector('body') || new MiniElement('body', this);
-    const titleEl = this.documentElement.querySelector('title');
-    this.title = titleEl ? titleEl.textContent : 'Test Report';
-    this.activeElement = this.body;
-  }
-
-  createElement(tag) {
-    return new MiniElement(tag, this);
-  }
-
-  createTextNode(text) {
-    return new MiniTextNode(String(text ?? ''), this);
-  }
-
-  getElementById(id) {
-    return this.documentElement.querySelector(`#${id}`);
-  }
-
-  querySelector(selector) {
-    return this.documentElement.querySelector(selector);
-  }
-
-  querySelectorAll(selector) {
-    return this.documentElement.querySelectorAll(selector);
-  }
-
-  addEventListener(type, fn) {
-    if (!this._listeners.has(type)) this._listeners.set(type, []);
-    this._listeners.get(type).push(fn);
-  }
-
-  removeEventListener(type, fn) {
-    const arr = this._listeners.get(type);
-    if (!arr) return;
-    const idx = arr.indexOf(fn);
-    if (idx !== -1) arr.splice(idx, 1);
-  }
-
-  dispatchEvent(rawEvent) {
-    const event = {
-      bubbles: false,
-      defaultPrevented: false,
-      ...rawEvent,
-      target: rawEvent.target || this,
-      currentTarget: this,
-      preventDefault() {
-        this.defaultPrevented = true;
-      },
-      stopPropagation() {},
-    };
-    const arr = this._listeners.get(event.type) || [];
-    for (const fn of [...arr]) {
-      fn.call(this, event);
-    }
-    return !event.defaultPrevented;
-  }
-
-  execCommand() {
-    return true;
-  }
-}
-
-function createReportHarness(testDataSource, lazyDetails = {}) {
-  let clipboardText = '';
-  const historyStack = [{ state: null, url: 'file:///report/index.html' }];
-  let historyIndex = 0;
-
-  let sandbox;
-  const document = new MiniDocument(INDEX_HTML, (scriptEl) => {
-    const src = scriptEl.src || '';
-    queueMicrotask(() => {
-      const match = /^details\/([^/]+)\.js$/.exec(src);
-      const id = match ? decodeURIComponent(match[1]) : null;
-      if (id && Object.prototype.hasOwnProperty.call(lazyDetails, id)) {
-        sandbox.window.__AGP_TEST_DETAILS = sandbox.window.__AGP_TEST_DETAILS || {};
-        sandbox.window.__AGP_TEST_DETAILS[id] = lazyDetails[id];
-        if (typeof scriptEl.onload === 'function') scriptEl.onload();
-      } else if (typeof scriptEl.onerror === 'function') {
-        scriptEl.onerror();
-      }
-    });
   });
-
-  const windowObj = {
-    document,
-    console,
-    innerWidth: 1280,
-    innerHeight: 800,
-    scrollY: 0,
-    location: {
-      href: 'file:///report/index.html',
-      pathname: '/report/index.html',
-      search: '',
-      hash: '',
-    },
-    navigator: {
-      clipboard: {
-        writeText(str) {
-          clipboardText = String(str);
-          return Promise.resolve();
-        },
-      },
-    },
-    history: {
-      get state() {
-        return historyStack[historyIndex] ? historyStack[historyIndex].state : null;
-      },
-      pushState(state, _title, url) {
-        historyStack.splice(historyIndex + 1);
-        historyStack.push({ state: structuredClone(state), url: url || windowObj.location.href });
-        historyIndex = historyStack.length - 1;
-        if (url && String(url).includes('#')) {
-          windowObj.location.hash = '#' + String(url).split('#')[1];
-        } else {
-          windowObj.location.hash = '';
-        }
-      },
-      replaceState(state, _title, url) {
-        historyStack[historyIndex] = { state: structuredClone(state), url: url || windowObj.location.href };
-      },
-      back() {
-        this.go(-1);
-      },
-      go(delta) {
-        const nextIndex = Math.max(0, Math.min(historyStack.length - 1, historyIndex + delta));
-        if (nextIndex !== historyIndex) {
-          historyIndex = nextIndex;
-          const entryUrl = historyStack[historyIndex].url || '';
-          windowObj.location.hash = String(entryUrl).includes('#') ? '#' + String(entryUrl).split('#')[1] : '';
-          windowObj._dispatch('popstate', { state: structuredClone(historyStack[historyIndex].state) });
-        }
-      },
-    },
-    _listeners: new Map(),
-    addEventListener(type, fn) {
-      if (!this._listeners.has(type)) this._listeners.set(type, []);
-      this._listeners.get(type).push(fn);
-    },
-    removeEventListener(type, fn) {
-      const arr = this._listeners.get(type);
-      if (!arr) return;
-      const idx = arr.indexOf(fn);
-      if (idx !== -1) arr.splice(idx, 1);
-    },
-    _dispatch(type, extra = {}) {
-      const target = sandbox || windowObj;
-      const arr = this._listeners.get(type) || [];
-      const evt = { type, preventDefault() {}, stopPropagation() {}, ...extra };
-      for (const fn of [...arr]) fn.call(target, evt);
-      const propHandler = target[`on${type}`] || this[`on${type}`];
-      if (typeof propHandler === 'function') propHandler.call(target, evt);
-    },
-    scrollTo(_x, y) {
-      this.scrollY = y || 0;
-    },
-    requestAnimationFrame(cb) {
-      cb();
-      return 1;
-    },
-    setTimeout,
-    clearTimeout,
-    URL,
-    URLSearchParams,
-    Map,
-    Set,
-    Object,
-    Array,
-    String,
-    Number,
-    Boolean,
-    Math,
-    JSON,
-    RegExp,
-    Promise,
-    Error,
-    Intl,
-    encodeURIComponent,
-    decodeURIComponent,
-  };
-
-  sandbox = vm.createContext({
-    ...windowObj,
-    window: windowObj,
-    self: windowObj,
-    TEST_DATA_SOURCE: structuredClone(testDataSource),
-  });
-  sandbox.globalThis = sandbox;
-  sandbox.window = sandbox;
-
-  for (const relPath of SCRIPT_FILES) {
-    const absPath = path.join(RENDERER_DIR, relPath);
-    const code = fs.readFileSync(absPath, 'utf8');
-    vm.runInContext(code, sandbox, { filename: absPath });
-  }
-
-  document.dispatchEvent({ type: 'DOMContentLoaded' });
-
   return {
-    sandbox,
-    document,
-    app: sandbox.TestReportApp,
-    UIUtils: sandbox.UIUtils,
-    SuiteRegistry: sandbox.SuiteRegistry,
-    getClipboardText: () => clipboardText,
-    flushAsync: () => new Promise(resolve => setImmediate(resolve)),
+    window: report.window,
+    document: report.document,
+    app: report.global('TestReportApp'),
+    UIUtils: report.global('UIUtils'),
+    SuiteRegistry: report.global('SuiteRegistry'),
+    Tooltip: report.global('Tooltip'),
+    Navigation: report.global('Navigation'),
+    ScreenshotSuitePlugin: report.global('ScreenshotSuitePlugin'),
+    getClipboardText: () => report.window.navigator.clipboard.readText(),
+    consoleProblems: () => report.consoleProblems(),
+    flushAsync: () => report.settle(),
   };
 }
 
@@ -974,12 +65,12 @@ function summary(suiteName, variantName, { total = 1, pass = 0, fail = 0, skippe
   };
 }
 
-test('SuiteRegistry resolves built-in plugins and UIUtils.sanitizeUrl enforces path safety', () => {
+test('SuiteRegistry resolves built-in plugins and UIUtils.sanitizeUrl enforces path safety', async (t) => {
   const report = {
     projectName: ':app',
     modules: [],
   };
-  const { SuiteRegistry, UIUtils } = createReportHarness(report);
+  const { SuiteRegistry, UIUtils } = await createReportHarness(t, report);
 
   assert.equal(SuiteRegistry.resolve('backupRestore').id, 'backupRestore');
   assert.equal(SuiteRegistry.resolve('backupRestore').useRichSingleSuiteList, true);
@@ -1006,7 +97,7 @@ test('SuiteRegistry resolves built-in plugins and UIUtils.sanitizeUrl enforces p
   assert.equal(UIUtils.sanitizeUrl('https://developer.android.com/guide', true), 'https://developer.android.com/guide');
 });
 
-test('UnitTest single-suite report preserves classic 3-stat header, 4-column matrix, and classic stack trace view', () => {
+test('UnitTest single-suite report preserves classic 3-stat header, 4-column matrix, and classic stack trace view', async (t) => {
   const unitReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -1105,7 +196,7 @@ test('UnitTest single-suite report preserves classic 3-stat header, 4-column mat
     ],
   };
 
-  const { document, app } = createReportHarness(unitReport, {
+  const { document, app } = await createReportHarness(t, unitReport, {
     t_0001: { systemOut: 'captured stdout' },
   });
 
@@ -1122,7 +213,7 @@ test('UnitTest single-suite report preserves classic 3-stat header, 4-column mat
   const variantGroupTh = headerRows[0].querySelector('th[colspan="4"]');
   assert.ok(variantGroupTh, 'Expected classic colspan="4" variant header');
   assert.equal(variantGroupTh.textContent.trim(), 'debug');
-  const subHeaderLabels = headerRows[1].querySelectorAll('th span[data-info-key]').map(s => s.textContent.trim());
+  const subHeaderLabels = [...headerRows[1].querySelectorAll('th span[data-info-key]')].map(s => s.textContent.trim());
   assert.deepEqual(subHeaderLabels, ['Pass', 'Fail', 'Skip', 'Pass Rate']);
 
   // Passing unit test is NOT clickable; failed unit test IS clickable
@@ -1148,7 +239,7 @@ test('UnitTest single-suite report preserves classic 3-stat header, 4-column mat
   assert.match(codeView.querySelector('.stack-trace-pre').textContent, /ArithmeticException: \/ by zero/);
 });
 
-test('Screenshot single-suite report preserves classic matrix and delegates detail view to ScreenshotSuitePlugin', () => {
+test('Screenshot single-suite report preserves classic matrix and delegates detail view to ScreenshotSuitePlugin', async (t) => {
   const screenshotReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -1241,7 +332,7 @@ test('Screenshot single-suite report preserves classic matrix and delegates deta
     ],
   };
 
-  const { document, app } = createReportHarness(screenshotReport);
+  const { document, app } = await createReportHarness(t, screenshotReport);
 
   assert.equal(app.usesRichSingleSuiteLayout(), false);
   assert.equal(document.getElementById('header-stats-multi').classList.contains('hidden'), false);
@@ -1269,14 +360,14 @@ test('Screenshot single-suite report preserves classic matrix and delegates deta
   assert.equal(layout.querySelector('.image-cards-grid').classList.contains('hidden'), true);
 
   // Sidebar switching updates main preview content
-  const sidebarItems = layout.querySelectorAll('.sidebar-test-item');
+  const sidebarItems = [...layout.querySelectorAll('.sidebar-test-item')];
   assert.equal(sidebarItems.length, 2);
   const lightSidebarItem = sidebarItems.find(el => el.dataset.testCase === 'cardLightPreview');
   lightSidebarItem.click();
   assert.match(layout.querySelector('.screenshot-main-content').textContent, /cardLightPreview/);
 });
 
-test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2D neutral allowBackup, and Copy context', async () => {
+test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2D neutral allowBackup, and Copy context', async (t) => {
   const backupReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -1511,7 +602,7 @@ test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2
     },
   };
 
-  const { document, app, SuiteRegistry, getClipboardText, flushAsync } = createReportHarness(backupReport, lazyDetails);
+  const { document, app, SuiteRegistry, getClipboardText, flushAsync } = await createReportHarness(t, backupReport, lazyDetails);
 
   // Rich single-suite header, env bar, status segments, and dynamic columns
   assert.equal(app.usesRichSingleSuiteLayout(), true);
@@ -1532,10 +623,9 @@ test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2
   assert.equal(suiteRulesDrawer.classList.contains('hidden'), true);
   assert.equal(document.getElementById('status-segments').classList.contains('hidden'), false);
 
-  const headerLabels = document
-    .getElementById('table-headers')
-    .querySelectorAll('th .rich-sort-btn > span, th > span')
-    .map(el => el.textContent.trim());
+  const headerLabels = [
+    ...document.getElementById('table-headers').querySelectorAll('th .rich-sort-btn > span, th > span'),
+  ].map(el => el.textContent.trim());
   assert.deepEqual(Array.from(headerLabels), ['Test', 'Transport', 'Devices', 'Status', 'Duration']);
 
   // Both failed and passing Backup tests are clickable; failed step is plain inline text (not a chip),
@@ -1580,7 +670,7 @@ test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2
   // Click Copy context and verify structured Markdown output
   document.getElementById('copy-context-btn').click();
   await flushAsync();
-  const markdown = getClipboardText();
+  const markdown = await getClipboardText();
   assert.match(markdown, /## Test Report Context: cloudRestoreExcludedPrefFails/);
   assert.match(markdown, /\(Failed at Verify restored preferences\)/);
   assert.match(markdown, /`com\.example\.journal\.JournalBackupTest#cloudRestoreExcludedPrefFails`/);
@@ -1629,7 +719,7 @@ test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2
   assert.deepEqual(Array.from(activeAndroid12.map(f => f.label)), ['data_extraction_rules.xml']);
 });
 
-test('Multi-suite report keeps classic matrix in (all), activates rich layout on Backup selection, and isolates dual-suite classes', () => {
+test('Multi-suite report keeps classic matrix in (all), activates rich layout on Backup selection, and isolates dual-suite classes', async (t) => {
   const multiReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -1752,7 +842,7 @@ test('Multi-suite report keeps classic matrix in (all), activates rich layout on
     ],
   };
 
-  const { document, app } = createReportHarness(multiReport);
+  const { document, app } = await createReportHarness(t, multiReport);
 
   // Initial (all) view uses classic matrix
   assert.equal(app.state.filters.testSuite, 'all');
@@ -1780,7 +870,7 @@ test('Multi-suite report keeps classic matrix in (all), activates rich layout on
 
   // A classic sort survives a visit to the rich Backup list unchanged.
   const selectSuite = name =>
-    document.getElementById('testsuite-filter-list').querySelectorAll('button').find(b => b.textContent.trim() === name).click();
+    [...document.getElementById('testsuite-filter-list').querySelectorAll('button')].find(b => b.textContent.trim() === name).click();
   app.state.sort = { by: 'debug.pass', order: 'asc' };
   app.render();
   selectSuite('backupTest');
@@ -1809,7 +899,7 @@ test('Multi-suite report keeps classic matrix in (all), activates rich layout on
   assert.ok(document.getElementById('stack-trace-grid').querySelector('.screenshot-layout'));
 });
 
-test('Custom suite with androidx.report.* entries uses generic DefaultSuitePlugin without Backup-specific labels', async () => {
+test('Custom suite with androidx.report.* entries uses generic DefaultSuitePlugin without Backup-specific labels', async (t) => {
   const customRichReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -1915,7 +1005,7 @@ test('Custom suite with androidx.report.* entries uses generic DefaultSuitePlugi
     ],
   };
 
-  const { document, app, flushAsync } = createReportHarness(customRichReport, {
+  const { document, app, flushAsync } = await createReportHarness(t, customRichReport, {
     env_01: {
       files: [
         {
@@ -1930,10 +1020,9 @@ test('Custom suite with androidx.report.* entries uses generic DefaultSuitePlugi
   });
 
   assert.equal(app.usesRichSingleSuiteLayout(), true);
-  const headerLabels = document
-    .getElementById('table-headers')
-    .querySelectorAll('th .rich-sort-btn > span, th > span')
-    .map(el => el.textContent.trim());
+  const headerLabels = [
+    ...document.getElementById('table-headers').querySelectorAll('th .rich-sort-btn > span, th > span'),
+  ].map(el => el.textContent.trim());
   assert.deepEqual(Array.from(headerLabels), ['Test', 'Locale', 'Status', 'Duration']);
 
   const trigger = document.getElementById('results-data').querySelector('[data-test-case="completesCheckoutFlow"]');
@@ -1957,7 +1046,7 @@ test('Custom suite with androidx.report.* entries uses generic DefaultSuitePlugi
   assert.match(document.title, /^Test Details: plainSanityCheckInRichSuite/);
 });
 
-test('Plain custom suite without androidx.report.* entries preserves classic header and 4-column matrix', () => {
+test('Plain custom suite without androidx.report.* entries preserves classic header and 4-column matrix', async (t) => {
   const plainCustomSuiteReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -2026,7 +1115,7 @@ test('Plain custom suite without androidx.report.* entries preserves classic hea
     ],
   };
 
-  const { document, app } = createReportHarness(plainCustomSuiteReport);
+  const { document, app } = await createReportHarness(t, plainCustomSuiteReport);
   assert.equal(app.usesRichSingleSuiteLayout(), false);
   assert.equal(document.getElementById('header-stats-multi').classList.contains('hidden'), false);
   assert.equal(document.getElementById('header-stats-single').classList.contains('hidden'), true);
@@ -2035,7 +1124,7 @@ test('Plain custom suite without androidx.report.* entries preserves classic hea
   assert.equal(document.getElementById('results-data').querySelector('[data-test-case="appLaunchesCleanly"]'), null);
 });
 
-test('partial lazy rule files preserve remaining configFiles, trailing log newlines match lineCount, and markdownFence sanitizes lang', async () => {
+test('partial lazy rule files preserve remaining configFiles, trailing log newlines match lineCount, and markdownFence sanitizes lang', async (t) => {
   const partialBackupReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -2150,7 +1239,7 @@ test('partial lazy rule files preserve remaining configFiles, trailing log newli
     ],
   };
 
-  const { SuiteRegistry, document, getClipboardText, flushAsync } = createReportHarness(partialBackupReport, {
+  const { SuiteRegistry, document, getClipboardText, flushAsync } = await createReportHarness(t, partialBackupReport, {
     env_01: {
       files: [
         {
@@ -2199,7 +1288,7 @@ test('partial lazy rule files preserve remaining configFiles, trailing log newli
 
   document.getElementById('copy-context-btn').click();
   await flushAsync();
-  const copied = getClipboardText();
+  const copied = await getClipboardText();
   assert.match(copied, /data_extraction_rules\.xml/);
   assert.match(copied, /android:fullBackupContent.*`true`/);
 
@@ -2208,7 +1297,7 @@ test('partial lazy rule files preserve remaining configFiles, trailing log newli
   assert.equal(sanitizedFence.close, '```');
 });
 
-test('attribute filter clicks, variant-filtered screenshots, and detail-view filter switches stay synchronized', () => {
+test('attribute filter clicks, variant-filtered screenshots, and detail-view filter switches stay synchronized', async (t) => {
   const nodeSummaries = [
     {
       name: 'Aggregated',
@@ -2356,7 +1445,7 @@ test('attribute filter clicks, variant-filtered screenshots, and detail-view fil
     ],
   };
 
-  const { app, document, SuiteRegistry } = createReportHarness(specialAttrReport);
+  const { app, document, SuiteRegistry } = await createReportHarness(t, specialAttrReport);
 
   // 1. Clicking dynamic suite attribute option works without global CSS.escape, filters #results-data rows, and focuses the re-rendered button.
   app.state.filters.testSuite = 'backupTest';
@@ -2370,10 +1459,9 @@ test('attribute filter clicks, variant-filtered screenshots, and detail-view fil
   assert.match(beforeFilterText, /verifyCrossVariantState/);
   assert.match(beforeFilterText, /otherDeviceBackupOnly/);
 
-  const optionItem = document
-    .getElementById('suite-attr-filters')
-    .querySelectorAll('button.popover-item')
-    .find(el => el.dataset.attrValue === 'emu"5554');
+  const optionItem = [
+    ...document.getElementById('suite-attr-filters').querySelectorAll('button.popover-item'),
+  ].find(el => el.dataset.attrValue === 'emu"5554');
   assert.ok(optionItem, 'Expected dynamic attribute option button');
   optionItem.click();
   assert.equal(app.state.filters.suiteAttributes['device"id'], 'emu"5554');
@@ -2429,9 +1517,9 @@ test('attribute filter clicks, variant-filtered screenshots, and detail-view fil
     testCaseName: 'verifyCrossVariantState',
   });
   assert.equal(app.state.detailViewMode, 'screenshot');
-  const sidebarItems = document
-    .getElementById('stack-trace-grid')
-    .querySelectorAll('.screenshot-sidebar .sidebar-test-item');
+  const sidebarItems = [
+    ...document.getElementById('stack-trace-grid').querySelectorAll('.screenshot-sidebar .sidebar-test-item'),
+  ];
   assert.deepEqual(
     sidebarItems.map(el => el.dataset.testCase),
     ['verifyCrossVariantState', 'otherDeviceBackupOnly']
@@ -2439,7 +1527,7 @@ test('attribute filter clicks, variant-filtered screenshots, and detail-view fil
   assert.ok(sidebarItems[0].querySelector('.tc-status-icon.fail'), 'Expected the overall fail icon across suites and variants');
 });
 
-test('multi-target reports keep the classic target column for classic suites and collapse it for rich suites', () => {
+test('multi-target reports keep the classic target column for classic suites and collapse it for rich suites', async (t) => {
   const multiTargetAndAttachmentReport = {
     projectName: ':app',
     variants: ['debug'],
@@ -2599,7 +1687,7 @@ test('multi-target reports keep the classic target column for classic suites and
     ],
   };
 
-  const { app, document } = createReportHarness(multiTargetAndAttachmentReport);
+  const { app, document } = await createReportHarness(t, multiTargetAndAttachmentReport);
   app.state.viewMode = 'flat';
   app.state.currentFlatView = 'testCases';
 
@@ -2624,9 +1712,9 @@ test('multi-target reports keep the classic target column for classic suites and
     document.getElementById('results-data').querySelector('[data-test-case="plainPassingUnitTest"]'),
     null
   );
-  const unitTriggers = document
-    .getElementById('results-data')
-    .querySelectorAll('[data-test-case="sharedAcrossConnectedAndDefault"]');
+  const unitTriggers = [
+    ...document.getElementById('results-data').querySelectorAll('[data-test-case="sharedAcrossConnectedAndDefault"]'),
+  ];
   assert.deepEqual(unitTriggers.map(el => el.dataset.target), ['default']);
 
   // 2. The rich Backup layout counts only its own 'default' target, so the Target column collapses.
@@ -2655,7 +1743,7 @@ test('multi-target reports keep the classic target column for classic suites and
   assert.match(document.getElementById('stack-trace-grid').textContent, /DefaultTargetPreview/);
 });
 
-test('classic layouts keep the existing search, suite filter, clickability and status label behavior', () => {
+test('classic layouts keep the existing search, suite filter, clickability and status label behavior', async (t) => {
   const tc = (name, suiteName, target, result, stackTraces = []) => ({
     name,
     targets: [
@@ -2716,7 +1804,7 @@ test('classic layouts keep the existing search, suite filter, clickability and s
     ],
   };
 
-  const { app, document } = createReportHarness(report);
+  const { app, document } = await createReportHarness(t, report);
   app.state.viewMode = 'flat';
   app.state.currentFlatView = 'testCases';
   const rows = () => document.getElementById('results-data').textContent;
@@ -2751,7 +1839,7 @@ test('classic layouts keep the existing search, suite filter, clickability and s
   assert.equal(document.getElementById('status-filter-text').textContent, 'Status: All');
 });
 
-test('suite environment bar shows app details only when they describe one app', () => {
+test('suite environment bar shows app details only when they describe one app', async (t) => {
   const summaries = (variants) => variants.map((v) => summary('backupTest', v, { total: 1, pass: 1 }));
   const moduleNode = (name, variants) => ({
     name,
@@ -2810,12 +1898,13 @@ test('suite environment bar shows app details only when they describe one app', 
   });
   const envBarText = (harness) => harness.document.getElementById('suite-env-bar').textContent;
 
-  const oneApp = createReportHarness(report([moduleNode(':app', ['debug'])], [env(':app', 'debug', 'com.example.app')], ['debug']));
+  const oneApp = await createReportHarness(t, report([moduleNode(':app', ['debug'])], [env(':app', 'debug', 'com.example.app')], ['debug']));
   assert.equal(oneApp.app.usesRichSingleSuiteLayout(), true);
   assert.match(envBarText(oneApp), /com\.example\.app/);
 
   // A list that covers two apps doesn't present either one as the app under test.
-  const twoApps = createReportHarness(
+  const twoApps = await createReportHarness(
+    t,
     report(
       [moduleNode(':app', ['debug']), moduleNode(':wear', ['debug'])],
       [env(':app', 'debug', 'com.example.app'), env(':wear', 'debug', 'com.example.wear')],
@@ -2825,7 +1914,8 @@ test('suite environment bar shows app details only when they describe one app', 
   assert.doesNotMatch(envBarText(twoApps), /com\.example\.(app|wear)/);
 
   // Without an environment for the selected variant, another variant's app isn't shown.
-  const otherVariant = createReportHarness(
+  const otherVariant = await createReportHarness(
+    t,
     report([moduleNode(':app', ['debug', 'release'])], [env(':app', 'debug', 'com.example.app')], ['debug', 'release']),
   );
   otherVariant.app.state.filters.variants = ['release'];
@@ -2833,7 +1923,7 @@ test('suite environment bar shows app details only when they describe one app', 
   assert.doesNotMatch(envBarText(otherVariant), /com\.example\.app/);
 });
 
-test('switching out of backupTest into unitTest, androidTest, and screenshotTest clears rich-suite DOM and classes', () => {
+test('switching out of backupTest into unitTest, androidTest, and screenshotTest clears rich-suite DOM and classes', async (t) => {
   const summaries = [
     summary('Aggregated', 'debug', { total: 4, pass: 4 }),
     summary('unitTest', 'debug', { total: 1, pass: 1 }),
@@ -2901,7 +1991,7 @@ test('switching out of backupTest into unitTest, androidTest, and screenshotTest
     ],
   };
 
-  const { app, document } = createReportHarness(report);
+  const { app, document } = await createReportHarness(t, report);
   const selectSuite = (suiteName) => {
     app.state.filters.testSuite = suiteName;
     app.syncSortModeWithLayout();
@@ -2925,7 +2015,7 @@ test('switching out of backupTest into unitTest, androidTest, and screenshotTest
   }
 });
 
-test('savedClassicSort rebases deselected variants, detail target resolves up front, and plugin column classes/log titles stay isolated', () => {
+test('savedClassicSort rebases deselected variants, detail target resolves up front, and plugin column classes/log titles stay isolated', async (t) => {
   const mergedSummaries = [
     {
       name: 'Aggregated',
@@ -3026,7 +2116,12 @@ test('savedClassicSort rebases deselected variants, detail target resolves up fr
   };
 
   // Use missing lazy details so isLoading stays true synchronously during initial render.
-  const { app, document, SuiteRegistry } = createReportHarness(report, {});
+  const { app, document, SuiteRegistry, consoleProblems, flushAsync } = await createReportHarness(
+    t,
+    report,
+    {},
+    { expectConsoleProblems: true },
+  );
 
   assert.equal(SuiteRegistry.resolve('backupRestore').getSummaryColumnClass({ key: 'transport' }), 'col-transport');
   assert.equal(SuiteRegistry.resolve('default').getSummaryColumnClass({ key: 'transport' }), 'col-dynamic');
@@ -3059,9 +2154,16 @@ test('savedClassicSort rebases deselected variants, detail target resolves up fr
   app.state.filters.testSuite = 'customRich';
   app.render();
   assert.match(document.getElementById('stack-trace-grid').textContent, /Logs/);
+
+  // Only the two missing lazy detail script fetches should log 404 errors.
+  await flushAsync();
+  const problems = consoleProblems();
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /details\/pending_backup\.js.*404/);
+  assert.match(problems[1], /details\/pending_custom\.js.*404/);
 });
 
-test('multi-target rich search keeps status-tab counts in sync, drops empty target sets, and strips XML comments in backup rules', () => {
+test('multi-target rich search keeps status-tab counts in sync, drops empty target sets, and strips XML comments in backup rules', async (t) => {
   const sumBoth = [
     summary('Aggregated', 'debug', { total: 2, pass: 1, fail: 1 }),
     summary('backupTest', 'debug', { total: 2, pass: 1, fail: 1 }),
@@ -3154,7 +2256,7 @@ test('multi-target rich search keeps status-tab counts in sync, drops empty targ
     ],
   };
 
-  const { app, document, SuiteRegistry, UIUtils } = createReportHarness(report);
+  const { app, document, SuiteRegistry, UIUtils } = await createReportHarness(t, report);
   app.state.filters.testSuite = 'backupTest';
   app.syncSortModeWithLayout();
 
@@ -3236,7 +2338,7 @@ test('multi-target rich search keeps status-tab counts in sync, drops empty targ
   assert.equal(document.activeElement?.dataset?.testCase, triggerRow.dataset.testCase);
 });
 
-test('single-suite header stats ignore status tab filter and share one pass with status tabs', () => {
+test('single-suite header stats ignore status tab filter and share one pass with status tabs', async (t) => {
   const mkCase = (name, status, transport, transportLabel, durationMs) => ({
     name,
     targets: [
@@ -3310,7 +2412,7 @@ test('single-suite header stats ignore status tab filter and share one pass with
     ],
   };
 
-  const { app, document } = createReportHarness(report);
+  const { app, document } = await createReportHarness(t, report);
   const readHeader = () => ({
     passRate: document.getElementById('single-pass-rate').textContent,
     total: document.getElementById('single-total-tests').textContent,
@@ -3358,27 +2460,7 @@ test('single-suite header stats ignore status tab filter and share one pass with
   assert.doesNotMatch(document.getElementById('results-data').textContent, /cloudFail|localPass/);
 });
 
-function resolveCoverageJsDir() {
-  const candidates = [
-    path.resolve(__dirname, '../../main/resources/com/android/build/gradle/internal/coverage/renderer/javascript'),
-    path.resolve(process.cwd(), 'src/main/resources/com/android/build/gradle/internal/coverage/renderer/javascript'),
-    process.env.TEST_SRCDIR
-      ? path.resolve(
-          process.env.TEST_SRCDIR,
-          '_main/tools/base/build-system/gradle-core/src/main/resources/com/android/build/gradle/internal/coverage/renderer/javascript'
-        )
-      : '',
-  ].filter(Boolean);
-
-  for (const dir of candidates) {
-    if (fs.existsSync(path.join(dir, 'codecoveragescript.js'))) {
-      return dir;
-    }
-  }
-  throw new Error(`Could not locate coverage renderer JS in: ${candidates.join(', ')}`);
-}
-
-test('test and coverage renderers escape HTML payloads in names, variant sort keys, and error fallbacks', async () => {
+test('test and coverage renderers escape HTML payloads in names, variant sort keys, and error fallbacks', async (t) => {
   const xssVariant = 'debug"><img src=x onerror=alert(1)>';
   const xssModule = ':app<script>alert(1)</script>';
   const xssPackage = 'com.example.<img src=x onerror=alert(2)>';
@@ -3437,7 +2519,7 @@ test('test and coverage renderers escape HTML payloads in names, variant sort ke
     ],
   };
 
-  const { app, document } = createReportHarness(report);
+  const { app, document } = await createReportHarness(t, report);
 
   const assertNoInjectedDom = (rootEl) => {
     const walk = (node) => {
@@ -3446,7 +2528,7 @@ test('test and coverage renderers escape HTML payloads in names, variant sort ke
         assert.notEqual(tag, 'img', 'unexpected injected <img> element');
         assert.notEqual(tag, 'script', 'unexpected injected <script> element');
         assert.notEqual(tag, 'svg', 'unexpected injected <svg> element');
-        for (const attr of node._attrs.keys()) {
+        for (const attr of node.getAttributeNames()) {
           assert.ok(!attr.toLowerCase().startsWith('on'), `unexpected event handler attribute: ${attr}`);
         }
       }
@@ -3460,8 +2542,11 @@ test('test and coverage renderers escape HTML payloads in names, variant sort ke
   // Classic tree view + table headers (including data-sort-by attributes for variant columns).
   assertNoInjectedDom(document.getElementById('table-headers'));
   assertNoInjectedDom(document.getElementById('results-data'));
-  const sortHeaders = document.getElementById('table-headers').querySelectorAll('th[data-sort-by]');
-  const sortKeys = sortHeaders.map((th) => th.getAttribute('data-sort-by'));
+  const sortHeaders = [...document.getElementById('table-headers').querySelectorAll('th[data-sort-by]')];
+  // happy-dom 18.0.1's HTMLParser only decodes &quot; and &amp; in attributes (leaving &lt;/&gt;/&#39;).
+  // Decoding only those remaining entities still catches double-escaped quotes (&amp;quot;).
+  const decodeAttrEntities = (v) => v.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'");
+  const sortKeys = sortHeaders.map((th) => decodeAttrEntities(th.getAttribute('data-sort-by')));
   assert.ok(sortKeys.includes(`${xssVariant}.pass`), 'escaped data-sort-by should decode back to passKey');
   assert.ok(sortKeys.includes(`${xssVariant}.fail`), 'escaped data-sort-by should decode back to failKey');
   assert.ok(sortKeys.includes(`${xssVariant}.skip`), 'escaped data-sort-by should decode back to skipKey');
@@ -3477,57 +2562,29 @@ test('test and coverage renderers escape HTML payloads in names, variant sort ke
   assertNoInjectedDom(document.getElementById('results-data'));
 
   // Coverage report renderer: verify getColumnStyle sanitizes CSS var names and SourceViewApp error escapes sourceFileName.
-  const coverageJsDir = resolveCoverageJsDir();
-  const covSandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    document: {
-      addEventListener() {},
-      getElementById() {
-        return {
-          focus() {},
-          addEventListener() {},
-          querySelector() { return null; },
-          querySelectorAll() { return []; },
-          classList: { add() {}, remove() {}, contains() { return false; } },
-        };
-      },
-      querySelectorAll() { return []; },
-      documentElement: { style: { setProperty() {}, removeProperty() {} } },
-    },
-    window: { addEventListener() {}, location: { hash: '' } },
-    history: { replaceState() {}, pushState() {} },
-  };
-  vm.createContext(covSandbox);
-  vm.runInContext(
-    fs.readFileSync(path.join(coverageJsDir, 'codecoveragescript.js'), 'utf8') +
-      '\nthis.__CoverageReportApp = CoverageReportApp;',
-    covSandbox
-  );
-  const styleAttr = covSandbox.__CoverageReportApp.getColumnStyle(`instruction.${xssVariant}.percent`, 120);
+  const covReport = await loadCoverageReport({ fullReport: { modules: [] } });
+  t.after(() => covReport.close());
+  assert.deepEqual(covReport.consoleProblems(), []);
+  const coverageApp = covReport.global('CoverageReportApp');
+  const styleAttr = coverageApp.getColumnStyle(`instruction.${xssVariant}.percent`, 120);
   assert.ok(!styleAttr.includes('<img'), 'getColumnStyle must not emit raw HTML tags');
   assert.match(styleAttr, /^style="width: var\(--col-width-[a-zA-Z0-9_-]+, 120px\);/);
 
-  vm.runInContext(
-    fs.readFileSync(path.join(coverageJsDir, 'sourceviewscript.js'), 'utf8') +
-      '\nthis.__SourceViewApp = SourceViewApp;',
-    covSandbox
-  );
-  const sourceView = covSandbox.__SourceViewApp;
-  const container = { innerHTML: '' };
-  sourceView.elements = { sourceViewContainer: container, loadingOverlay: { classList: { add() {}, remove() {} } } };
-  sourceView.state = { isLoading: false };
+  const sourceView = covReport.global('SourceViewApp');
   sourceView.fetchSourceFiles = async () => { throw new Error('network error'); };
   await sourceView.loadAndRender({
     sourceFileName: '<img src=x onerror=alert(1)>.kt',
     variantSourceFilePaths: [{ path: 'a.kt' }],
   });
-  assert.ok(!container.innerHTML.includes('<img'), 'SourceViewApp error fallback must escape sourceFileName');
-  assert.ok(container.innerHTML.includes('&lt;img src=x onerror=alert(1)&gt;.kt'));
+  const sourceHtml = covReport.document.getElementById('source-view').innerHTML;
+  assert.ok(!sourceHtml.includes('<img'), 'SourceViewApp error fallback must escape sourceFileName');
+  assert.ok(sourceHtml.includes('&lt;img src=x onerror=alert(1)&gt;.kt'));
+  const covProblems = covReport.consoleProblems();
+  assert.equal(covProblems.length, 1);
+  assert.match(covProblems[0], /Failed to load source files/);
 });
 
-test('sorting by name, status tie-breaking, dynamic attributes, and filter options use natural numeric ordering', () => {
+test('sorting by name, status tie-breaking, dynamic attributes, and filter options use natural numeric ordering', async (t) => {
   const mkCase = (name, status, devicesDisplay) => ({
     name,
     targets: [
@@ -3606,12 +2663,9 @@ test('sorting by name, status tie-breaking, dynamic attributes, and filter optio
     ],
   };
 
-  const { document, UIUtils } = createReportHarness(numberedReport);
+  const { document, UIUtils } = await createReportHarness(t, numberedReport);
   const visibleRowNames = () =>
-    document
-      .getElementById('results-data')
-      .querySelectorAll('tr.table-row')
-      .map(tr => tr.dataset.testCase);
+    [...document.getElementById('results-data').querySelectorAll('tr.table-row')].map(tr => tr.dataset.testCase);
 
   assert.equal(UIUtils.compareNatural('2. Flow', '10. Flow') < 0, true);
   assert.equal(UIUtils.compareNatural('API-02', 'API-10') < 0, true);
@@ -3659,11 +2713,11 @@ test('sorting by name, status tie-breaking, dynamic attributes, and filter optio
 
   // 4. Test Case and Devices filter dropdown options are ordered naturally.
   assert.deepEqual(
-    document.getElementById('tc-dropdown').querySelectorAll('.popover-item span').map(el => el.textContent),
+    [...document.getElementById('tc-dropdown').querySelectorAll('.popover-item span')].map(el => el.textContent),
     ['1. Multi-Domain Flow', '2. Cloud Transport', '8. Missing Backup File', '9. Excluded By Rules', '10. No Matching Device']
   );
   assert.deepEqual(
-    document.getElementById('suite-attr-filters').querySelectorAll('.popover-item').map(el => el.querySelector('span').textContent),
+    [...document.getElementById('suite-attr-filters').querySelectorAll('.popover-item')].map(el => el.querySelector('span').textContent),
     ['All devices', 'Pixel 2 (API 34)', 'Pixel 8 (API 9)', 'Pixel 8 (API 34)', 'Pixel 9 (API 35)', 'Pixel 10 (API 36)']
   );
 
@@ -3729,17 +2783,16 @@ test('sorting by name, status tie-breaking, dynamic attributes, and filter optio
     ],
   };
 
-  const multiHarness = createReportHarness(multiTieReport);
+  const multiHarness = await createReportHarness(t, multiTieReport);
   const dropdownOptions = id =>
-    multiHarness.document.getElementById(id).querySelectorAll('.popover-item span').map(el => el.textContent);
+    [...multiHarness.document.getElementById(id).querySelectorAll('.popover-item span')].map(el => el.textContent);
   assert.deepEqual(dropdownOptions('variant-filter-list'), ['api2Debug', 'api10Debug']);
   assert.deepEqual(dropdownOptions('mod-dropdown'), [':feature2', ':feature10']);
   assert.deepEqual(dropdownOptions('tgt-dropdown'), ['pixel2', 'pixel10']);
 
-  const tieBrokenRows = multiHarness.document
-    .getElementById('results-data')
-    .querySelectorAll('.stack-trace-trigger')
-    .map(el => `${el.dataset.module}|${el.dataset.package}|${el.dataset.target}`);
+  const tieBrokenRows = [
+    ...multiHarness.document.getElementById('results-data').querySelectorAll('.stack-trace-trigger'),
+  ].map(el => `${el.dataset.module}|${el.dataset.package}|${el.dataset.target}`);
   assert.deepEqual(tieBrokenRows, [
     ':feature2|com.example.pkg2|pixel2',
     ':feature2|com.example.pkg2|pixel10',
@@ -3750,7 +2803,7 @@ test('sorting by name, status tie-breaking, dynamic attributes, and filter optio
   ]);
 });
 
-test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Help Hub modal', async () => {
+test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Help Hub modal', async (t) => {
   const backupData = {
     projectName: 'ShellA11yApp',
     variants: ['debug'],
@@ -3822,7 +2875,11 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
     ],
   };
 
-  const { sandbox, document, app, flushAsync } = createReportHarness(backupData, { shell_fail_1: { logs: [] } });
+  const { window, document, app, Tooltip, Navigation, ScreenshotSuitePlugin, flushAsync } = await createReportHarness(
+    t,
+    backupData,
+    { shell_fail_1: { logs: [] } },
+  );
 
   // 1. Tooltip attaches aria-describedby to the focused element and avoids aria-label on generic elements.
   const hostBtn = document.createElement('button');
@@ -3832,31 +2889,31 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
   hostBtn.appendChild(innerSpan);
   document.body.appendChild(hostBtn);
   hostBtn.focus();
-  hostBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  hostBtn.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
   assert.equal(document.getElementById('a11y-tooltip')?.textContent, 'Full test name');
   assert.equal(innerSpan.getAttribute('aria-label'), null);
   assert.equal(hostBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
   assert.equal(innerSpan.getAttribute('aria-describedby'), null);
-  innerSpan.dispatchEvent({ type: 'mouseover', bubbles: true });
+  innerSpan.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
   assert.equal(hostBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
   assert.equal(innerSpan.getAttribute('aria-describedby'), null);
-  hostBtn.dispatchEvent({ type: 'focusout', bubbles: true });
+  hostBtn.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
   assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
   assert.equal(hostBtn.getAttribute('aria-describedby'), null);
 
   const filterIcon = document.querySelector('.filter-icon');
   assert.ok(filterIcon);
   assert.equal(filterIcon.textContent.trim(), '');
-  filterIcon.dispatchEvent({ type: 'mouseover', bubbles: true });
+  filterIcon.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
   assert.equal(document.getElementById('a11y-tooltip')?.textContent, 'Filter Options');
   assert.equal(filterIcon.getAttribute('aria-label'), null);
-  sandbox.Tooltip.hide();
+  Tooltip.hide();
   assert.equal(filterIcon.getAttribute('title'), 'Filter Options');
 
   // 2. Skip link focuses main without pushing a hash history entry, and entering Level 2 updates skip link and focuses the detail heading.
   const skipLink = document.querySelector('.skip-link');
   assert.equal(skipLink.getAttribute('href'), '#main-content');
-  assert.equal(skipLink.dispatchEvent({ type: 'click', bubbles: true }), false);
+  assert.equal(skipLink.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })), false);
   assert.equal(document.activeElement?.id, 'main-content');
 
   const trigger = document.getElementById('results-data').querySelector('.stack-trace-trigger');
@@ -3868,7 +2925,7 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
   assert.equal(document.activeElement?.tagName, 'H2');
   assert.equal(document.activeElement?.classList.contains('detail-title'), true);
   assert.equal(document.activeElement?.getAttribute('tabindex'), '-1');
-  assert.equal(skipLink.dispatchEvent({ type: 'click', bubbles: true }), false);
+  assert.equal(skipLink.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })), false);
   assert.equal(document.activeElement?.id, 'detail-main-content');
 
   // 3. Help Hub modal semantics, inert background isolation, accordion toggle, Tab wrap, Escape on Level 2, and backdrop click.
@@ -3883,7 +2940,7 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
   assert.equal(helpPanel.querySelectorAll('h3.help-section-title').length, 4);
   const accordionBtns = helpPanel.querySelectorAll('button.legend-item-header');
   assert.equal(accordionBtns.length, 9);
-  const helpSvgs = helpPanel.querySelectorAll('svg');
+  const helpSvgs = [...helpPanel.querySelectorAll('svg')];
   assert.ok(helpSvgs.length > 0);
   assert.equal(helpSvgs.every(svg => svg.getAttribute('aria-hidden') === 'true'), true);
 
@@ -3902,12 +2959,12 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
 
   const panelFocusables = helpPanel.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
   panelFocusables[panelFocusables.length - 1].focus();
-  helpPanel.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: false, bubbles: true });
+  helpPanel.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: false, bubbles: true, cancelable: true }));
   assert.equal(document.activeElement, panelFocusables[0]);
-  helpPanel.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: true, bubbles: true });
+  helpPanel.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
   assert.equal(document.activeElement, panelFocusables[panelFocusables.length - 1]);
 
-  document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   assert.equal(helpPanel.classList.contains('open'), false);
   assert.equal(helpBackdrop.classList.contains('open'), false);
   assert.equal(helpPanel.inert, true);
@@ -3917,7 +2974,7 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
   assert.equal(helpFab.inert, false);
   assert.equal(document.activeElement, helpFab);
 
-  sandbox.ScreenshotSuitePlugin.openLightbox('diff.png', 'Zoom');
+  ScreenshotSuitePlugin.openLightbox('diff.png', 'Zoom');
   const lightbox = document.getElementById('screenshot-lightbox');
   assert.ok(lightbox);
   helpFab.click();
@@ -3932,24 +2989,24 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
   assert.equal(document.getElementById('report-view').inert, false);
   assert.equal(lightbox.inert, false);
   assert.equal(document.activeElement, helpFab);
-  sandbox.ScreenshotSuitePlugin.closeLightbox();
+  ScreenshotSuitePlugin.closeLightbox();
 
   // 4. Returning to Level 1 hides active detail tooltips and restores skip link; popstate forward restores Level 2 heading focus.
   const detailTooltipTarget = document.createElement('span');
   detailTooltipTarget.setAttribute('title', 'Shared prerequisite step');
   detailTooltipTarget.textContent = 'SHARED';
   document.getElementById('stack-trace-grid').appendChild(detailTooltipTarget);
-  detailTooltipTarget.dispatchEvent({ type: 'mouseover', bubbles: true });
+  detailTooltipTarget.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }));
   assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), true);
   assert.equal(detailTooltipTarget.getAttribute('aria-describedby'), 'a11y-tooltip');
-  const detailNavState = structuredClone(sandbox.history.state);
+  const detailNavState = structuredClone(window.history.state);
   app.returnFromDetailView();
   assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
   assert.equal(detailTooltipTarget.getAttribute('aria-describedby'), null);
   assert.equal(detailTooltipTarget.getAttribute('title'), 'Shared prerequisite step');
   assert.equal(skipLink.getAttribute('href'), '#main-content');
 
-  sandbox.Navigation.applyState(detailNavState);
+  Navigation.applyState(detailNavState);
   await flushAsync();
   assert.equal(app.state.currentView, 'stack-trace');
   assert.equal(document.activeElement?.tagName, 'H2');
@@ -4007,7 +3064,7 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
       },
     ],
   };
-  const ssHarness = createReportHarness(screenshotData);
+  const ssHarness = await createReportHarness(t, screenshotData);
   const ssTrigger = ssHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
   assert.ok(ssTrigger);
   ssTrigger.click();
@@ -4070,22 +3127,27 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
       },
     ],
   };
-  const classicHarness = createReportHarness(classicData);
+  const classicHarness = await createReportHarness(t, classicData);
   const scheduledTimers = [];
-  classicHarness.sandbox.setTimeout = (fn) => {
+  const origClassicSetTimeout = classicHarness.window.setTimeout;
+  classicHarness.window.setTimeout = (fn) => {
     scheduledTimers.push(fn);
     return scheduledTimers.length;
   };
-  const classicTrigger = classicHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
-  assert.ok(classicTrigger);
-  classicTrigger.click();
-  assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
-  assert.ok(classicHarness.document.getElementById('stack-trace-grid').querySelector('.code-container'));
-  scheduledTimers.forEach(fn => fn());
-  assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
+  try {
+    const classicTrigger = classicHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
+    assert.ok(classicTrigger);
+    classicTrigger.click();
+    assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
+    assert.ok(classicHarness.document.getElementById('stack-trace-grid').querySelector('.code-container'));
+    scheduledTimers.forEach(fn => fn());
+    assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
+  } finally {
+    classicHarness.window.setTimeout = origClassicSetTimeout;
+  }
 });
 
-test('accessibility: rich single-suite controls, tablist keyboard nav, and Backup/default suite labels', async () => {
+test('accessibility: rich single-suite controls, tablist keyboard nav, and Backup/default suite labels', async (t) => {
   const backupData = {
     projectName: 'A11yBackupApp',
     variants: ['debug'],
@@ -4213,7 +3275,11 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
     },
   };
 
-  const { document, app, sandbox, UIUtils, SuiteRegistry, flushAsync } = createReportHarness(backupData, lazyDetails);
+  const { window, document, app, UIUtils, SuiteRegistry, flushAsync } = await createReportHarness(
+    t,
+    backupData,
+    lazyDetails,
+  );
 
   // 1. Level 1 semantic buttons in sortable headers and rows + focus retention.
   const nameTh = document.getElementById('table-headers').querySelector('th[data-sort-by="name"]');
@@ -4223,28 +3289,28 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
   assert.equal(nameSortBtn.getAttribute('data-info-key'), null);
   assert.ok(nameSortBtn.querySelector('span[data-info-key="col.richTestCases"]'));
   nameSortBtn.focus();
-  nameSortBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  nameSortBtn.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
   assert.equal(nameSortBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
-  nameSortBtn.dispatchEvent({ type: 'focusout', bubbles: true });
+  nameSortBtn.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
   assert.equal(nameSortBtn.getAttribute('aria-describedby'), null);
   const pendingTimers = new Map();
   let nextTimerId = 1;
-  const origSetTimeout = sandbox.setTimeout;
-  const origClearTimeout = sandbox.clearTimeout;
-  sandbox.setTimeout = (fn) => {
+  const origSetTimeout = window.setTimeout;
+  const origClearTimeout = window.clearTimeout;
+  window.setTimeout = (fn) => {
     const id = nextTimerId++;
     pendingTimers.set(id, fn);
     return id;
   };
-  sandbox.clearTimeout = (id) => {
-    if (!pendingTimers.delete(id)) origClearTimeout(id);
+  window.clearTimeout = (id) => {
+    if (!pendingTimers.delete(id)) origClearTimeout.call(window, id);
   };
   try {
     nameSortBtn.click();
     pendingTimers.forEach(fn => fn());
   } finally {
-    sandbox.setTimeout = origSetTimeout;
-    sandbox.clearTimeout = origClearTimeout;
+    window.setTimeout = origSetTimeout;
+    window.clearTimeout = origClearTimeout;
   }
   assert.equal(document.getElementById('a11y-announcer')?.textContent, 'Sorted by Test, ascending');
   assert.notEqual(document.activeElement, nameSortBtn);
@@ -4280,24 +3346,26 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
   assert.ok(rowBtn);
   assert.equal(rowBtn.querySelector('.cell-title')?.getAttribute('title'), null);
   rowBtn.focus();
-  rowBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  rowBtn.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
   assert.equal(firstTd?.getAttribute('aria-label'), null);
   assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
 
   // Overflowing .cell-title keeps its title and opens the tooltip on keyboard focus of the row button.
   const cellTitle = rowBtn.querySelector('.cell-title');
   cellTitle.setAttribute('title', 'cloudRestoreTest');
-  cellTitle.scrollWidth = 400;
-  cellTitle.clientWidth = 100;
+  Object.defineProperties(cellTitle, {
+    scrollWidth: { value: 400, configurable: true },
+    clientWidth: { value: 100, configurable: true },
+  });
   app.updateTooltipsForOverflow();
   assert.equal(cellTitle.getAttribute('title'), 'cloudRestoreTest');
-  rowBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  rowBtn.dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }));
   assert.equal(document.getElementById('a11y-tooltip')?.textContent, 'cloudRestoreTest');
   assert.equal(firstTd?.getAttribute('aria-label'), null);
   assert.equal(cellTitle.getAttribute('aria-label'), null);
   assert.equal(rowBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
   assert.equal(cellTitle.getAttribute('aria-describedby'), null);
-  rowBtn.dispatchEvent({ type: 'focusout', bubbles: true });
+  rowBtn.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true }));
   assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
   assert.equal(rowBtn.getAttribute('aria-describedby'), null);
 
@@ -4335,13 +3403,13 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
 
   // Modified ArrowRight must not hijack shortcuts or selection; Home on tab 0 must be a no-op without re-rendering.
   const panelBeforeNoop = document.getElementById('detail-log-panel');
-  assert.equal(logTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', altKey: true, bubbles: true }), true);
-  assert.equal(logTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, bubbles: true }), true);
+  assert.equal(logTabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true })), true);
+  assert.equal(logTabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true })), true);
   assert.equal(document.getElementById('detail-log-panel'), panelBeforeNoop);
-  logTabs[0].dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
+  logTabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
   assert.equal(document.getElementById('detail-log-panel'), panelBeforeNoop);
 
-  logTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+  logTabs[0].dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   const updatedLogTabs = document.querySelectorAll('.detail-log-tab');
   assert.equal(updatedLogTabs[1].getAttribute('aria-selected'), 'true');
   assert.equal(updatedLogTabs[1].getAttribute('tabindex'), '0');
@@ -4371,7 +3439,7 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
     ...lazyDetails,
     a11y_pass_2: { logs: [{ title: 'bmgr.log', artifactPath: 'artifacts/a11y_pass_2/bmgr.log', content: '' }] },
   };
-  const multiHarness = createReportHarness(multiRunData, multiLazyDetails);
+  const multiHarness = await createReportHarness(t, multiRunData, multiLazyDetails);
   const multiTrigger = multiHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
   assert.ok(multiTrigger);
   multiTrigger.click();
@@ -4388,10 +3456,10 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
   const runPanelBeforeNoop = multiHarness.document.getElementById('detail-run-panel');
   runTabs[0].click();
   assert.equal(multiHarness.document.getElementById('detail-run-panel'), runPanelBeforeNoop);
-  runTabs[0].dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
+  runTabs[0].dispatchEvent(new multiHarness.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
   assert.equal(multiHarness.document.getElementById('detail-run-panel'), runPanelBeforeNoop);
 
-  runTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+  runTabs[0].dispatchEvent(new multiHarness.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
   await multiHarness.flushAsync();
   const updatedRunTabs = multiHarness.document.querySelectorAll('.detail-run-pill');
   assert.equal(updatedRunTabs[1].getAttribute('aria-selected'), 'true');
@@ -4432,7 +3500,7 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
   assert.match(defaultHtml, /aria-label="Download extra\.json"/);
 });
 
-test('Disambiguated screenshot test cases render 3/3 in matrix and switch independently in ScreenshotSuitePlugin sidebar', () => {
+test('Disambiguated screenshot test cases render 3/3 in matrix and switch independently in ScreenshotSuitePlugin sidebar', async (t) => {
   const mkScreenshotCase = (name, refImagePath, newImagePath, durationMs) => ({
     name,
     targets: [
@@ -4505,7 +3573,7 @@ test('Disambiguated screenshot test cases render 3/3 in matrix and switch indepe
     ],
   };
 
-  const { document, app } = createReportHarness(screenshotReport);
+  const { document, app } = await createReportHarness(t, screenshotReport);
 
   // Active summary stats show 3/3 passed.
   const activeStats = app.computeActiveSummaryStats();
@@ -4535,10 +3603,9 @@ test('Disambiguated screenshot test cases render 3/3 in matrix and switch indepe
   assert.match(resultsText, /testLeakScreenPreview_\{device=spec:width=411dp\}/);
 
   // Clicking the first disambiguated entry opens its own reference/actual images.
-  const firstTrigger = document
-    .getElementById('results-data')
-    .querySelectorAll('.stack-trace-trigger')
-    .find(el => el.dataset.testCase === 'testLeakScreenPreview [1]');
+  const firstTrigger = [
+    ...document.getElementById('results-data').querySelectorAll('.stack-trace-trigger'),
+  ].find(el => el.dataset.testCase === 'testLeakScreenPreview [1]');
   assert.ok(firstTrigger, 'Expected clickable trigger for testLeakScreenPreview [1]');
   firstTrigger.click();
 
@@ -4550,12 +3617,12 @@ test('Disambiguated screenshot test cases render 3/3 in matrix and switch indepe
   const mainContent = layout.querySelector('.screenshot-main-content');
   assert.match(mainContent.textContent, /testLeakScreenPreview \[1\]/);
   assert.deepEqual(
-    mainContent.querySelectorAll('img.preview-img').map(img => img.getAttribute('src')),
+    [...mainContent.querySelectorAll('img.preview-img')].map(img => img.getAttribute('src')),
     ['golden/leak_1.png', 'actual/leak_1.png']
   );
 
   // Sidebar lists all 3 test cases and switching to [2] updates active item and rendered images.
-  const sidebarItems = layout.querySelectorAll('.sidebar-test-item');
+  const sidebarItems = [...layout.querySelectorAll('.sidebar-test-item')];
   assert.deepEqual(
     sidebarItems.map(el => el.dataset.testCase),
     [
@@ -4572,7 +3639,7 @@ test('Disambiguated screenshot test cases render 3/3 in matrix and switch indepe
   assert.equal(sidebarItems[1].classList.contains('active'), true);
   assert.match(mainContent.textContent, /testLeakScreenPreview \[2\]/);
   assert.deepEqual(
-    mainContent.querySelectorAll('img.preview-img').map(img => img.getAttribute('src')),
+    [...mainContent.querySelectorAll('img.preview-img')].map(img => img.getAttribute('src')),
     ['golden/leak_2.png', 'actual/leak_2.png']
   );
 });

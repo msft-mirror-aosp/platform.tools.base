@@ -35,7 +35,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { Window, VirtualConsoleLogLevelEnum } = require('happy-dom');
+const { BrowserErrorCaptureEnum, Window, VirtualConsoleLogLevelEnum } = require('happy-dom');
 
 /**
  * The root of the workspace. Under `bazel test`, the runfiles tree mirrors it at $TEST_SRCDIR/$TEST_WORKSPACE,
@@ -66,6 +66,79 @@ const EXPECTED_ORIGIN = new URL(ORIGIN).origin;
 const CONTENT_TYPES = { '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript' };
 
 const SCRIPT_SRC_TAG = /<script\b[^>]*\bsrc=(?:"([^"]+)"|'([^']+)')[^>]*>\s*<\/script>/gi;
+
+/**
+ * Installs an in-memory History implementation for same-document navigation.
+ *
+ * happy-dom 18.0.1 does not update `history.state` or dispatch `popstate` when `history.go()`,
+ * `back()`, or `forward()` traverses `pushState`/`replaceState` entries, which both HTML reports use
+ * for in-page navigation.
+ */
+function installSameDocumentHistory(window) {
+  const entries = [{ state: null, url: window.location.href }];
+  let index = 0;
+  const resolveUrl = url => {
+    if (!url) {
+      return window.location.href;
+    }
+    const resolved = new URL(String(url), window.location.href);
+    if (resolved.origin !== EXPECTED_ORIGIN) {
+      throw new window.DOMException(
+        `Failed to execute 'pushState'/'replaceState' on 'History': cross-origin URL '${url}' is not allowed.`,
+        'SecurityError',
+      );
+    }
+    return resolved.href;
+  };
+  const setUrl = href => {
+    if (href !== window.location.href) {
+      window.happyDOM.setURL(href);
+    }
+  };
+  const navigate = delta => {
+    const steps = delta | 0;
+    const next = index + steps;
+    if (!steps || next < 0 || next >= entries.length) {
+      return;
+    }
+    index = next;
+    const entry = entries[index];
+    setUrl(entry.url);
+    const event = Object.assign(new window.Event('popstate'), { state: structuredClone(entry.state) });
+    window.dispatchEvent(event);
+  };
+  Object.defineProperty(window, 'history', {
+    configurable: true,
+    value: {
+      get length() {
+        return entries.length;
+      },
+      get state() {
+        return entries[index].state;
+      },
+      scrollRestoration: 'auto',
+      pushState(state, _unused, url) {
+        const href = resolveUrl(url);
+        entries.splice(index + 1);
+        entries.push({ state: structuredClone(state ?? null), url: href });
+        index = entries.length - 1;
+        setUrl(href);
+      },
+      replaceState(state, _unused, url) {
+        const href = resolveUrl(url);
+        entries[index] = { state: structuredClone(state ?? null), url: href };
+        setUrl(href);
+      },
+      go: navigate,
+      back() {
+        navigate(-1);
+      },
+      forward() {
+        navigate(1);
+      },
+    },
+  });
+}
 
 /**
  * Loads a report.
@@ -101,6 +174,10 @@ async function loadReport({ rendererDir, generatedScripts = {}, serve = () => un
   const window = new Window({
     url: ORIGIN + 'index.html',
     settings: {
+      // Let exceptions in DOMContentLoaded and event listeners propagate instead of being swallowed.
+      errorCapture: BrowserErrorCaptureEnum.disabled,
+      // Clamp long UI feedback timers (e.g., 1800ms "Copied!" reset) so settle() stays fast.
+      timer: { maxTimeout: 10 },
       fetch: {
         interceptor: {
           async beforeAsyncRequest({ request, window: w }) {
@@ -123,13 +200,13 @@ async function loadReport({ rendererDir, generatedScripts = {}, serve = () => un
       },
     },
   });
-
   const run = (code, filename) => new vm.Script(code, { filename }).runInContext(window);
   try {
     // A happy-dom upgrade could change this (e.g. version 20 needs settings.enableJavaScriptEvaluation).
     if (!vm.isContext(window)) {
       throw new Error('The happy-dom Window is not a vm context');
     }
+    installSameDocumentHistory(window);
 
     const html = fs.readFileSync(path.join(rendererDir, 'index.html'), 'utf8');
     const scriptSrcs = [];
@@ -208,4 +285,38 @@ function loadCoverageReport({ fullReport, sourceFiles = {} }) {
   });
 }
 
-module.exports = { loadCoverageReport, loadReport, workspaceRoot };
+const TEST_RENDERER_DIR = path.join(RENDERERS_DIR, 'test/report/renderer');
+
+/**
+ * Loads the HTML test report.
+ *
+ * @param {object} options
+ * @param {object} options.testDataSource What data.js defines (the aggregated RootReport).
+ * @param {Object<string, object>} [options.lazyDetails] What details/<id>.js files define, by detail ID.
+ */
+function loadTestReport({ testDataSource, lazyDetails = {} }) {
+  return loadReport({
+    rendererDir: TEST_RENDERER_DIR,
+    generatedScripts: {
+      // The same text as XMLReportAggregator writes.
+      'data.js': `const TEST_DATA_SOURCE = ${JSON.stringify(testDataSource)};`,
+    },
+    serve: relativePath => {
+      const encodedId = /^details\/([^/]+)\.js$/.exec(relativePath)?.[1];
+      if (encodedId === undefined) {
+        return undefined;
+      }
+      const detailId = decodeURIComponent(encodedId);
+      if (!Object.prototype.hasOwnProperty.call(lazyDetails, detailId)) {
+        return undefined;
+      }
+      // The same text as XMLReportAggregator writes.
+      return (
+        'window.__AGP_TEST_DETAILS = window.__AGP_TEST_DETAILS || {};\n' +
+        `window.__AGP_TEST_DETAILS[${JSON.stringify(detailId)}] = ${JSON.stringify(lazyDetails[detailId])};`
+      );
+    },
+  });
+}
+
+module.exports = { loadCoverageReport, loadReport, loadTestReport, workspaceRoot };

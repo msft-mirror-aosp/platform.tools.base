@@ -32,7 +32,10 @@ js_test(
 js_test(
     name = "test_report_renderer_test",
     size = "small",
-    data = RENDERERS,
+    data = [
+        "report_harness.js",
+        ":node_modules/happy-dom",
+    ] + RENDERERS,
     entry_point = "test_report_renderer_test.js",
     no_copy_to_bin = RENDERERS,
     target_compatible_with = select({
