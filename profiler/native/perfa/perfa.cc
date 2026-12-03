@@ -28,7 +28,6 @@
 #include "slicer/writer.h"
 #include "transform/android_debug_transform.h"
 #include "transform/android_fragment_transform.h"
-#include "transform/android_user_counter_transform.h"
 #include "transform/androidx_fragment_transform.h"
 #include "transform/transform.h"
 #include "utils/clock.h"
@@ -140,11 +139,6 @@ void RegisterTransforms(
       {"Landroid/support/v4/app/Fragment;", new AndroidFragmentTransform()});
   transforms->insert(
       {"Landroidx/fragment/app/Fragment;", new AndroidXFragmentTransform()});
-
-  if (config.common().profiler_custom_event_visualization()) {
-    transforms->insert({"Lcom/google/android/profiler/EventProfiler;",
-                        new AndroidUserCounterTransform()});
-  }
 }
 
 void ProfilerInitializationWorker(jvmtiEnv* jvmti, JNIEnv* jni, void* ptr) {
