@@ -1002,6 +1002,9 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     uastReferenceKotlinCompileTaskName: String,
     fatalOnly: Boolean = false,
     autoFix: Boolean = false,
+    checkDependenciesOverride: Boolean? = null,
+    useHtmlV2: Boolean = false,
+    treatMissingBaselineAsEmpty: Boolean = false,
   ) {
     this.initializeOutputTypesConvention()
     initializeGlobalInputs(taskCreationServices, isAndroid = false, lintMode, lintOptions, javaPluginExtension.targetCompatibility)
@@ -1010,6 +1013,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     this.fatalOnly.setDisallowChanges(fatalOnly)
     this.autoFix.setDisallowChanges(autoFix)
     this.lintMode.setDisallowChanges(lintMode)
+    this.useHtmlV2.setDisallowChanges(useHtmlV2)
     if (autoFix) {
       val service = getBuildService(taskCreationServices.buildServiceRegistry, LintFixBuildService::class.java)
       this.lintFixBuildService.set(service)
@@ -1024,6 +1028,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
       javaPluginExtension,
       lintOptions,
       lintMode,
+      checkDependenciesOverride = checkDependenciesOverride,
       isKmp = kotlinExtensionWrapper != null,
     )
     // Workaround for b/193244776 - Ensure the task runs if a baseline file is set and the file
@@ -1096,9 +1101,13 @@ abstract class AndroidLintTask : NonIncrementalTask() {
       }
     }
     this.finalizeOutputTypes()
-    this.missingBaselineIsEmptyBaseline.setDisallowChanges(
-      taskCreationServices.projectOptions.getProvider(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE)
-    )
+    if (treatMissingBaselineAsEmpty) {
+      this.missingBaselineIsEmptyBaseline.setDisallowChanges(true)
+    } else {
+      this.missingBaselineIsEmptyBaseline.setDisallowChanges(
+        taskCreationServices.projectOptions.getProvider(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE)
+      )
+    }
     this.baselineOmitLineNumbers.setDisallowChanges(
       taskCreationServices.projectOptions.getProvider(BooleanOption.LINT_BASELINE_OMIT_LINE_NUMBERS)
     )

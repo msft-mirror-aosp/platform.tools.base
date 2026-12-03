@@ -251,19 +251,33 @@ abstract class AndroidLintTextOutputTask : NonIncrementalTask() {
     artifacts: ArtifactsImpl,
     lintOptions: Lint,
     fatalOnly: Boolean = false,
+    isAggregated: Boolean = false,
   ) {
+    require(!(fatalOnly && isAggregated)) { "fatalOnly and isAggregated cannot both be true" }
     analyticsService.setDisallowChanges(getBuildService(taskCreationServices.buildServiceRegistry))
     group = JavaBasePlugin.VERIFICATION_GROUP
     description = "Print text output from the corresponding lint report task"
     android.setDisallowChanges(false)
     variantName = ""
+    val textReportArtifactType =
+      when {
+        fatalOnly -> InternalArtifactType.LINT_VITAL_INTERMEDIATE_TEXT_REPORT
+        isAggregated -> InternalArtifactType.AGGREGATED_LINT_INTERMEDIATE_TEXT_REPORT
+        else -> InternalArtifactType.LINT_INTERMEDIATE_TEXT_REPORT
+      }
+    val returnValueArtifactType =
+      when {
+        fatalOnly -> InternalArtifactType.LINT_VITAL_RETURN_VALUE
+        isAggregated -> InternalArtifactType.AGGREGATED_LINT_RETURN_VALUE
+        else -> InternalArtifactType.LINT_RETURN_VALUE
+      }
     initializeCommonInputs(
       artifacts,
       lintOptions,
       taskCreationServices.projectOptions,
       fatalOnly,
-      if (fatalOnly) InternalArtifactType.LINT_VITAL_INTERMEDIATE_TEXT_REPORT else InternalArtifactType.LINT_INTERMEDIATE_TEXT_REPORT,
-      if (fatalOnly) InternalArtifactType.LINT_VITAL_RETURN_VALUE else InternalArtifactType.LINT_RETURN_VALUE,
+      textReportArtifactType,
+      returnValueArtifactType,
     )
   }
 

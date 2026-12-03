@@ -16,17 +16,26 @@
 
 package com.android.build.gradle.internal.tasks
 
+import com.android.build.api.artifact.impl.ArtifactsImpl
+import com.android.build.gradle.internal.dsl.LintImpl
 import com.android.build.gradle.internal.fixtures.FakeGradleWorkExecutor
 import com.android.build.gradle.internal.fixtures.FakeLogger
 import com.android.build.gradle.internal.fixtures.FakeNoOpAnalyticsService
+import com.android.build.gradle.internal.lint.AndroidLintTask
 import com.android.build.gradle.internal.lint.AndroidLintTextOutputTask
 import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.ERRNO_CREATED_BASELINE
 import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.ERRNO_ERRORS
+import com.android.build.gradle.internal.profile.NoOpAnalyticsService
+import com.android.build.gradle.internal.scope.InternalArtifactType
+import com.android.build.gradle.internal.services.createDslServices
+import com.android.build.gradle.internal.services.createProjectServices
+import com.android.build.gradle.internal.services.createTaskCreationServices
 import com.google.common.truth.Truth.assertThat
 import java.lang.RuntimeException
 import javax.inject.Inject
 import junit.framework.Assert.fail
 import kotlin.test.assertFailsWith
+import org.gradle.api.file.RegularFile
 import org.gradle.testfixtures.ProjectBuilder
 import org.gradle.workers.WorkerExecutor
 import org.junit.Before
@@ -410,5 +419,63 @@ class AndroidLintTextOutputTaskTest {
       assertThat((task as TaskForTest).testLogger.lifeCycles).isEmpty()
       assertThat((task as TaskForTest).testLogger.errors).isEmpty()
     }
+  }
+
+  @Test
+  fun testConfigureForStandaloneLocalAggregatedAndVital() {
+    val project = ProjectBuilder.builder().withProjectDir(temporaryFolder.newFolder()).build()
+    NoOpAnalyticsService.RegistrationAction(project).execute()
+    val services = createProjectServices(project = project)
+    val taskServices = createTaskCreationServices(projectServices = services)
+    val dslServices = createDslServices(projectServices = services)
+    val lintOptions = dslServices.newDecoratedInstance(LintImpl::class.java, dslServices)
+    val artifacts = ArtifactsImpl(project, "global")
+
+    fun verify(
+      reportTask: String,
+      textTask: String,
+      textArt: InternalArtifactType<RegularFile>,
+      retArt: InternalArtifactType<RegularFile>,
+      prefix: String = "",
+      fatalOnly: Boolean = false,
+      isAggregated: Boolean = false,
+    ) {
+      val producer = project.tasks.register(reportTask, AndroidLintTask::class.java)
+      AndroidLintTask.VariantCreationAction.registerLintIntermediateArtifacts(producer, artifacts, textArt, retArt, prefix)
+      val consumer =
+        project.tasks.register(textTask, AndroidLintTextOutputTask::class.java).get().apply {
+          configureForStandalone(taskServices, artifacts, lintOptions, fatalOnly = fatalOnly, isAggregated = isAggregated)
+        }
+      assertThat(consumer.textReportInputFile.get().asFile).isEqualTo(artifacts.get(textArt).get().asFile)
+      assertThat(consumer.textReportInputFile.get().asFile.parentFile.name).isEqualTo(reportTask)
+      assertThat(consumer.textReportInputFile.get().asFile.name).isEqualTo("${prefix}lint-results.txt")
+      assertThat(consumer.returnValueInputFile.get().asFile).isEqualTo(artifacts.get(retArt).get().asFile)
+      assertThat(consumer.returnValueInputFile.get().asFile.name).isEqualTo("${prefix}return-value.txt")
+      assertThat(consumer.fatalOnly.get()).isEqualTo(fatalOnly)
+    }
+
+    verify("localRep", "lintJvm", InternalArtifactType.LINT_INTERMEDIATE_TEXT_REPORT, InternalArtifactType.LINT_RETURN_VALUE)
+    verify(
+      "aggRep",
+      "lintAggJvm",
+      InternalArtifactType.AGGREGATED_LINT_INTERMEDIATE_TEXT_REPORT,
+      InternalArtifactType.AGGREGATED_LINT_RETURN_VALUE,
+      "aggregated-",
+      isAggregated = true,
+    )
+    verify(
+      "vitalRep",
+      "lintVitalJvm",
+      InternalArtifactType.LINT_VITAL_INTERMEDIATE_TEXT_REPORT,
+      InternalArtifactType.LINT_VITAL_RETURN_VALUE,
+      fatalOnly = true,
+    )
+
+    val invalid = project.tasks.register("invalidLintJvm", AndroidLintTextOutputTask::class.java).get()
+    val e =
+      assertFailsWith<IllegalArgumentException> {
+        invalid.configureForStandalone(taskServices, artifacts, lintOptions, fatalOnly = true, isAggregated = true)
+      }
+    assertThat(e).hasMessageThat().isEqualTo("fatalOnly and isAggregated cannot both be true")
   }
 }

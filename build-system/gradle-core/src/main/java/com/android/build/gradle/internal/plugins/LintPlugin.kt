@@ -72,6 +72,7 @@ import com.android.build.gradle.internal.services.TaskCreationServicesImpl
 import com.android.build.gradle.internal.tasks.LintModelMetadataTask
 import com.android.build.gradle.internal.tasks.factory.dependsOn
 import com.android.build.gradle.options.BooleanOption.LINT_ANALYSIS_PER_COMPONENT
+import com.android.build.gradle.options.BooleanOption.LINT_REPORT_AGGREGATION
 import com.android.build.gradle.options.Option
 import com.android.build.gradle.options.ProjectOptionService
 import com.android.build.gradle.options.ProjectOptions
@@ -214,6 +215,7 @@ abstract class LintPlugin : Plugin<Project> {
         return@afterEvaluate
       }
       val isPerComponentLintAnalysis = isKmp || taskCreationServices.projectOptions.get(LINT_ANALYSIS_PER_COMPONENT)
+      val lintReportAggregation = taskCreationServices.projectOptions.get(LINT_REPORT_AGGREGATION)
       val jvmTargetNames = kmpJvmTargetNames ?: listOf("jvm")
       val lintTextOutputTask =
         project.tasks.register("lintJvm", AndroidLintTextOutputTask::class.java) { task ->
@@ -257,57 +259,113 @@ abstract class LintPlugin : Plugin<Project> {
             },
             LintMode.UPDATE_BASELINE,
             uastReferenceKotlinCompileTaskName,
+            checkDependenciesOverride = if (lintReportAggregation) false else null,
           )
         }
       updateLintBaselineTask.dependsOn(updateLintBaselineJvmTask)
 
-      project.tasks
-        .register("lintReportJvm", AndroidLintTask::class.java) { task ->
-          task.description = "Generates the JVM lint report for project `${project.name}`"
-          task.configureForStandalone(
-            taskCreationServices,
-            javaExtension,
-            kotlinExtensionWrapper,
-            jvmTargetNames,
-            isPerComponentLintAnalysis,
-            customLintChecks,
-            lintOptions!!,
-            artifacts.getAll(InternalMultipleArtifactType.LINT_PARTIAL_RESULTS),
-            artifacts.getAll(LINT_REPORT_LINT_MODEL),
-            if (isPerComponentLintAnalysis && lintOptions!!.ignoreTestSources.not()) {
-              artifacts.getAll(InternalMultipleArtifactType.UNIT_TEST_LINT_PARTIAL_RESULTS)
-            } else {
-              null
-            },
-            if (isPerComponentLintAnalysis && lintOptions!!.ignoreTestSources.not()) {
-              artifacts.getAll(InternalMultipleArtifactType.UNIT_TEST_LINT_MODEL)
-            } else {
-              null
-            },
-            LintMode.REPORTING,
-            uastReferenceKotlinCompileTaskName,
+      fun registerJvmLintReportTask(
+        taskName: String,
+        taskDescription: String,
+        checkDependenciesOverride: Boolean?,
+        useHtmlV2: Boolean,
+        reportNamePrefix: String,
+        isAggregated: Boolean = false,
+      ) =
+        project.tasks
+          .register(taskName, AndroidLintTask::class.java) { task ->
+            task.description = taskDescription
+            task.configureForStandalone(
+              taskCreationServices,
+              javaExtension,
+              kotlinExtensionWrapper,
+              jvmTargetNames,
+              isPerComponentLintAnalysis,
+              customLintChecks,
+              lintOptions!!,
+              artifacts.getAll(InternalMultipleArtifactType.LINT_PARTIAL_RESULTS),
+              artifacts.getAll(LINT_REPORT_LINT_MODEL),
+              if (isPerComponentLintAnalysis && lintOptions!!.ignoreTestSources.not()) {
+                artifacts.getAll(InternalMultipleArtifactType.UNIT_TEST_LINT_PARTIAL_RESULTS)
+              } else {
+                null
+              },
+              if (isPerComponentLintAnalysis && lintOptions!!.ignoreTestSources.not()) {
+                artifacts.getAll(InternalMultipleArtifactType.UNIT_TEST_LINT_MODEL)
+              } else {
+                null
+              },
+              LintMode.REPORTING,
+              uastReferenceKotlinCompileTaskName,
+              checkDependenciesOverride = checkDependenciesOverride,
+              useHtmlV2 = useHtmlV2,
+              // Baselines are local-only when aggregation is enabled, so the aggregated report task
+              // must not auto-create a missing baseline file with dependency issues.
+              treatMissingBaselineAsEmpty = isAggregated,
+            )
+            task.mustRunAfter(updateLintBaselineJvmTask)
+          }
+          .also {
+            AndroidLintTask.VariantCreationAction.registerLintIntermediateArtifacts(
+              it,
+              artifacts,
+              if (isAggregated) InternalArtifactType.AGGREGATED_LINT_INTERMEDIATE_TEXT_REPORT
+              else InternalArtifactType.LINT_INTERMEDIATE_TEXT_REPORT,
+              if (isAggregated) InternalArtifactType.AGGREGATED_LINT_RETURN_VALUE else InternalArtifactType.LINT_RETURN_VALUE,
+              prefix = if (isAggregated) "aggregated-" else "",
+            )
+            AndroidLintTask.VariantCreationAction.registerLintReportArtifacts(
+              it,
+              artifacts,
+              null,
+              projectServices.projectInfo.buildDirectory.dir("reports"),
+              reportNamePrefix,
+              if (isAggregated) SingleArtifact.AGGREGATED_LINT_TEXT_REPORT else SingleArtifact.LINT_TEXT_REPORT,
+              if (isAggregated) SingleArtifact.AGGREGATED_LINT_HTML_REPORT else SingleArtifact.LINT_HTML_REPORT,
+              if (isAggregated) SingleArtifact.AGGREGATED_LINT_XML_REPORT else SingleArtifact.LINT_XML_REPORT,
+              if (isAggregated) SingleArtifact.AGGREGATED_LINT_SARIF_REPORT else SingleArtifact.LINT_SARIF_REPORT,
+            )
+          }
+
+      if (lintReportAggregation) {
+        val localLintReportJvmTask =
+          registerJvmLintReportTask(
+            taskName = "createLocalLintReportJvm",
+            taskDescription = "Creates the local JVM lint report for project `${project.name}`",
+            checkDependenciesOverride = false,
+            useHtmlV2 = true,
+            reportNamePrefix = "local-lint-results",
           )
-          task.mustRunAfter(updateLintBaselineJvmTask)
-        }
-        .also {
-          AndroidLintTask.VariantCreationAction.registerLintIntermediateArtifacts(
-            it,
-            artifacts,
-            InternalArtifactType.LINT_INTERMEDIATE_TEXT_REPORT,
-            InternalArtifactType.LINT_RETURN_VALUE,
+        lintTextOutputTask.dependsOn(localLintReportJvmTask)
+
+        val lintAggregatedTextOutputTask =
+          project.tasks.register("lintAggregatedJvm", AndroidLintTextOutputTask::class.java) { task ->
+            task.configureForStandalone(taskCreationServices, artifacts, lintOptions!!, isAggregated = true)
+          }
+        lintTask.dependsOn(lintAggregatedTextOutputTask)
+
+        val aggregatedLintReportJvmTask =
+          registerJvmLintReportTask(
+            taskName = "createAggregatedLintReportJvm",
+            taskDescription = "Creates the aggregated JVM lint report for project `${project.name}`",
+            checkDependenciesOverride = true,
+            useHtmlV2 = true,
+            reportNamePrefix = "aggregated-lint-results",
+            isAggregated = true,
           )
-          AndroidLintTask.VariantCreationAction.registerLintReportArtifacts(
-            it,
-            artifacts,
-            null,
-            projectServices.projectInfo.buildDirectory.dir("reports"),
-            "lint-results",
-            SingleArtifact.LINT_TEXT_REPORT,
-            SingleArtifact.LINT_HTML_REPORT,
-            SingleArtifact.LINT_XML_REPORT,
-            SingleArtifact.LINT_SARIF_REPORT,
-          )
-        }
+        // Serialize aggregated reporting after local reporting so missing explicit baseline creation
+        // finishes before aggregated reporting reads it.
+        aggregatedLintReportJvmTask.configure { @Suppress("GradlePerformance") it.mustRunAfter(localLintReportJvmTask) }
+        lintAggregatedTextOutputTask.dependsOn(aggregatedLintReportJvmTask)
+      } else {
+        registerJvmLintReportTask(
+          taskName = "lintReportJvm",
+          taskDescription = "Generates the JVM lint report for project `${project.name}`",
+          checkDependenciesOverride = null,
+          useHtmlV2 = false,
+          reportNamePrefix = "lint-results",
+        )
+      }
 
       val lintVitalJvmTask =
         project.tasks.register("lintVitalJvm", AndroidLintTextOutputTask::class.java) { task ->

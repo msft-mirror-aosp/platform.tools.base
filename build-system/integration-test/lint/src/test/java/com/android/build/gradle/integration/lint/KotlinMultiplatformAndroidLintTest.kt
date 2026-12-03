@@ -1089,6 +1089,78 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   }
 
   @Test
+  fun `test lint report aggregation on project with jvm and android targets`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    TestFileUtils.appendToFile(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      """
+      kotlin {
+          jvm()
+          sourceSets.getByName("jvmMain") { dependencies { implementation(project(":kmpJvmOnly")) } }
+      }
+      lint { checkDependencies = false }
+      """
+        .trimIndent(),
+    )
+    TestFileUtils.appendToFile(project.getSubproject("kmpJvmOnly").ktsBuildFile, """lint { enable += "ByteOrderMark" }""")
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+
+    val jvmClassFile = File(project.getSubproject("kmpFirstLib").projectDir, "src/jvmMain/kotlin/com/example/Foo.kt")
+    jvmClassFile.parentFile.mkdirs()
+    jvmClassFile.writeText("package com.example\nfun getByteOrderMark(): String { return \"$byteOrderMark\" }\n")
+    val kmpJvmOnlyFile =
+      File(project.getSubproject("kmpJvmOnly").projectDir, "src/jvmMain/kotlin/com/example/kmpjvmonly/KmpJvmOnlyLibClass.kt")
+    TestFileUtils.addMethod(kmpJvmOnlyFile, """fun getByteOrderMark(): String { return "$byteOrderMark" }""")
+
+    val result = getExecutor().with(BooleanOption.LINT_REPORT_AGGREGATION, true).run(":kmpFirstLib:clean", ":kmpFirstLib:lint")
+    Truth.assertThat(result.tasks)
+      .containsAtLeast(
+        ":kmpFirstLib:createLocalLintReportAndroidMain",
+        ":kmpFirstLib:createAggregatedLintReportAndroidMain",
+        ":kmpFirstLib:lintAndroidMain",
+        ":kmpFirstLib:lintAggregatedAndroidMain",
+        ":kmpFirstLib:createLocalLintReportJvm",
+        ":kmpFirstLib:createAggregatedLintReportJvm",
+        ":kmpFirstLib:lintJvm",
+        ":kmpFirstLib:lintAggregatedJvm",
+      )
+    Truth.assertThat(result.tasks).containsNoneOf(":kmpFirstLib:lintReportAndroidMain", ":kmpFirstLib:lintReportJvm")
+
+    fun expectedBomReport(vararg entries: Triple<File, Int, String>): String = buildString {
+      for ((file, line, indent) in entries) {
+        appendLine("${file.absolutePath}:$line: Error: Found byte-order-mark in the middle of a file [ByteOrderMark]")
+        appendLine("""${indent}fun getByteOrderMark(): String { return "$byteOrderMark" }""")
+        appendLine("${indent}                                         ~")
+      }
+      append(
+        "\n   Explanation for issues of type \"ByteOrderMark\":\n" +
+          "   Lint will flag any byte-order-mark (BOM) characters it finds in the middle\n" +
+          "   of a file. Since we expect files to be encoded with UTF-8 (see the\n" +
+          "   EnforceUTF8 issue), the BOM characters are not necessary, and they are not\n" +
+          "   handled correctly by all tools. For example, if you have a BOM as part of a\n" +
+          "   resource name in one particular translation, that name will not be\n" +
+          "   considered identical to the base resource's name and the translation will\n" +
+          "   not be used.\n\n" +
+          "   https://en.wikipedia.org/wiki/Byte_order_mark\n\n" +
+          "${entries.size} error${if (entries.size == 1) "" else "s"}"
+      )
+    }
+
+    val reportsDir = File(project.getSubproject("kmpFirstLib").buildDir, "reports")
+    PathSubject.assertThat(File(reportsDir, "local-lint-results.txt"))
+      .contentWithUnixLineSeparatorsIsExactly(expectedBomReport(Triple(jvmClassFile, 2, "")))
+    PathSubject.assertThat(File(reportsDir, "aggregated-lint-results.txt"))
+      .contentWithUnixLineSeparatorsIsExactly(expectedBomReport(Triple(jvmClassFile, 2, ""), Triple(kmpJvmOnlyFile, 8, "    ")))
+    PathSubject.assertThat(File(reportsDir, "local-lint-results.html"))
+      .containsAllOf("<title>Lint Report Without Dependencies</title>", "const lintReport = {")
+    PathSubject.assertThat(File(reportsDir, "aggregated-lint-results.html"))
+      .containsAllOf("<title>Lint Report With Dependencies</title>", "const lintReport = {")
+    val newApiError = "Error: Call requires API level 26, or core library desugaring (current min is 22): java.time.LocalDate#now [NewApi]"
+    PathSubject.assertThat(File(reportsDir, "local-lint-results-androidMain.txt")).contains(newApiError)
+    PathSubject.assertThat(File(reportsDir, "aggregated-lint-results-androidMain.txt")).contains(newApiError)
+  }
+
+  @Test
   fun `test lint on KMP project with no android or jvm targets`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
     TestFileUtils.searchAndReplace(project.getSubproject("kmpJvmOnly").ktsBuildFile, "jvm()", "js()")

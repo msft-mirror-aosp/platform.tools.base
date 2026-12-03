@@ -16,6 +16,8 @@
 
 package com.android.build.gradle.internal.lint
 
+import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.dsl.Lint
 import com.android.build.api.variant.impl.AndroidVersionImpl
 import com.android.build.gradle.internal.component.KmpCreationConfig
@@ -39,6 +41,7 @@ import org.gradle.api.NamedDomainObjectCollection
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainSpec
@@ -667,6 +670,7 @@ class AndroidLintInputsTest {
     LintClassLoaderBuildService.RegistrationAction(project).execute()
     val javaExtension = project.extensions.getByType(JavaPluginExtension::class.java)
     val projectServices = createProjectServices(project = project)
+    (projectServices.lintFromMaven.files as ConfigurableFileCollection).from(temporaryFolder.newFile("lint.jar"))
     val taskCreationServices = createTaskCreationServices(projectServices = projectServices)
     val dslServices = createDslServices(projectServices = projectServices)
     val lintOptions = dslServices.newDecoratedInstance(LintImpl::class.java, dslServices)
@@ -692,5 +696,91 @@ class AndroidLintInputsTest {
     assertThrows(IllegalStateException::class.java) { task.mainDependencyLintModels.from(project.files()) }
     assertThrows(IllegalStateException::class.java) { task.dependencyPartialResults.from(project.files()) }
     assertThrows(IllegalStateException::class.java) { task.dynamicFeatureLintModels.from(project.files()) }
+  }
+
+  @Test
+  fun `configureForStandalone applies checkDependenciesOverride, useHtmlV2, and treatMissingBaselineAsEmpty`() {
+    project.pluginManager.apply("java-library")
+    NoOpAnalyticsService.RegistrationAction(project).execute()
+    AndroidLocationsBuildService.RegistrationAction(project).execute()
+    LintClassLoaderBuildService.RegistrationAction(project).execute()
+    val javaExtension = project.extensions.getByType(JavaPluginExtension::class.java)
+    val projectServices = createProjectServices(project = project)
+    (projectServices.lintFromMaven.files as ConfigurableFileCollection).from(temporaryFolder.newFile("lint.jar"))
+    val taskCreationServices = createTaskCreationServices(projectServices = projectServices)
+    val dslServices = createDslServices(projectServices = projectServices)
+    val missingBaseline = File(project.projectDir, "explicit-baseline.xml")
+
+    fun configureArgs(
+      name: String,
+      dslCheckDeps: Boolean = false,
+      checkDepsOverride: Boolean? = null,
+      useHtmlV2: Boolean = false,
+      baselineFile: File? = null,
+      treatMissingAsEmpty: Boolean = false,
+    ): List<String> {
+      val lintOptions =
+        dslServices.newDecoratedInstance(LintImpl::class.java, dslServices).apply {
+          checkDependencies = dslCheckDeps
+          baseline = baselineFile
+          htmlReport = true
+          xmlReport = false
+          sarifReport = false
+        }
+      val taskProvider =
+        project.tasks.register(name, AndroidLintTask::class.java) { task ->
+          task.configureForStandalone(
+            taskCreationServices,
+            javaExtension,
+            null,
+            listOf("jvm"),
+            true,
+            project.files(),
+            lintOptions,
+            project.provider { emptyList() },
+            project.provider { emptyList() },
+            null,
+            null,
+            LintMode.REPORTING,
+            "compileKotlin",
+            checkDependenciesOverride = checkDepsOverride,
+            useHtmlV2 = useHtmlV2,
+            treatMissingBaselineAsEmpty = treatMissingAsEmpty,
+          )
+        }
+      AndroidLintTask.VariantCreationAction.registerLintReportArtifacts(
+        taskProvider,
+        ArtifactsImpl(project, name),
+        null,
+        project.layout.buildDirectory.dir("reports"),
+        name,
+        SingleArtifact.LINT_TEXT_REPORT,
+        SingleArtifact.LINT_HTML_REPORT,
+        SingleArtifact.LINT_XML_REPORT,
+        SingleArtifact.LINT_SARIF_REPORT,
+      )
+      return taskProvider.get().generateCommandLineArguments()
+    }
+
+    assertThat(configureArgs("local", dslCheckDeps = true, checkDepsOverride = false, useHtmlV2 = true, baselineFile = missingBaseline))
+      .apply {
+        containsAtLeast("--no-check-dependencies", "--html-v2")
+        containsNoneOf("--check-dependencies", "--html", "--baseline", "--missing-baseline-is-empty-baseline")
+      }
+    assertThat(configureArgs("agg", checkDepsOverride = true, useHtmlV2 = true, baselineFile = missingBaseline, treatMissingAsEmpty = true))
+      .apply {
+        containsAtLeast(
+          "--check-dependencies",
+          "--html-v2",
+          "--baseline",
+          missingBaseline.absolutePath,
+          "--missing-baseline-is-empty-baseline",
+        )
+        containsNoneOf("--no-check-dependencies", "--html")
+      }
+    assertThat(configureArgs("legacy", dslCheckDeps = true)).apply {
+      containsAtLeast("--check-dependencies", "--html")
+      doesNotContain("--html-v2")
+    }
   }
 }
