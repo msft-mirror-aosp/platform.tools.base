@@ -3511,14 +3511,21 @@ package com.android.build.api.variant {
     property @org.gradle.api.Incubating public abstract org.gradle.api.provider.Provider<java.lang.Float> imageDifferenceThreshold;
   }
 
+  @org.gradle.api.Incubating public interface SigningCertificate extends java.io.Serializable {
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public byte[] getEncoded();
+    property @org.gradle.api.Incubating public abstract byte[] encoded;
+  }
+
   public interface SigningConfig {
     method @org.gradle.api.Incubating public void from(com.android.build.api.dsl.SigningConfig signingConfig);
     method @org.gradle.api.Incubating public void from(org.gradle.api.provider.Provider<com.android.build.api.variant.SigningConfigInfo> provider);
+    method @InaccessibleFromKotlin @org.gradle.api.Incubating public org.gradle.api.provider.Provider<com.android.build.api.variant.SigningCertificate> getCertificate();
     method @InaccessibleFromKotlin public org.gradle.api.provider.Property<java.lang.Boolean> getEnableV1Signing();
     method @InaccessibleFromKotlin public org.gradle.api.provider.Property<java.lang.Boolean> getEnableV2Signing();
     method @InaccessibleFromKotlin public org.gradle.api.provider.Property<java.lang.Boolean> getEnableV3Signing();
     method @InaccessibleFromKotlin public org.gradle.api.provider.Property<java.lang.Boolean> getEnableV4Signing();
     method @Deprecated @org.gradle.api.Incubating public void setConfig(com.android.build.api.dsl.SigningConfig signingConfig);
+    property @org.gradle.api.Incubating public abstract org.gradle.api.provider.Provider<com.android.build.api.variant.SigningCertificate> certificate;
     property public abstract org.gradle.api.provider.Property<java.lang.Boolean> enableV1Signing;
     property public abstract org.gradle.api.provider.Property<java.lang.Boolean> enableV2Signing;
     property public abstract org.gradle.api.provider.Property<java.lang.Boolean> enableV3Signing;

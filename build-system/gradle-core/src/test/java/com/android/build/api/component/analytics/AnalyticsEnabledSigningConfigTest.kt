@@ -16,7 +16,9 @@
 
 package com.android.build.api.component.analytics
 
+import com.android.build.api.variant.SigningCertificate
 import com.android.build.api.variant.SigningConfig
+import com.android.build.api.variant.impl.SigningCertificateImpl
 import com.android.build.gradle.internal.fixtures.FakeGradleProperty
 import com.android.tools.build.gradle.internal.profile.VariantPropertiesMethodType
 import com.google.common.truth.Truth
@@ -85,5 +87,17 @@ class AnalyticsEnabledSigningConfigTest {
     Truth.assertThat(stats.variantApiAccess.variantPropertiesAccessList.first().type)
       .isEqualTo(VariantPropertiesMethodType.SIGNING_CONFIG_ENABLE_V4_VALUE)
     verify(delegate, times(1)).enableV4Signing
+  }
+
+  @Test
+  fun certificate() {
+    val cert: SigningCertificate = SigningCertificateImpl(byteArrayOf(1, 2, 3))
+    whenever(delegate.certificate).thenReturn(FakeGradleProperty(cert))
+    Truth.assertThat(proxy.certificate.get()).isEqualTo(cert)
+
+    Truth.assertThat(stats.variantApiAccess.variantPropertiesAccessCount).isEqualTo(1)
+    Truth.assertThat(stats.variantApiAccess.variantPropertiesAccessList.first().type)
+      .isEqualTo(VariantPropertiesMethodType.SIGNING_CONFIG_CERTIFICATE_VALUE)
+    verify(delegate, times(1)).certificate
   }
 }

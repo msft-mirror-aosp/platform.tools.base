@@ -18,6 +18,7 @@ package com.android.build.gradle.internal.services
 
 import java.io.File
 import java.util.concurrent.Callable
+import org.gradle.api.Action
 import org.gradle.api.Named
 import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.NamedDomainObjectFactory
@@ -31,6 +32,9 @@ import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.SetProperty
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.api.provider.ValueSourceSpec
 
 /**
  * Services for the [com.android.build.api.variant.Variant] API objects.
@@ -249,6 +253,16 @@ interface VariantServices : BaseServices {
   fun <T : Any> setProviderOf(type: Class<T>, value: Iterable<T>?): Provider<Set<T>>
 
   fun <T : Any> provider(callable: Callable<T?>): Provider<T>
+
+  /**
+   * Delegates to [org.gradle.api.provider.ProviderFactory.of] so variant API implementations can wrap external/file reads in a
+   * [ValueSource] and defer evaluation to execution time under Gradle's configuration cache (instead of folding fixed providers during
+   * cache serialization).
+   */
+  fun <T : Any, P : ValueSourceParameters> valueSource(
+    valueSourceType: Class<out ValueSource<T, P>>,
+    configuration: Action<in ValueSourceSpec<P>>,
+  ): Provider<T>
 
   fun toRegularFileProvider(file: File): Provider<RegularFile>
 

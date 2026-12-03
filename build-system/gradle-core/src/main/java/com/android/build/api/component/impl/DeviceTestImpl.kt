@@ -55,6 +55,7 @@ import com.android.build.gradle.internal.core.dsl.AndroidTestComponentDslInfo
 import com.android.build.gradle.internal.dependency.VariantDependencies
 import com.android.build.gradle.internal.dsl.ModulePropertyKey
 import com.android.build.gradle.internal.scope.BuildFeatureValues
+import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.scope.MutableTaskContainer
 import com.android.build.gradle.internal.services.TaskCreationServices
 import com.android.build.gradle.internal.services.VariantServices
@@ -166,6 +167,7 @@ constructor(
         variantServices,
         minSdk.apiLevel,
         global.targetDeployApiFromIDE,
+        artifacts.get(InternalArtifactType.VALIDATE_SIGNING_CONFIG),
       )
     }
   }

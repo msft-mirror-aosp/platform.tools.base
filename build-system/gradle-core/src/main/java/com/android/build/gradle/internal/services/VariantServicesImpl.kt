@@ -19,6 +19,7 @@ package com.android.build.gradle.internal.services
 import com.android.build.gradle.options.BooleanOption
 import java.io.File
 import java.util.concurrent.Callable
+import org.gradle.api.Action
 import org.gradle.api.Named
 import org.gradle.api.NamedDomainObjectFactory
 import org.gradle.api.file.ConfigurableFileCollection
@@ -32,6 +33,9 @@ import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.SetProperty
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
+import org.gradle.api.provider.ValueSourceSpec
 
 class VariantServicesImpl(projectServices: ProjectServices, private val forUnitTesting: Boolean = false) :
   BaseServicesImpl(projectServices), VariantServices {
@@ -246,6 +250,13 @@ class VariantServicesImpl(projectServices: ProjectServices, private val forUnitT
 
   override fun <T : Any> provider(callable: Callable<T?>): Provider<T> {
     return projectServices.providerFactory.provider(callable)
+  }
+
+  override fun <T : Any, P : ValueSourceParameters> valueSource(
+    valueSourceType: Class<out ValueSource<T, P>>,
+    configuration: Action<in ValueSourceSpec<P>>,
+  ): Provider<T> {
+    return projectServices.providerFactory.of(valueSourceType, configuration)
   }
 
   override fun toRegularFileProvider(file: File): Provider<RegularFile> {

@@ -37,6 +37,7 @@ import com.android.build.gradle.internal.dependency.VariantDependencies
 import com.android.build.gradle.internal.dsl.ModulePropertyKey
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.scope.BuildFeatureValues
+import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.scope.MutableTaskContainer
 import com.android.build.gradle.internal.services.TaskCreationServices
 import com.android.build.gradle.internal.services.VariantServices
@@ -172,7 +173,13 @@ constructor(
 
   override val signingConfig: SigningConfigImpl? by lazy {
     dslInfo.signingConfigResolver?.let {
-      SigningConfigImpl(it.resolveConfig(profileable = false, debuggable), internalServices, minSdk.apiLevel, global.targetDeployApiFromIDE)
+      SigningConfigImpl(
+        it.resolveConfig(profileable = false, debuggable),
+        internalServices,
+        minSdk.apiLevel,
+        global.targetDeployApiFromIDE,
+        artifacts.get(InternalArtifactType.VALIDATE_SIGNING_CONFIG),
+      )
     }
   }
 

@@ -37,6 +37,17 @@ interface SigningConfig {
   @Incubating fun from(provider: Provider<SigningConfigInfo>)
 
   /**
+   * Public signing certificate information for the variant's output, or an absent provider if no signing configuration is set (incomplete
+   * DSL signing configurations and [from] providers that produce no value fail signing validation at execution time).
+   *
+   * Wire this provider into a task property annotated with [org.gradle.api.tasks.Input] (not [org.gradle.api.tasks.Nested], which does not
+   * propagate implicit task dependencies such as signing validation) rather than querying it during configuration; reads before project
+   * configuration completes are rejected so that later [from] overrides and signing validation run first and configuration cache
+   * compatibility is preserved. This provider does not expose private keys or keystore passwords.
+   */
+  @get:Incubating val certificate: Provider<SigningCertificate>
+
+  /**
    * Enable signing using JAR Signature Scheme (aka v1 signing).
    *
    * See [Signing Your Applications](http://developer.android.com/tools/publishing/app-signing.html)

@@ -16,6 +16,7 @@
 
 package com.android.build.api.component.analytics
 
+import com.android.build.api.variant.SigningCertificate
 import com.android.build.api.variant.SigningConfig
 import com.android.build.api.variant.SigningConfigInfo
 import com.android.tools.build.gradle.internal.profile.VariantPropertiesMethodType
@@ -43,6 +44,12 @@ open class AnalyticsEnabledSigningConfig @Inject constructor(val delegate: Signi
       VariantPropertiesMethodType.SIGNING_CONFIG_FROM_CONFIG_PROVIDER_VALUE
     delegate.from(provider)
   }
+
+  override val certificate: Provider<SigningCertificate>
+    get() {
+      stats.variantApiAccessBuilder.addVariantPropertiesAccessBuilder().type = VariantPropertiesMethodType.SIGNING_CONFIG_CERTIFICATE_VALUE
+      return delegate.certificate
+    }
 
   override val enableV1Signing: Property<Boolean>
     get() {

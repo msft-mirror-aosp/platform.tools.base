@@ -46,6 +46,7 @@ import com.android.build.gradle.internal.profile.ProfilingMode
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.publishing.VariantPublishingInfo
 import com.android.build.gradle.internal.scope.BuildFeatureValues
+import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.scope.MutableTaskContainer
 import com.android.build.gradle.internal.services.TaskCreationServices
 import com.android.build.gradle.internal.services.VariantServices
@@ -130,6 +131,7 @@ constructor(
       internalServices,
       minSdk.apiLevel,
       global.targetDeployApiFromIDE,
+      artifacts.get(InternalArtifactType.VALIDATE_SIGNING_CONFIG),
     )
   }
 
