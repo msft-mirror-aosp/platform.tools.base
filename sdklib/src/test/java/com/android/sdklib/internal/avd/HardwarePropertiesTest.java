@@ -24,6 +24,7 @@ import static com.android.sdklib.internal.avd.ConfigKey.RESIZABLE_CONFIG;
 import static com.android.sdklib.internal.avd.ConfigKey.ROLL;
 
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.truth.Truth.assertWithMessage;
 
 import static java.util.stream.Collectors.toList;
 
@@ -177,6 +178,57 @@ public class HardwarePropertiesTest {
             Map<String, String> properties = HardwareProperties.getHardwareProperties(device);
             assertThat(properties).containsKey(DISTANT_DISPLAY_HEIGHT);
             assertThat(properties).containsKey(DISTANT_DISPLAY_WIDTH);
+        }
+    }
+
+    @Test
+    public void testTvDeviceProperties() {
+        List<Device> tvDevices = dm.getDevices().stream().filter(Device::isTv).collect(toList());
+        List<String> tvDeviceIds = tvDevices.stream().map(Device::getId).collect(toList());
+        assertThat(tvDeviceIds).contains("tv_4k");
+        assertThat(tvDeviceIds).contains("tv_1080p");
+        assertThat(tvDeviceIds).contains("tv_720p");
+        for (Device device : tvDevices) {
+            Map<String, String> properties = HardwareProperties.getHardwareProperties(device);
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_SCREEN))
+                    .isEqualTo(HardwareProperties.HW_SCREEN_NOTOUCH);
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_DPAD))
+                    .isEqualTo("yes");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_TRACKBALL))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_MAINKEYS))
+                    .isEqualTo("yes");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_BATTERY))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_GPS))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_ACCELEROMETER))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_GYROSCOPE))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_ORIENTATION_SENSOR))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_MAGNETIC_FIELD_SENSOR))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_PRESSURE_SENSOR))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_PROXIMITY_SENSOR))
+                    .isEqualTo("no");
+            assertWithMessage(device.getId())
+                    .that(properties.get(HardwareProperties.HW_AUDIO_INPUT))
+                    .isEqualTo("yes");
         }
     }
 
