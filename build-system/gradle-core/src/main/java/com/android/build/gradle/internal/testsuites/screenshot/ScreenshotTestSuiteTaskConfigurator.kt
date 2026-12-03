@@ -19,12 +19,15 @@ package com.android.build.gradle.internal.testsuites.screenshot
 import com.android.build.api.dsl.TestTaskContext
 import com.android.build.api.variant.impl.capitalizeFirstChar
 import com.android.build.gradle.internal.services.DslServices
+import com.android.build.gradle.internal.testsuites.impl.getMachineArchitecture
+import com.android.build.gradle.internal.testsuites.impl.getOperatingSystemFamily
 import com.android.build.gradle.options.BooleanOption
 import java.io.File
 import org.gradle.api.GradleException
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.testing.Test
@@ -36,11 +39,18 @@ import org.gradle.process.CommandLineArgumentProvider
  *
  * Supplies system properties (`referenceImageDir` and `projectRoot`) required by the screenshot validation JUnit engine
  * (`PreviewScreenshotTestEngineInput`). Using [CommandLineArgumentProvider] with `@get:Input` properties ensures Gradle properly tracks
- * these task inputs across builds and preserves build cache relocatability.
+ * these task inputs across builds.
+ *
+ * None of the inputs is an absolute path, which keeps the task relocatable for the build cache:
+ * - [referenceImageDir] is relative to the project directory.
+ * - [projectRoot] is the absolute root directory, so it is [Internal]. The engine only uses it to write the paths of its messages and
+ *   reports relative to the root directory, which depend on the location of the project in the root directory: that location,
+ *   [projectPathFromRoot], is the input instead.
  */
 internal class ScreenshotArgumentProvider(
   @get:Input val referenceImageDir: Provider<String>,
-  @get:Input val projectRoot: Provider<String>,
+  @get:Internal val projectRoot: Provider<String>,
+  @get:Input val projectPathFromRoot: Provider<String>,
   @get:Input @get:Optional val threshold: Float?,
 ) : CommandLineArgumentProvider {
   override fun asArguments(): Iterable<String> {
@@ -61,6 +71,11 @@ internal class ScreenshotArgumentProvider(
  * layer.
  */
 internal class ScreenshotTestSuiteTaskConfigurator(private val suiteName: String) {
+
+  companion object {
+    /** Why the outputs of the screenshot update tasks are not stored in the build cache. */
+    internal const val UPDATE_TASK_NOT_CACHEABLE_REASON = "Records the reference images, which must be rendered on this machine"
+  }
 
   fun configureTask(task: Test, context: TestTaskContext, dslServices: DslServices, providers: ProviderFactory, threshold: Float?) {
     val isRecordingMode = context.isUpdateTask
@@ -103,15 +118,29 @@ internal class ScreenshotTestSuiteTaskConfigurator(private val suiteName: String
       referenceDir.relativeToOrSelf(projectDirFile).path
     }
 
-    val rootDirPath = dslServices.projectInfo.rootDir.absolutePath
+    val rootDir = dslServices.projectInfo.rootDir
+    val rootDirPath = rootDir.absolutePath
     val rootDirProvider = providers.provider { rootDirPath }
+    val projectPathFromRoot = projectDirFile.relativeToOrSelf(rootDir).invariantSeparatorsPath
+    val projectPathFromRootProvider = providers.provider { projectPathFromRoot }
 
-    task.jvmArgumentProviders.add(ScreenshotArgumentProvider(relativeReferencePathProvider, rootDirProvider, threshold))
+    task.jvmArgumentProviders.add(
+      ScreenshotArgumentProvider(relativeReferencePathProvider, rootDirProvider, projectPathFromRootProvider, threshold)
+    )
 
     // Register the directory as input or output using the Provider API
     if (isRecordingMode) {
       task.outputs.dir(referenceImageDirProvider).withPropertyName("referenceImageDir")
+      // The update task is up to date when neither its inputs nor the reference images changed, but it is never stored in or loaded from
+      // the build cache: the reference images are usually in the source tree, and they must be rendered on this machine, while nothing in
+      // the cache key of the update task identifies the host.
+      task.outputs.doNotCacheIf(UPDATE_TASK_NOT_CACHEABLE_REASON) { true }
     } else {
+      // Layoutlib renders through native code, and its runtime artifact holds the native libraries of every host, so the other inputs are
+      // the same on every host. The host is an input so that a validation that passed on one host isn't loaded from the build cache on
+      // another host.
+      task.inputs.property("hostOperatingSystemFamily", providers.systemProperty("os.name").map { getOperatingSystemFamily(it) })
+      task.inputs.property("hostArchitecture", providers.systemProperty("os.arch").map { getMachineArchitecture(it) })
       task.inputs
         .files(referenceImageDirProvider)
         .withPropertyName("referenceImageDir")

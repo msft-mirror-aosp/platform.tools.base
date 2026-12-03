@@ -823,6 +823,7 @@ single_gradle_integration_test_per_source(
         "src/test/java/com/android/build/gradle/integration/testing/screenshot/ScreenshotPerformanceTest.kt",
         "src/test/java/com/android/build/gradle/integration/testing/screenshot/ScreenshotPerformanceTestSuiteTest.kt",
         "src/test/java/com/android/build/gradle/integration/testing/screenshot/ScreenshotTest.kt",
+        "src/test/java/com/android/build/gradle/integration/testing/screenshot/ScreenshotTestSuiteCachingTest.kt",
         "src/test/java/com/android/build/gradle/integration/testing/screenshot/ScreenshotTestSuiteCoverageTest.kt",
         "src/test/java/com/android/build/gradle/integration/testing/screenshot/ScreenshotTestSuiteTest.kt",
         "src/test/java/com/android/build/gradle/integration/testing/screenshot/WearTileScreenshotTest.kt",

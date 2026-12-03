@@ -1082,17 +1082,6 @@
     <issue
         id="GradleConfigurationCacheBroadInputs"
         message="Use Project.providers.environmentVariable instead of getenv"
-        errorLine1="      val debugJunitEngine = System.getenv(&quot;DEBUG_JUNIT_ENGINE&quot;)"
-        errorLine2="                                    ~~~~~~">
-        <location
-            file="src/main/java/com/android/build/gradle/tasks/TestSuiteTestTask.kt"
-            line="843"
-            column="37"/>
-    </issue>
-
-    <issue
-        id="GradleConfigurationCacheBroadInputs"
-        message="Use Project.providers.environmentVariable instead of getenv"
         errorLine1="                        System.getenv(&quot;ANDROID_SERIAL&quot;));"
         errorLine2="                               ~~~~~~">
         <location

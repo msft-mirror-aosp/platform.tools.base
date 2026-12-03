@@ -20,13 +20,10 @@ import com.android.Version
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.testsuites.TestEngineInputProperty
 import com.android.build.api.testsuites.TestSuiteExecutionClient
-import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
-import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.options.BooleanOption
 import com.google.common.truth.Truth
 import java.io.File
-import org.gradle.api.Project
 import org.junit.Rule
 import org.junit.Test
 import org.junit.platform.engine.EngineDiscoveryRequest
@@ -82,7 +79,6 @@ class TestEngineInputParametersTest {
           }
           files { add("src/first/test.txt", "dummy content") }
           this.dependencies { implementation("com.google.truth:truth:0.44") }
-          pluginCallbacks += TestingInputProperties::class.java
         }
       }
 
@@ -92,24 +88,14 @@ class TestEngineInputParametersTest {
     var result = project.executor.run("testDebugFirstT1TestSuite")
     Truth.assertThat(result.didWorkTasks).contains(":app:testDebugFirstT1TestSuite")
 
-    // execute it again and make sure it runs as it should never be up to date.
+    // Execute it again: the tests run on the host JVM only and none of their inputs changed, so the task is up to date.
+    result = project.executor.run("testDebugFirstT1TestSuite")
+    Truth.assertThat(result.upToDateTasks).contains(":app:testDebugFirstT1TestSuite")
+
+    // A changed input of the tests runs them again.
+    project.androidApplication(":app").files.update("src/first/test.txt").replaceWith("changed content")
     result = project.executor.run("testDebugFirstT1TestSuite")
     Truth.assertThat(result.didWorkTasks).contains(":app:testDebugFirstT1TestSuite")
-    Truth.assertThat(result.upToDateTasks).doesNotContain(":app:testDebugFirstT1TestSuite")
-  }
-}
-
-class TestingInputProperties : ApplicationComponentCallback {
-  override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
-    androidComponents.finalizeDsl { applicationExtension ->
-      println("executing callback")
-      project.tasks.whenTaskAdded { task ->
-        if (task.name == "testDebugFirstT1TestSuite") {
-          println("Found test task !")
-          task.outputs.upToDateWhen { false }
-        }
-      }
-    }
   }
 }
 

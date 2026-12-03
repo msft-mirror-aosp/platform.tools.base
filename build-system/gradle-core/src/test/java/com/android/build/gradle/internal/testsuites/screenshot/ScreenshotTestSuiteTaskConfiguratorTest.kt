@@ -21,6 +21,8 @@ import com.android.build.gradle.internal.fixtures.FakeProviderFactory
 import com.android.build.gradle.internal.services.DslServices
 import com.android.build.gradle.internal.services.createDslServices
 import com.android.build.gradle.internal.services.createProjectServices
+import com.android.build.gradle.internal.testsuites.impl.getMachineArchitecture
+import com.android.build.gradle.internal.testsuites.impl.getOperatingSystemFamily
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.options.ProjectOptions
 import com.google.common.collect.ImmutableMap
@@ -28,6 +30,11 @@ import com.google.common.truth.Truth.assertThat
 import java.io.File
 import org.gradle.api.GradleException
 import org.gradle.api.Project
+import org.gradle.api.internal.TaskInternal
+import org.gradle.api.internal.TaskOutputsInternal
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.testing.Test as GradleTest
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.Assert.assertThrows
@@ -47,7 +54,7 @@ class ScreenshotTestSuiteTaskConfiguratorTest {
     project = ProjectBuilder.builder().withProjectDir(temporaryFolder.newFolder("project")).build()
   }
 
-  private fun createServices(useSourceReferenceDirectories: Boolean? = null): DslServices {
+  private fun createServices(useSourceReferenceDirectories: Boolean? = null, forProject: Project = project): DslServices {
     val properties =
       if (useSourceReferenceDirectories != null) {
         ImmutableMap.of<String, Any>(
@@ -57,9 +64,9 @@ class ScreenshotTestSuiteTaskConfiguratorTest {
       } else {
         ImmutableMap.of()
       }
-    val fakeProviderFactory = FakeProviderFactory(project.providers, properties)
+    val fakeProviderFactory = FakeProviderFactory(forProject.providers, properties)
     val projectOptions = ProjectOptions(fakeProviderFactory)
-    val projectServices = createProjectServices(project = project, projectOptions = projectOptions)
+    val projectServices = createProjectServices(project = forProject, projectOptions = projectOptions)
     return createDslServices(projectServices = projectServices)
   }
 
@@ -254,5 +261,79 @@ class ScreenshotTestSuiteTaskConfiguratorTest {
 
     assertThat(validateTask.jvmArgumentProviders.single().asArguments().toList())
       .contains("-DPreviewScreenshotTestEngineInput.referenceImageDir=$expectedRelativeRefPath")
+  }
+
+  @Test
+  fun `update task is up to date capable but not cacheable and validate task is both`() {
+    val dslServices = createServices()
+    val configurator = ScreenshotTestSuiteTaskConfigurator("screenshotTest")
+
+    val updateTask = project.tasks.register("updateDebugScreenshotTestDefaultTestSuite", GradleTest::class.java).get()
+    val validateTask = project.tasks.register("testDebugScreenshotTestDefaultTestSuite", GradleTest::class.java).get()
+
+    configurator.configureTask(updateTask, createContext(isUpdate = true), dslServices, project.providers, threshold = null)
+    configurator.configureTask(validateTask, createContext(isUpdate = false), dslServices, project.providers, threshold = null)
+
+    val updateOutputs = updateTask.outputs as TaskOutputsInternal
+    assertThat(updateOutputs.upToDateSpec.isSatisfiedBy(updateTask as TaskInternal)).isTrue()
+    val updateDoNotCacheIfSpec =
+      updateOutputs.doNotCacheIfSpecs.single { it.displayName == ScreenshotTestSuiteTaskConfigurator.UPDATE_TASK_NOT_CACHEABLE_REASON }
+    assertThat(updateDoNotCacheIfSpec.isSatisfiedBy(updateTask)).isTrue()
+
+    val validateOutputs = validateTask.outputs as TaskOutputsInternal
+    assertThat(validateOutputs.upToDateSpec.isSatisfiedBy(validateTask as TaskInternal)).isTrue()
+    assertThat(validateOutputs.doNotCacheIfSpecs.map { it.displayName })
+      .doesNotContain(ScreenshotTestSuiteTaskConfigurator.UPDATE_TASK_NOT_CACHEABLE_REASON)
+  }
+
+  @Test
+  fun `screenshot argument provider has no absolute path among its inputs`() {
+    val subProject = ProjectBuilder.builder().withParent(project).withName("app").withProjectDir(project.projectDir.resolve("app")).build()
+    val dslServices = createServices(forProject = subProject)
+    val configurator = ScreenshotTestSuiteTaskConfigurator("screenshotTest")
+
+    val validateTask = subProject.tasks.register("testDebugScreenshotTestDefaultTestSuite", GradleTest::class.java).get()
+    configurator.configureTask(validateTask, createContext(isUpdate = false), dslServices, subProject.providers, threshold = 0.5f)
+
+    val provider = validateTask.jvmArgumentProviders.single() as ScreenshotArgumentProvider
+    val inputValues =
+      ScreenshotArgumentProvider::class
+        .java
+        .methods
+        .filter { it.isAnnotationPresent(Input::class.java) }
+        .associate { method -> method.name to method.invoke(provider).let { if (it is Provider<*>) it.get() else it } }
+    assertThat(inputValues)
+      .containsExactly(
+        "getReferenceImageDir",
+        listOf("src", "screenshotTestDefaultDebug", "reference").joinToString(File.separator),
+        "getProjectPathFromRoot",
+        "app",
+        "getThreshold",
+        0.5f,
+      )
+    // The absolute root directory is passed to the engine, but it is not an input of the task.
+    assertThat(ScreenshotArgumentProvider::class.java.getMethod("getProjectRoot").isAnnotationPresent(Internal::class.java)).isTrue()
+    assertThat(provider.asArguments()).contains("-DPreviewScreenshotTestEngineInput.projectRoot=${project.rootDir.absolutePath}")
+  }
+
+  @Test
+  fun `validate task has the host as an input`() {
+    val dslServices = createServices()
+    val configurator = ScreenshotTestSuiteTaskConfigurator("screenshotTest")
+
+    val updateTask = project.tasks.register("updateDebugScreenshotTestDefaultTestSuite", GradleTest::class.java).get()
+    val validateTask = project.tasks.register("testDebugScreenshotTestDefaultTestSuite", GradleTest::class.java).get()
+
+    configurator.configureTask(updateTask, createContext(isUpdate = true), dslServices, project.providers, threshold = null)
+    configurator.configureTask(validateTask, createContext(isUpdate = false), dslServices, project.providers, threshold = null)
+
+    assertThat(validateTask.inputs.properties)
+      .containsAtLeast(
+        "hostOperatingSystemFamily",
+        getOperatingSystemFamily(System.getProperty("os.name")),
+        "hostArchitecture",
+        getMachineArchitecture(System.getProperty("os.arch")),
+      )
+    assertThat(updateTask.inputs.properties.keys).containsNoneOf("hostOperatingSystemFamily", "hostArchitecture")
   }
 }

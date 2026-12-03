@@ -350,7 +350,8 @@ class TestSuitesTestReportTest {
     assertThat(suiteResultsDir.xmlFiles()).isNotEmpty()
     assertThat(suiteReportData.readText()).contains("testClassName")
 
-    build.executor.withArgument("-PbadExecutable=true").expectFailure().run(":app:testDebugFirstT1TestSuite")
+    // The executable is not an input of the task, which is up to date otherwise: --rerun runs it again.
+    build.executor.withArgument("-PbadExecutable=true").expectFailure().run(":app:testDebugFirstT1TestSuite", "--rerun")
 
     assertThat(junitXmlDir.xmlFiles()).isEmpty()
     assertThat(suiteResultsDir.xmlFiles()).isEmpty()

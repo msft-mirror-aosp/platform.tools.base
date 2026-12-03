@@ -44,7 +44,19 @@ import java.util.regex.Pattern
 import kotlin.test.assertFailsWith
 import org.gradle.api.Action
 import org.gradle.api.InvalidUserDataException
+import org.gradle.api.internal.TaskInternal
+import org.gradle.api.internal.TaskOutputsInternal
 import org.gradle.api.logging.Logger
+import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.LocalState
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.VerificationException
 import org.gradle.process.CommandLineArgumentProvider
 import org.gradle.testfixtures.ProjectBuilder
@@ -363,6 +375,302 @@ class TestSuiteTestTaskTest {
 
     suppressProp.set(true)
     assertThat(provider.asArguments()).isEmpty()
+  }
+
+  @Test
+  fun runsOnDevices_hostOnlySuite_isFalse() {
+    val hostOnlyInputs =
+      listOf(
+        AgpTestSuiteInputParameters.STATIC_FILES,
+        AgpTestSuiteInputParameters.TEST_CLASSES,
+        AgpTestSuiteInputParameters.TEST_CLASSPATH,
+        AgpTestSuiteInputParameters.MERGED_MANIFEST,
+        AgpTestSuiteInputParameters.RESOURCES_AP_ARCHIVE,
+        AgpTestSuiteInputParameters.AAPT2_EXECUTABLE,
+        AgpTestSuiteInputParameters.SDK_FONTS_DIR,
+        AgpTestSuiteInputParameters.LAYOUTLIB_DATA_DIR,
+        AgpTestSuiteInputParameters.LAYOUTLIB_CLASSPATH,
+        AgpTestSuiteInputParameters.ANDROID_RES_DIRS,
+        AgpTestSuiteInputParameters.R_CLASS_JARS,
+        AgpTestSuiteInputParameters.MAIN_CLASSES,
+        AgpTestSuiteInputParameters.MAIN_CLASSPATH,
+      )
+    assertThat(TestSuiteTestTask.runsOnDevices(engineInputs = hostOnlyInputs, hasTestApkSource = false, hasManagedDevices = false))
+      .isFalse()
+  }
+
+  @Test
+  fun runsOnDevices_deviceSuites_isTrue() {
+    val deviceInputs =
+      listOf(
+        AgpTestSuiteInputParameters.TESTED_APKS,
+        AgpTestSuiteInputParameters.TEST_APKS,
+        AgpTestSuiteInputParameters.TEST_UTIL_APKS,
+        AgpTestSuiteInputParameters.ANDROID_TEST_EXECUTION_MODE,
+        AgpTestSuiteInputParameters.ADB_EXECUTABLE,
+        AgpTestSuiteInputParameters.ANIMATIONS_DISABLED,
+      )
+    for (deviceInput in deviceInputs) {
+      assertThat(TestSuiteTestTask.runsOnDevices(engineInputs = listOf(deviceInput), hasTestApkSource = false, hasManagedDevices = false))
+        .isTrue()
+    }
+    assertThat(TestSuiteTestTask.runsOnDevices(emptyList(), hasTestApkSource = true, hasManagedDevices = false)).isTrue()
+    assertThat(TestSuiteTestTask.runsOnDevices(emptyList(), hasTestApkSource = false, hasManagedDevices = true)).isTrue()
+  }
+
+  @Test
+  fun configureOutputReuse_hostSuite_isUpToDateCapableAndCacheable() {
+    val task = ProjectFactory.project.tasks.register("hostSuiteTestTask", NoOpTestSuiteTestTask::class.java).get()
+
+    TestSuiteTestTask.configureOutputReuse(task, runsOnDevices = false)
+
+    val outputs = task.outputs as TaskOutputsInternal
+    assertThat(outputs.upToDateSpec.isSatisfiedBy(task as TaskInternal)).isTrue()
+    assertThat(outputs.doNotCacheIfSpecs.map { it.displayName }).doesNotContain(TestSuiteTestTask.RUNS_ON_DEVICES_REASON)
+  }
+
+  @Test
+  fun configureOutputReuse_deviceSuite_alwaysRunsAndIsNotCached() {
+    val task = ProjectFactory.project.tasks.register("deviceSuiteTestTask", NoOpTestSuiteTestTask::class.java).get()
+
+    TestSuiteTestTask.configureOutputReuse(task, runsOnDevices = true)
+
+    val outputs = task.outputs as TaskOutputsInternal
+    assertThat(outputs.upToDateSpec.isSatisfiedBy(task as TaskInternal)).isFalse()
+    val doNotCacheIfSpec = outputs.doNotCacheIfSpecs.single { it.displayName == TestSuiteTestTask.RUNS_ON_DEVICES_REASON }
+    assertThat(doNotCacheIfSpec.isSatisfiedBy(task)).isTrue()
+  }
+
+  @Test
+  fun configureDeviceInputs_gatesSerialsAndShardCountOnRunsOnDevices() {
+    val project = ProjectFactory.project
+    val serials = project.providers.provider { listOf("emulator-5554", "emulator-5556") }
+
+    val hostTask = project.tasks.register("hostSuiteDeviceInputsTask", NoOpTestSuiteTestTask::class.java).get()
+    var shardPoolSizeRead = false
+    TestSuiteTestTask.configureDeviceInputs(
+      task = hostTask,
+      providers = project.providers,
+      runsOnDevices = false,
+      deviceSerials = serials,
+      shardPoolSizeProvider = {
+        shardPoolSizeRead = true
+        4
+      },
+    )
+    assertThat(shardPoolSizeRead).isFalse()
+    assertThat(hostTask.androidDeviceSerials.isPresent).isFalse()
+    assertThat(hostTask.shardCount.isPresent).isFalse()
+    assertFailsWith<IllegalStateException> { hostTask.androidDeviceSerials.set("emulator-5554") }
+    assertFailsWith<IllegalStateException> { hostTask.shardCount.set(2) }
+
+    val deviceTask = project.tasks.register("deviceSuiteDeviceInputsTask", NoOpTestSuiteTestTask::class.java).get()
+    TestSuiteTestTask.configureDeviceInputs(
+      task = deviceTask,
+      providers = project.providers,
+      runsOnDevices = true,
+      deviceSerials = serials,
+      shardPoolSizeProvider = { 4 },
+    )
+    assertThat(deviceTask.androidDeviceSerials.get()).isEqualTo("emulator-5554,emulator-5556")
+    assertThat(deviceTask.shardCount.get()).isEqualTo(4)
+
+    val defaultShardTask = project.tasks.register("deviceSuiteDefaultShardTask", NoOpTestSuiteTestTask::class.java).get()
+    TestSuiteTestTask.configureDeviceInputs(
+      task = defaultShardTask,
+      providers = project.providers,
+      runsOnDevices = true,
+      deviceSerials = serials,
+      shardPoolSizeProvider = { null },
+    )
+    assertThat(defaultShardTask.shardCount.get()).isEqualTo(1)
+  }
+
+  @Test
+  fun metadataProperties_areInputsExceptRootProjectDir() {
+    for (getter in listOf("getModulePath", "getTestedVariantName", "getTestSuiteName", "getTestSuiteTarget", "getRootProjectName")) {
+      val method = TestSuiteTestTask::class.java.getMethod(getter)
+      assertThat(method.getAnnotation(Input::class.java)).isNotNull()
+      assertThat(method.getAnnotation(Optional::class.java)).isNotNull()
+      assertThat(method.getAnnotation(Internal::class.java)).isNull()
+    }
+    val rootProjectDirGetter = TestSuiteTestTask::class.java.getMethod("getRootProjectDir")
+    assertThat(rootProjectDirGetter.getAnnotation(Internal::class.java)).isNotNull()
+    assertThat(rootProjectDirGetter.getAnnotation(Input::class.java)).isNull()
+  }
+
+  @Test
+  fun agpTestSuiteInputParameter_usesClasspathNormalizationForClasspathTypes() {
+    val paramClass = TestSuiteTestTask.AgpTestSuiteInputParameter::class.java
+    assertThat(paramClass.getMethod("getType").getAnnotation(Input::class.java)).isNotNull()
+
+    val fileCollectionGetter = paramClass.getMethod("getFileCollection")
+    assertThat(fileCollectionGetter.getAnnotation(Internal::class.java)).isNotNull()
+    assertThat(fileCollectionGetter.getAnnotation(InputFiles::class.java)).isNull()
+    assertThat(fileCollectionGetter.getAnnotation(Classpath::class.java)).isNull()
+
+    val classpathFilesGetter = paramClass.getMethod("getClasspathFiles")
+    assertThat(classpathFilesGetter.getAnnotation(Classpath::class.java)).isNotNull()
+    assertThat(classpathFilesGetter.getAnnotation(Optional::class.java)).isNotNull()
+    assertThat(classpathFilesGetter.getAnnotation(PathSensitive::class.java)).isNull()
+
+    val inputFilesGetter = paramClass.getMethod("getInputFiles")
+    assertThat(inputFilesGetter.getAnnotation(InputFiles::class.java)).isNotNull()
+    assertThat(inputFilesGetter.getAnnotation(Optional::class.java)).isNotNull()
+    assertThat(inputFilesGetter.getAnnotation(PathSensitive::class.java).value).isEqualTo(PathSensitivity.RELATIVE)
+    assertThat(inputFilesGetter.getAnnotation(Classpath::class.java)).isNull()
+
+    val expectedClasspathTypes =
+      setOf(
+        AgpTestSuiteInputParameters.TEST_CLASSES,
+        AgpTestSuiteInputParameters.TEST_CLASSPATH,
+        AgpTestSuiteInputParameters.MAIN_CLASSES,
+        AgpTestSuiteInputParameters.MAIN_CLASSPATH,
+        AgpTestSuiteInputParameters.R_CLASS_JARS,
+        AgpTestSuiteInputParameters.LAYOUTLIB_CLASSPATH,
+      )
+    assertThat(AgpTestSuiteInputParameters.values().filter(TestSuiteTestTask::isClasspathInputParameter))
+      .containsExactlyElementsIn(expectedClasspathTypes)
+
+    val project = ProjectFactory.project
+    val files = project.files(folder.newFile("sample.jar"))
+    for (type in AgpTestSuiteInputParameters.values()) {
+      val parameter = TestSuiteTestTask.AgpTestSuiteInputParameter(type, files)
+      assertThat(parameter.fileCollection).isSameInstanceAs(files)
+      if (type in expectedClasspathTypes) {
+        assertThat(parameter.classpathFiles).isSameInstanceAs(files)
+        assertThat(parameter.inputFiles).isNull()
+      } else {
+        assertThat(parameter.classpathFiles).isNull()
+        assertThat(parameter.inputFiles).isSameInstanceAs(files)
+      }
+    }
+  }
+
+  @Test
+  fun testAdditionalInputsFileArgumentProvider() {
+    val file = folder.newFile("additional_inputs.txt")
+
+    val provider = AdditionalInputsFileArgumentProvider(file)
+
+    assertThat(provider.asArguments()).containsExactly("-Dandroid.testSuite.testTaskAdditionalInputsFile=${file.absolutePath}")
+    // Only the contents of the file are an input, not its location.
+    val getter = AdditionalInputsFileArgumentProvider::class.java.getMethod("getAdditionalInputsFile")
+    assertThat(getter.getAnnotation(InputFile::class.java)).isNotNull()
+    assertThat(getter.getAnnotation(PathSensitive::class.java).value).isEqualTo(PathSensitivity.NONE)
+  }
+
+  @Test
+  fun configureAdditionalInputsFile_resolvesRelativeAndAbsolutePathsAndIgnoresBlank() {
+    val projectDir = folder.newFolder("additional-inputs-project")
+    val project = ProjectBuilder.builder().withProjectDir(projectDir).build()
+    val relativeTarget = project.projectDir.resolve("config/additional_inputs.txt")
+    val absoluteTarget = folder.newFile("absolute_additional_inputs.txt")
+
+    val relativeTask = project.tasks.register("relativeAdditionalInputsTask", NoOpTestSuiteTestTask::class.java).get()
+    TestSuiteTestTask.configureAdditionalInputsFile(relativeTask, project.layout.projectDirectory, "config/additional_inputs.txt")
+    val relativeProvider = relativeTask.jvmArgumentProviders.filterIsInstance<AdditionalInputsFileArgumentProvider>().single()
+    assertThat(relativeProvider.additionalInputsFile.absolutePath).isEqualTo(relativeTarget.absolutePath)
+    assertThat(relativeProvider.asArguments())
+      .containsExactly("-Dandroid.testSuite.testTaskAdditionalInputsFile=${relativeTarget.absolutePath}")
+
+    val absoluteTask = project.tasks.register("absoluteAdditionalInputsTask", NoOpTestSuiteTestTask::class.java).get()
+    TestSuiteTestTask.configureAdditionalInputsFile(absoluteTask, project.layout.projectDirectory, absoluteTarget.absolutePath)
+    val absoluteProvider = absoluteTask.jvmArgumentProviders.filterIsInstance<AdditionalInputsFileArgumentProvider>().single()
+    assertThat(absoluteProvider.additionalInputsFile.absolutePath).isEqualTo(absoluteTarget.absolutePath)
+
+    val blankTask = project.tasks.register("blankAdditionalInputsTask", NoOpTestSuiteTestTask::class.java).get()
+    TestSuiteTestTask.configureAdditionalInputsFile(blankTask, project.layout.projectDirectory, "   ")
+    TestSuiteTestTask.configureAdditionalInputsFile(blankTask, project.layout.projectDirectory, null)
+    assertThat(blankTask.jvmArgumentProviders.filterIsInstance<AdditionalInputsFileArgumentProvider>()).isEmpty()
+  }
+
+  @Test
+  fun testJulConfigurationArgumentProvider() {
+    val project = ProjectFactory.project
+    val fileProvider = project.objects.fileProperty()
+    val suppressProp = project.objects.property(Boolean::class.java)
+
+    val provider = JulConfigurationArgumentProvider(fileProvider, suppressProp)
+    // Unset julConfigurationFile is handled gracefully.
+    assertThat(provider.asArguments()).isEmpty()
+
+    val file = folder.newFile("logging.properties")
+    fileProvider.fileValue(file)
+    assertThat(provider.asArguments()).containsExactly("-Djava.util.logging.config.file=${file.absolutePath}")
+
+    suppressProp.set(true)
+    assertThat(provider.asArguments()).isEmpty()
+  }
+
+  @Test
+  fun isJulConfigFileConfigured_respectsSystemPropertiesJvmArgsAndProviders() {
+    val project = ProjectFactory.project
+    val agpJulProvider =
+      JulConfigurationArgumentProvider(
+        project.objects.fileProperty().fileValue(folder.newFile("agp-logging.properties")),
+        project.objects.property(Boolean::class.java),
+      )
+    val userJulProvider = CommandLineArgumentProvider { listOf("-Djava.util.logging.config.file=/custom/provider.properties") }
+
+    assertThat(TestSuiteTestTask.isJulConfigFileConfigured(emptyMap(), emptyList(), listOf(agpJulProvider))).isFalse()
+    assertThat(
+        TestSuiteTestTask.isJulConfigFileConfigured(
+          systemProperties = mapOf("java.util.logging.config.file" to "/custom/sysprop.properties"),
+          jvmArgs = emptyList(),
+          jvmArgumentProviders = listOf(agpJulProvider),
+        )
+      )
+      .isTrue()
+    assertThat(
+        TestSuiteTestTask.isJulConfigFileConfigured(
+          systemProperties = emptyMap(),
+          jvmArgs = listOf("-Djava.util.logging.config.file=/custom/jvmarg.properties"),
+          jvmArgumentProviders = listOf(agpJulProvider),
+        )
+      )
+      .isTrue()
+    assertThat(
+        TestSuiteTestTask.isJulConfigFileConfigured(
+          systemProperties = emptyMap(),
+          jvmArgs = emptyList(),
+          jvmArgumentProviders = listOf(agpJulProvider, userJulProvider),
+        )
+      )
+      .isTrue()
+  }
+
+  @Test
+  fun executeTests_userJvmArgJulConfig_suppressesDefaultAndCreatesLocalStateParentDir() {
+    val coverageDir = folder.newFolder("jul-coverage")
+    val reportDir = folder.newFolder("jul-report")
+    val task = createConfiguredCoverageTask("userJvmArgJulConfigTask", coverageDir, reportDir)
+    task.coverageEnabled.set(false)
+    val nestedInputsFile = File(folder.newFolder("separate-local-state"), "nested/junit_inputs.txt")
+    val julFile = File(folder.newFolder("unused-jul"), "logging.properties")
+    task.engineInputPropertiesFiles.set(nestedInputsFile)
+    task.julConfigurationFile.set(julFile)
+    task.jvmArgs("-Djava.util.logging.config.file=/custom/logging.properties")
+
+    task.executeTests()
+
+    assertThat(nestedInputsFile.isFile).isTrue()
+    assertThat(julFile.exists()).isFalse()
+    assertThat(task.suppressDefaultJulConfiguration.get()).isTrue()
+    assertThat(task.jvmArgumentProviders.filterIsInstance<JulConfigurationArgumentProvider>().single().asArguments()).isEmpty()
+  }
+
+  @Test
+  fun testSuiteTestTask_passesJulConfigurationThroughArgumentProvider() {
+    val task = ProjectFactory.project.tasks.register("julTestSuiteTestTask", NoOpTestSuiteTestTask::class.java).get()
+
+    assertThat(task.jvmArgumentProviders.filterIsInstance<JulConfigurationArgumentProvider>()).hasSize(1)
+    // The engine input properties and the logging configuration hold absolute paths, so they are local state rather than cached outputs.
+    for (getter in listOf("getEngineInputPropertiesFiles", "getJulConfigurationFile")) {
+      val method = TestSuiteTestTask::class.java.getMethod(getter)
+      assertThat(method.getAnnotation(LocalState::class.java)).isNotNull()
+      assertThat(method.getAnnotation(OutputFile::class.java)).isNull()
+    }
   }
 
   @Test

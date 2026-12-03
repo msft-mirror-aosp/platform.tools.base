@@ -116,6 +116,7 @@ import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.FileSystemLocation
+import org.gradle.api.file.RegularFile
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.internal.tasks.testing.filter.DefaultTestFilter
 import org.gradle.api.plugins.JavaBasePlugin
@@ -123,6 +124,7 @@ import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
+import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
@@ -130,6 +132,7 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.LocalState
 import org.gradle.api.tasks.Nested
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
@@ -194,9 +197,22 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   @get:Input @get:Optional abstract val animationsDisabled: Property<Boolean>
 
-  @get:OutputFile abstract val engineInputPropertiesFiles: RegularFileProperty
+  /**
+   * The input properties file of the test engines, written when the task runs.
+   *
+   * It holds absolute paths and is only read by the test process, so it is [LocalState]: it is not stored in the build cache, which keeps
+   * the cached outputs relocatable.
+   */
+  @get:LocalState abstract val engineInputPropertiesFiles: RegularFileProperty
 
-  @get:OutputFile abstract val julConfigurationFile: RegularFileProperty
+  /** The java.util.logging configuration of the test process, written when the task runs. See [engineInputPropertiesFiles]. */
+  @get:LocalState abstract val julConfigurationFile: RegularFileProperty
+
+  /**
+   * Suppresses AGP's default `-Djava.util.logging.config.file` argument when the user configured that system property. Set when the task
+   * runs, like [suppressDefaultJunitAttachmentsDir].
+   */
+  @get:Internal abstract val suppressDefaultJulConfiguration: Property<Boolean>
 
   @get:OutputFile abstract val logFile: RegularFileProperty
 
@@ -218,15 +234,17 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   @get:Nested abstract val deviceProviderFactory: DeviceProviderFactory
 
-  @get:Internal abstract val modulePath: Property<String>
+  /** Logical identifiers written to cached outputs (`xmlResultsDirectory`, `coverageDir/metadata.txt`, HTML and coverage reports). */
+  @get:Input @get:Optional abstract val modulePath: Property<String>
 
-  @get:Internal abstract val testedVariantName: Property<String>
+  @get:Input @get:Optional abstract val testedVariantName: Property<String>
 
-  @get:Internal abstract val testSuiteName: Property<String>
+  @get:Input @get:Optional abstract val testSuiteName: Property<String>
 
-  @get:Internal abstract val testSuiteTarget: Property<String>
+  @get:Input @get:Optional abstract val testSuiteTarget: Property<String>
 
-  @get:Internal abstract val rootProjectName: Property<String>
+  /** Root project display name written to `coverageReportDir` when code coverage is enabled. */
+  @get:Input @get:Optional abstract val rootProjectName: Property<String>
 
   @get:Internal abstract val rootProjectDir: DirectoryProperty
 
@@ -332,6 +350,10 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   /** Suppresses AGP's default `-Djunit.platform.reporting.output.dir` argument when the user configured that property explicitly. */
   @get:Internal abstract val suppressDefaultJunitAttachmentsDir: Property<Boolean>
+
+  init {
+    jvmArgumentProviders.add(JulConfigurationArgumentProvider(julConfigurationFile, suppressDefaultJulConfiguration))
+  }
 
   private val noDeviceListeners = mutableListOf<NoDeviceListener>()
 
@@ -606,10 +628,18 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     // Configures java.util.logging to redirect all output from the test execution process
     // to a separate log file. Note that Gradle redirects java.util.logging to stderr by
     // default, which is why we need this configuration file to prevent JUL logs from
-    // cluttering the Gradle console.
-    if (!this.systemProperties.containsKey("java.util.logging.config.file")) {
+    // cluttering the Gradle console. JulConfigurationArgumentProvider passes the file to the test process: setting the system property here
+    // would change an input of the task while it runs.
+    val userConfiguredJul =
+      isJulConfigFileConfigured(
+        systemProperties = systemProperties,
+        jvmArgs = jvmArgs.orEmpty(),
+        jvmArgumentProviders = jvmArgumentProviders,
+      )
+    suppressDefaultJulConfiguration.set(userConfiguredJul)
+    if (!userConfiguredJul) {
       val julConfigFile = julConfigurationFile.get().asFile
-      julConfigFile.parentFile.mkdirs()
+      julConfigFile.parentFile?.mkdirs()
       julConfigFile.writeText(
         """
         handlers = java.util.logging.FileHandler, java.util.logging.ConsoleHandler
@@ -623,7 +653,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         """
           .trimIndent()
       )
-      this.systemProperty("java.util.logging.config.file", julConfigFile.absolutePath)
     }
 
     val effectiveEngineInputProperties = engineInputProperties.get().toMutableMap()
@@ -652,10 +681,12 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     // write all the input properties for the junit engine. This mean the input properties
     // that were requested through the TestSuite DSL/Variant APIs but also the default ones
     // that are always provided.
+    val inputsFile = engineInputPropertiesFiles.asFile.get()
+    inputsFile.parentFile?.mkdirs()
     AgpTestSuiteInputsSerializer.serialize(
       engineInputProperties = effectiveEngineInputProperties,
       engineInputParameters = engineInputParameters.plus(standardInputs),
-      into = engineInputPropertiesFiles.asFile.get(),
+      into = inputsFile,
     )
 
     val customReportingOutputDir =
@@ -875,9 +906,15 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     override fun configure(task: LegacyReportingTestSuiteTestTask) {
       super.configure(task)
       task.group = JavaBasePlugin.VERIFICATION_GROUP
-      task.outputs.upToDateWhen { false }
 
       val hostJarSourceContainers = creationConfig.sourceContainers.filter { it.source is TestSuiteSourceSet.HostJar }
+      val runsOnDevices =
+        runsOnDevices(
+          engineInputs = creationConfig.junitEngineSpec.inputs,
+          hasTestApkSource = creationConfig.sourceContainers.any { it.source is TestSuiteSourceSet.TestApk },
+          hasManagedDevices = targetManagedDevices.isNotEmpty(),
+        )
+      configureOutputReuse(task, runsOnDevices = runsOnDevices)
       val hasHostJar = hostJarSourceContainers.isNotEmpty()
       val testApkSource =
         creationConfig.sourceContainers.firstOrNull { it.source is TestSuiteSourceSet.TestApk }?.source as? TestSuiteSourceSet.TestApk
@@ -983,29 +1020,19 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
       // Get all project properties, and system properties (possibly overriding project
       // properties) and register them for the test engine.
-      creationConfig.services.projectOptions.get(StringOption.TEST_SUITE_TEST_TASK_ADDITIONAL_INPUTS_FILE)?.let { additionalInputFilePath ->
-        task.systemProperty(StringOption.TEST_SUITE_TEST_TASK_ADDITIONAL_INPUTS_FILE.propertyName, additionalInputFilePath)
-        // add the file to the task's inputs.
-        task.inputs.file(additionalInputFilePath)
-      }
+      configureAdditionalInputsFile(
+        task = task,
+        projectDirectory = creationConfig.services.projectInfo.projectDirectory,
+        additionalInputFilePath = creationConfig.services.projectOptions.get(StringOption.TEST_SUITE_TEST_TASK_ADDITIONAL_INPUTS_FILE),
+      )
 
-      // Configure the device serials for the test execution.
-      // 1. If a list of serials provider is passed (e.g. from the connectedCheck task), we use it.
-      //    However, if that list resolves to empty (meaning no task-specific serials were specified),
-      //    we fall back to the ANDROID_SERIAL environment variable provider.
-      // 2. If the serials provider itself is null, we directly use the ANDROID_SERIAL env var.
-      if (deviceSerials != null) {
-        val finalSerials = deviceSerials.flatMap { list ->
-          if (list.isEmpty()) {
-            task.project.providers.environmentVariable("ANDROID_SERIAL")
-          } else {
-            task.project.providers.provider { list.joinToString(",") }
-          }
-        }
-        task.androidDeviceSerials.setDisallowChanges(finalSerials)
-      } else {
-        task.androidDeviceSerials.setDisallowChanges(task.project.providers.environmentVariable("ANDROID_SERIAL"))
-      }
+      configureDeviceInputs(
+        task = task,
+        providers = task.project.providers,
+        runsOnDevices = runsOnDevices,
+        deviceSerials = deviceSerials,
+        shardPoolSizeProvider = { creationConfig.services.projectOptions.get(IntegerOption.MANAGED_DEVICE_SHARD_POOL_SIZE) },
+      )
 
       if (creationConfig.junitEngineSpec.inputs.contains(AgpTestSuiteInputParameters.ANDROID_TEST_EXECUTION_MODE)) {
         task.executionMode.setDisallowChanges(creationConfig.global.androidTestOptions.execution)
@@ -1026,9 +1053,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
       task.managedDevices.addAll(targetManagedDevices)
       task.managedDevices.disallowChanges()
-
-      val shardPoolSize = creationConfig.services.projectOptions.get(IntegerOption.MANAGED_DEVICE_SHARD_POOL_SIZE)
-      task.shardCount.setDisallowChanges(shardPoolSize ?: 1)
 
       creationConfig.sourceContainers.forEach { sourceContainer: TestSuiteSourceContainer ->
         when (val sourceSet = sourceContainer.source) {
@@ -1377,7 +1401,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       task.avdService.setDisallowChanges(getBuildService(creationConfig.services.buildServiceRegistry))
 
       // TODO : Provide this as a DSL setting
-      val debugJunitEngine = System.getenv("DEBUG_JUNIT_ENGINE")
+      val debugJunitEngine = task.project.providers.environmentVariable("DEBUG_JUNIT_ENGINE").orNull
       if (!debugJunitEngine.isNullOrEmpty()) {
         val serverArg: String = if (debugJunitEngine.equals("socket-listen", ignoreCase = true)) "n" else "y"
         task.jvmArgs("-agentlib:jdwp=transport=dt_socket,server=$serverArg,suspend=y,address=5006")
@@ -1484,7 +1508,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
       task.group = JavaBasePlugin.VERIFICATION_GROUP
       task.description = "Installs and runs the tests for $variantName on connected devices."
-      task.outputs.upToDateWhen { false }
+      configureOutputReuse(task, runsOnDevices = true)
 
       configureCoverageAndMetadata(
         task = task,
@@ -1687,7 +1711,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
       task.group = JavaBasePlugin.VERIFICATION_GROUP
       task.description = "Installs and runs the tests for $variantName on managed device ${device.name}."
-      task.outputs.upToDateWhen { false }
+      configureOutputReuse(task, runsOnDevices = true)
 
       configureCoverageAndMetadata(
         task = task,
@@ -1743,8 +1767,27 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   class AgpTestSuiteInputParameter(
     @get:Input val type: AgpTestSuiteInputParameters,
-    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) val fileCollection: FileCollection,
-  )
+    @get:Internal val fileCollection: FileCollection,
+  ) {
+    /**
+     * Normalized with [Classpath] for JVM classpath, class-directory, and JAR parameter types (see [isClasspathInputParameter]) so ZIP
+     * entry timestamps and outer JAR paths do not invalidate the build cache while classpath order is preserved.
+     */
+    @get:Classpath
+    @get:Optional
+    val classpathFiles: FileCollection?
+      get() = fileCollection.takeIf { isClasspathInputParameter(type) }
+
+    /**
+     * Normalized with relative paths for non-classpath file and directory parameter types (resources, manifests, APKs, fonts, layoutlib
+     * data).
+     */
+    @get:InputFiles
+    @get:Optional
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    val inputFiles: FileCollection?
+      get() = fileCollection.takeIf { !isClasspathInputParameter(type) }
+  }
 
   /** Notified when the tests of a [TestSuiteTestTask] can't start because no device is available. */
   internal fun interface NoDeviceListener {
@@ -1818,6 +1861,156 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
     /** Engine input property holding the test library version shown in the report's suite environment. */
     internal const val KEY_INPUT_TEST_LIBRARY_VERSION = "com.android.agp.test.TEST_LIBRARY_VERSION"
+
+    /** The system property that points java.util.logging to its configuration file. */
+    internal const val JUL_CONFIG_FILE_PROPERTY = "java.util.logging.config.file"
+
+    /** Why the outputs of a task that runs tests on devices are never reused. */
+    internal const val RUNS_ON_DEVICES_REASON = "Runs tests on devices, whose state is not an input of the task"
+
+    /**
+     * Returns whether a test suite task runs its tests on devices: it has a test APK source ([hasTestApkSource]), runs on Gradle Managed
+     * Devices ([hasManagedDevices]), or requests any device-oriented [AgpTestSuiteInputParameters] in [engineInputs].
+     */
+    internal fun runsOnDevices(
+      engineInputs: Collection<AgpTestSuiteInputParameters>,
+      hasTestApkSource: Boolean,
+      hasManagedDevices: Boolean,
+    ): Boolean = hasTestApkSource || hasManagedDevices || engineInputs.any(::isDeviceInputParameter)
+
+    private fun isDeviceInputParameter(input: AgpTestSuiteInputParameters): Boolean =
+      when (input) {
+        AgpTestSuiteInputParameters.TESTED_APKS,
+        AgpTestSuiteInputParameters.TEST_APKS,
+        AgpTestSuiteInputParameters.TEST_UTIL_APKS,
+        AgpTestSuiteInputParameters.ANDROID_TEST_EXECUTION_MODE,
+        AgpTestSuiteInputParameters.ADB_EXECUTABLE,
+        AgpTestSuiteInputParameters.ANIMATIONS_DISABLED -> true
+        AgpTestSuiteInputParameters.STATIC_FILES,
+        AgpTestSuiteInputParameters.TEST_CLASSES,
+        AgpTestSuiteInputParameters.TEST_CLASSPATH,
+        AgpTestSuiteInputParameters.MERGED_MANIFEST,
+        AgpTestSuiteInputParameters.RESOURCES_AP_ARCHIVE,
+        AgpTestSuiteInputParameters.AAPT2_EXECUTABLE,
+        AgpTestSuiteInputParameters.SDK_FONTS_DIR,
+        AgpTestSuiteInputParameters.LAYOUTLIB_DATA_DIR,
+        AgpTestSuiteInputParameters.LAYOUTLIB_CLASSPATH,
+        AgpTestSuiteInputParameters.ANDROID_RES_DIRS,
+        AgpTestSuiteInputParameters.R_CLASS_JARS,
+        AgpTestSuiteInputParameters.MAIN_CLASSES,
+        AgpTestSuiteInputParameters.MAIN_CLASSPATH -> false
+      }
+
+    /**
+     * Returns whether [input] carries JVM classpath entries (class directories, JARs, or classpath Java resources) that should be
+     * fingerprinted with [Classpath] normalization rather than [PathSensitivity.RELATIVE].
+     */
+    internal fun isClasspathInputParameter(input: AgpTestSuiteInputParameters): Boolean =
+      when (input) {
+        AgpTestSuiteInputParameters.TEST_CLASSES,
+        AgpTestSuiteInputParameters.TEST_CLASSPATH,
+        AgpTestSuiteInputParameters.MAIN_CLASSES,
+        AgpTestSuiteInputParameters.MAIN_CLASSPATH,
+        AgpTestSuiteInputParameters.R_CLASS_JARS,
+        AgpTestSuiteInputParameters.LAYOUTLIB_CLASSPATH -> true
+        AgpTestSuiteInputParameters.STATIC_FILES,
+        AgpTestSuiteInputParameters.MERGED_MANIFEST,
+        AgpTestSuiteInputParameters.TESTED_APKS,
+        AgpTestSuiteInputParameters.RESOURCES_AP_ARCHIVE,
+        AgpTestSuiteInputParameters.TEST_APKS,
+        AgpTestSuiteInputParameters.TEST_UTIL_APKS,
+        AgpTestSuiteInputParameters.ANDROID_TEST_EXECUTION_MODE,
+        AgpTestSuiteInputParameters.AAPT2_EXECUTABLE,
+        AgpTestSuiteInputParameters.ADB_EXECUTABLE,
+        AgpTestSuiteInputParameters.ANIMATIONS_DISABLED,
+        AgpTestSuiteInputParameters.SDK_FONTS_DIR,
+        AgpTestSuiteInputParameters.LAYOUTLIB_DATA_DIR,
+        AgpTestSuiteInputParameters.ANDROID_RES_DIRS -> false
+      }
+
+    /**
+     * Configures whether Gradle can reuse the outputs of [task], from an earlier run (UP-TO-DATE) or from the build cache (FROM-CACHE).
+     *
+     * A task that runs on devices ([runsOnDevices]) always runs: the result depends on the devices, which are not inputs of the task. Its
+     * outputs are not stored in the build cache either, since they would never be loaded. Other tasks, which run on the host JVM only, keep
+     * the behavior of Gradle's [Test] task: they are up to date and cacheable when their inputs didn't change.
+     */
+    internal fun configureOutputReuse(task: TestSuiteTestTask, runsOnDevices: Boolean) {
+      if (runsOnDevices) {
+        task.outputs.upToDateWhen { false }
+        task.outputs.doNotCacheIf(RUNS_ON_DEVICES_REASON) { true }
+      }
+    }
+
+    /**
+     * Wires `androidDeviceSerials` and `shardCount` only when [runsOnDevices] is true so host-only suites do not depend on `ANDROID_SERIAL`
+     * or managed-device sharding options in their task inputs or configuration cache keys.
+     */
+    internal fun configureDeviceInputs(
+      task: TestSuiteTestTask,
+      providers: ProviderFactory,
+      runsOnDevices: Boolean,
+      deviceSerials: Provider<List<String>>?,
+      shardPoolSizeProvider: () -> Int?,
+    ) {
+      if (runsOnDevices) {
+        // Configure the device serials for the test execution.
+        // 1. If a list of serials provider is passed (e.g. from the connectedCheck task), we use it.
+        //    However, if that list resolves to empty (meaning no task-specific serials were specified),
+        //    we fall back to the ANDROID_SERIAL environment variable provider.
+        // 2. If the serials provider itself is null, we directly use the ANDROID_SERIAL env var.
+        if (deviceSerials != null) {
+          val finalSerials = deviceSerials.flatMap { list ->
+            if (list.isEmpty()) {
+              providers.environmentVariable("ANDROID_SERIAL")
+            } else {
+              providers.provider { list.joinToString(",") }
+            }
+          }
+          task.androidDeviceSerials.setDisallowChanges(finalSerials)
+        } else {
+          task.androidDeviceSerials.setDisallowChanges(providers.environmentVariable("ANDROID_SERIAL"))
+        }
+        task.shardCount.setDisallowChanges(shardPoolSizeProvider() ?: 1)
+      } else {
+        task.androidDeviceSerials.disallowChanges()
+        task.shardCount.disallowChanges()
+      }
+    }
+
+    /**
+     * Configures [task] to pass [additionalInputFilePath] to the test engines if non-blank, resolving relative paths against
+     * [projectDirectory].
+     */
+    internal fun configureAdditionalInputsFile(
+      task: TestSuiteTestTask,
+      projectDirectory: Directory,
+      additionalInputFilePath: String?,
+    ) {
+      val path = additionalInputFilePath?.takeIf { it.isNotBlank() } ?: return
+      // The argument provider passes the file to the test engines as a system property and fingerprints its contents, not its location.
+      task.jvmArgumentProviders.add(AdditionalInputsFileArgumentProvider(projectDirectory.file(path).asFile))
+    }
+
+    /**
+     * Returns whether `java.util.logging.config.file` is already configured via [systemProperties], [jvmArgs], or any user
+     * [jvmArgumentProviders] (ignoring AGP's own [JulConfigurationArgumentProvider] and [JunitAttachmentsArgumentProvider]).
+     */
+    internal fun isJulConfigFileConfigured(
+      systemProperties: Map<String, Any?>,
+      jvmArgs: Iterable<String>,
+      jvmArgumentProviders: Iterable<CommandLineArgumentProvider> = emptyList(),
+    ): Boolean {
+      val propFlag = "-D$JUL_CONFIG_FILE_PROPERTY"
+      val matchesFlag: (String) -> Boolean = { arg -> arg == propFlag || arg.startsWith("$propFlag=") }
+      return systemProperties.containsKey(JUL_CONFIG_FILE_PROPERTY) ||
+        jvmArgs.any(matchesFlag) ||
+        jvmArgumentProviders
+          .asSequence()
+          .filter { it !is JulConfigurationArgumentProvider && it !is JunitAttachmentsArgumentProvider }
+          .flatMap { it.asArguments().asSequence() }
+          .any(matchesFlag)
+    }
 
     /**
      * Resolves an explicit `junit.platform.reporting.output.dir` directory configured in [jvmArgumentProviders], [jvmArgs], or
@@ -2010,6 +2203,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
           task.coverageReportDir.set(
             task.project.layout.buildDirectory.dir(coverageReportPath(testSuiteName, variantName, testSuiteTarget))
           )
+          task.rootProjectName.setDisallowChanges(services.projectInfo.rootProjectName)
 
           if (hasHostJar) {
             // Gradle's JaCoCo plugin writes the execution data of the host tests to build/jacoco/<task>.exec, which the task doesn't
@@ -2053,7 +2247,9 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       task.testSuiteTarget.setDisallowChanges(testSuiteTarget)
       task.testedVariantName.setDisallowChanges(variantName)
       task.modulePath.setDisallowChanges(services.projectInfo.path)
-      task.rootProjectName.set(services.projectInfo.rootProjectName)
+      if (!codeCoverageEnabled || jacocoVersion == null) {
+        task.rootProjectName.disallowChanges()
+      }
       task.rootProjectDir.set(services.projectInfo.rootDir)
       task.rootProjectDir.disallowChanges()
       // Test suite tasks always write the new HTML report, so report.md only needs its own option.
@@ -2197,4 +2393,35 @@ internal class HostJarJvmArgumentProvider(@get:Input val java17OrNewer: Provider
     } else {
       emptyList()
     }
+}
+
+/**
+ * Passes the file of [StringOption.TEST_SUITE_TEST_TASK_ADDITIONAL_INPUTS_FILE] to the test engines as a system property.
+ *
+ * The contents of the file are an input of the task, but not its location, which keeps the task relocatable.
+ */
+internal class AdditionalInputsFileArgumentProvider(
+  @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val additionalInputsFile: File
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> =
+    listOf("-D${StringOption.TEST_SUITE_TEST_TASK_ADDITIONAL_INPUTS_FILE.propertyName}=${additionalInputsFile.absolutePath}")
+}
+
+/**
+ * Points java.util.logging of the test process to [julConfigurationFile], which the task writes when it runs, unless the user configured
+ * the system property ([suppressArgument]).
+ *
+ * Both properties are [Internal]: the file is local state of the task.
+ */
+internal class JulConfigurationArgumentProvider(
+  @get:Internal val julConfigurationFile: Provider<RegularFile>,
+  @get:Internal val suppressArgument: Provider<Boolean>,
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> {
+    if (suppressArgument.getOrElse(false)) {
+      return emptyList()
+    }
+    val configFile = julConfigurationFile.orNull?.asFile ?: return emptyList()
+    return listOf("-D${TestSuiteTestTask.JUL_CONFIG_FILE_PROPERTY}=${configFile.absolutePath}")
+  }
 }

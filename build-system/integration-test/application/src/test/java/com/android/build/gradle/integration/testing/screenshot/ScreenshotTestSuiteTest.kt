@@ -234,6 +234,11 @@ class ScreenshotTestSuiteTest {
     assertThat(layoutlibDataDir.resolve(FRAMEWORK_RES_JAR)).isFile()
     val extractedLayoutlib = snapshotDirectory(layoutlibDataDir)
 
+    // The validation is up to date when nothing changed, so remove its results to run it again.
+    appProject.buildDir
+      .resolve("intermediates/debug/${getTestSuiteValidateTaskName(projectName = "")}/results")
+      .toFile()
+      .deleteRecursively()
     val secondRun = build.validateScreenshotTestWithTestSuite()
 
     secondRun.assertTask(validateTaskName).didWork()

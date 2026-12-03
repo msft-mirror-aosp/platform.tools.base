@@ -28,6 +28,7 @@ import com.android.build.gradle.internal.component.ApkCreationConfig
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.TestComponentCreationConfig
 import com.android.build.gradle.internal.component.TestSuiteCreationConfig
+import com.android.build.gradle.internal.component.TestSuiteTargetCreationConfig
 import com.android.build.gradle.internal.coverage.CoverageClassListTask
 import com.android.build.gradle.internal.coverage.JacocoOptions
 import com.android.build.gradle.internal.dsl.ScreenshotAgpTestSuiteImpl.Companion.SCREENSHOT_TEST_ENGINE_ID
@@ -258,6 +259,9 @@ class TestSuiteTaskManager(project: Project, globalConfig: GlobalTaskCreationCon
       creationConfig.targets.values
         .filter { it.enabled }
         .associateWith { creationConfig.global.androidTestOptions.managedDevices.resolveTargetDevices(it.targetDevices) }
+    // The "test" task of each target, which runs after the "update" task of the same target when both run: the update task writes the
+    // reference data that the test task reads.
+    val testTasksByTarget = mutableMapOf<TestSuiteTargetCreationConfig, TaskProvider<out Task>>()
     tasks.forEach { (verb, isUpdate) ->
       managedDevicesByTarget.forEach { (target, targetManagedDevices) ->
         val taskName =
@@ -270,6 +274,14 @@ class TestSuiteTaskManager(project: Project, globalConfig: GlobalTaskCreationCon
           taskFactory.register(
             TestSuiteTestTask.CreationAction(creationConfig, target, taskName, targetManagedDevices, connectedCheckSerials, isUpdate)
           )
+        if (isUpdate) {
+          testTasksByTarget[target]?.configure { testTask ->
+            // Ordering only (not dependsOn): satisfies Gradle's implicit dependency check when both update and test run in the same build.
+            @Suppress("GradlePerformance") testTask.mustRunAfter(testSuiteTestTask)
+          }
+        } else {
+          testTasksByTarget[target] = testSuiteTestTask
+        }
         // Only the test tasks of a host suite with code coverage run with the JaCoCo agent: the update tasks collect no coverage.
         TestSuiteTestTask.configureJacocoAgent(project, testSuiteTestTask, collectsHostCoverage = collectsHostCoverage && !isUpdate)
         if (collectsHostCoverage && !isUpdate && rendersPreviews) {
