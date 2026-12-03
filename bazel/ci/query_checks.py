@@ -89,6 +89,7 @@ def gradle_requires_cpu4_or_more(build_env: bazel.BuildEnv):
   )
   cquery_result = build_env.bazel_cquery(
       candidate_query,
+      '--config=ci',
       '--output=starlark',
       f'--starlark:expr={starlark_expr}',
   )

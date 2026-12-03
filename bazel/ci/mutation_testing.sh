@@ -37,6 +37,9 @@ if [[ -n "${BUILD_NUMBER}" ]]; then
   echo "common --credential_helper=*.pkg.dev=%workspace%/build/bazel/tools/ci_credhelper.py" >> "${WORKSPACE}/ci.bazelrc"
   echo "common --credential_helper=*.googleapis.com=%workspace%/build/bazel/tools/ci_credhelper.py" >> "${WORKSPACE}/ci.bazelrc"
   echo "common --credential_helper_timeout=60s" >> "${WORKSPACE}/ci.bazelrc"
+  echo "common --config=_remote_base" >> "${WORKSPACE}/ci.bazelrc"
+  echo "common --config=dl-ci" >> "${WORKSPACE}/ci.bazelrc"
+  echo "common --google_default_credentials" >> "${WORKSPACE}/ci.bazelrc"
 fi
 readonly config_options="--config=ci --config=remote-exec"
 

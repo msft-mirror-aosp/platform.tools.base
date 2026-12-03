@@ -31,6 +31,7 @@ class GradleRequiresCpu4OrMoreTest(absltest.TestCase):
       )
       query_checks.gradle_requires_cpu4_or_more(env)
       env.bazel_cquery.assert_called_once()
+      self.assertIn('--config=ci', env.bazel_cquery.call_args.args)
 
   def test_candidate_targets_with_gradle_fails(self):
     with fake_build_env.make_fake_build_env() as env:

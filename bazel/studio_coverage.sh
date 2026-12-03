@@ -111,8 +111,10 @@ readonly lcov_path="$( \
   ${script_dir}/bazel \
   cquery \
   --output files \
-  --config=rcache \
-  --config=release \
+  --config=ci \
+  --credential_helper="*.pkg.dev=%workspace%/build/bazel/tools/ci_credhelper.py" \
+  --credential_helper="*.googleapis.com=%workspace%/build/bazel/tools/ci_credhelper.py" \
+  --credential_helper_timeout=60s \
   @cov//:all.lcov \
 )"
 
