@@ -19,6 +19,7 @@ package com.android.tools.uicheck.config
 import com.android.tools.render.common.PreviewScreenshot
 import com.android.tools.render.compose.ComposeScreenshot
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
+import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import kotlin.math.roundToInt
 
 /**
@@ -27,7 +28,8 @@ import kotlin.math.roundToInt
  *
  * Unlike Android Studio, the variations are selected by [UiCheckPreset], a variation that would render the same as the base preview is
  * skipped, and system UI adds a single `showSystemUi` render instead of two navigation and cutout variants. Wear OS previews get Wear OS
- * devices and font scales instead, and their base preview always renders with `showSystemUi`.
+ * devices and font scales instead, and their base preview always renders with `showSystemUi`. Color-blind modes are planned for the image
+ * of the base preview instead of being rendered again.
  */
 object UiCheckConfigurations {
 
@@ -73,7 +75,8 @@ private fun expandPreviews(base: PreviewScreenshot, preset: UiCheckPreset): List
       UiCheckPreset.DEFAULT -> expander.expandDefault(checkedBase)
       UiCheckPreset.FULL -> expander.expandFull(checkedBase)
     }
-  return listOf(PlannedPreview(checkedBase, label)) + variations
+  val colorBlindModes = if (preset == UiCheckPreset.FULL) COLOR_BLIND_MODES else emptyList()
+  return listOf(PlannedPreview(checkedBase, label, colorBlindModes)) + variations
 }
 
 /** Returns the `fontScale` of these `@Preview` parameters, or the default font scale when it is unset or not a positive number. */
@@ -120,6 +123,10 @@ internal const val PARAM_FONT_SCALE = "fontScale"
 internal const val PARAM_SHOW_SYSTEM_UI = "showSystemUi"
 internal const val PARAM_SHOW_DECORATION = "showDecoration"
 internal const val PARAM_UI_MODE = "uiMode"
+
+// Color-blind modes simulated on the base preview of [UiCheckPreset.FULL], in Android Studio UI Check order. The base preview itself is
+// already checked, so Studio's `ColorBlindMode.NONE` ("Original") render is left out.
+private val COLOR_BLIND_MODES = ColorBlindMode.entries - ColorBlindMode.NONE
 
 /** Reference device definition for UI Check window-size and Wear OS device variations. */
 internal data class DevicePreset(val idSuffix: String, val label: String, val spec: String)

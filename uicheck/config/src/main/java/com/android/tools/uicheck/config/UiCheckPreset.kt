@@ -26,7 +26,8 @@ enum class UiCheckPreset(val value: String) {
 
   /**
    * Base preview plus all UI Check variations (window sizes, font scales, light/dark theme, and system UI). Wear OS previews get Wear OS
-   * devices and font scales instead.
+   * devices and font scales instead. Also requests the 6 color-blind modes for the base preview ([PlannedPreview.colorBlindModes]), which
+   * need no extra renders.
    */
   FULL("full"),
 

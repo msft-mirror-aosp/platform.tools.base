@@ -17,12 +17,15 @@
 package com.android.tools.uicheck.config
 
 import com.android.tools.render.common.PreviewScreenshot
+import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 
-/** A preview configuration to render and its [label] in reports. */
+/** A preview configuration to render, its [label] in reports, and the color-blind modes to simulate on its rendered image. */
 data class PlannedPreview(
   val screenshot: PreviewScreenshot,
   /** Name of the UI Check variation (e.g., `"Medium Tablet"`), or the `device` of a base preview (`"Base"` when it sets none). */
   val label: String,
+  /** Color-blind modes to simulate on the rendered image of this preview instead of rendering it again, or none. */
+  val colorBlindModes: List<ColorBlindMode> = emptyList(),
 ) {
 
   /**

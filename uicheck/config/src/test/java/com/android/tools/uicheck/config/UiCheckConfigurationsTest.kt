@@ -22,6 +22,7 @@ import com.android.tools.render.compose.ComposeScreenshot
 import com.android.tools.uicheck.config.UiCheckPreset.DEFAULT
 import com.android.tools.uicheck.config.UiCheckPreset.FULL
 import com.android.tools.uicheck.config.UiCheckPreset.NONE
+import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -289,6 +290,26 @@ class UiCheckConfigurationsTest {
         mapOf("device" to WEAR_SMALL_ROUND, "showSystemUi" to "true", "fontScale" to "0.94"),
         planned.single { it.screenshot.previewId == "Watch_font94" }.screenshot.previewParams,
       )
+    }
+  }
+
+  /** Verifies that [FULL] simulates the 6 color-blind modes on each base preview, Wear OS included, and only [FULL] does. */
+  @Test
+  fun attachesColorBlindModesToFullBase() {
+    val expected =
+      listOf(
+        ColorBlindMode.PROTANOPES,
+        ColorBlindMode.PROTANOMALY,
+        ColorBlindMode.DEUTERANOPES,
+        ColorBlindMode.DEUTERANOMALY,
+        ColorBlindMode.TRITANOPES,
+        ColorBlindMode.TRITANOMALY,
+      )
+    for (base in listOf(preview("Greeting"), preview("Watch", mapOf("device" to WEAR_SMALL_ROUND)))) {
+      val full = plan(base, FULL)
+      assertEquals(base.previewId, expected, full.first().colorBlindModes)
+      assertTrue(base.previewId, full.drop(1).all { it.colorBlindModes.isEmpty() })
+      assertTrue(base.previewId, (plan(base, DEFAULT) + plan(base, NONE)).all { it.colorBlindModes.isEmpty() })
     }
   }
 
