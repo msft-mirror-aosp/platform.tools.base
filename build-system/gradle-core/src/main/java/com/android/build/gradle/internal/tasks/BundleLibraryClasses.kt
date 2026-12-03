@@ -33,6 +33,7 @@ import com.android.build.gradle.internal.publishing.AndroidArtifacts.ClassesDirF
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.ClassesDirFormat.CONTAINS_SINGLE_JAR
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.PublishedConfigType
 import com.android.build.gradle.internal.scope.InternalArtifactType
+import com.android.build.gradle.internal.scope.getDirectories
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
 import com.android.build.gradle.internal.utils.setDisallowChanges
 import com.android.build.gradle.options.BooleanOption
@@ -74,6 +75,8 @@ interface BundleLibraryClassesInputs {
 
   @get:Input val packageRClass: Property<Boolean>
 
+  @get:Input val includeMetaInf: Property<Boolean>
+
   @get:Nested @get:Optional val dataBindingExcludeDelegate: Property<DataBindingExcludeDelegate>
 }
 
@@ -106,6 +109,7 @@ private fun BundleLibraryClassesInputs.configure(
     classes.from(creationConfig.artifacts.get(InternalArtifactType.COMPILE_R_CLASS_JAR))
   }
   this.packageRClass.setDisallowChanges(packageRClass)
+  this.includeMetaInf.setDisallowChanges(true)
 
   dataBindingExcludeDelegate.configureFrom(creationConfig)
 }
@@ -130,6 +134,7 @@ private fun BundleLibraryClassesInputs.configureWorkerActionParams(
   params.incremental.set(inputChanges?.isIncremental ?: false)
   params.inputChanges.set(incrementalChanges.toSerializable())
   params.packageRClass.set(packageRClass)
+  params.includeMetaInf.set(includeMetaInf)
 }
 
 /** Bundles all library classes to a directory. */
@@ -185,6 +190,43 @@ abstract class BundleLibraryClassesDir : NewIncrementalTask(), BundleLibraryClas
     override fun configure(task: BundleLibraryClassesDir) {
       super.configure(task)
       task.configure(creationConfig, packageRClass = false, publishRuntimeElement = false)
+    }
+  }
+
+  /**
+   * Copies the class files that the code coverage reports of a variant cover, to publish them for the consumers that compute code coverage
+   * from the coverage data that the test tasks publish (see TestSuitePublishing.kt).
+   *
+   * The reports cover the class files in the directories of the final project classes, as TestResultsCollectionTask analyzes them. The jars
+   * of these classes aren't analyzed, such as the R jar of an app or the jars that the Variant API adds, so classes that aren't the
+   * module's own code don't change its coverage. The runtime classes that a variant already publishes can't be reused: they merge these
+   * jars in, and those of a library leave out the classes that data binding excludes.
+   */
+  class CoverageClassesCreationAction(creationConfig: ComponentCreationConfig) :
+    VariantTaskCreationAction<BundleLibraryClassesDir, ComponentCreationConfig>(creationConfig) {
+
+    override val name: String = computeTaskName("bundle", "CoverageClasses")
+
+    override val type: Class<BundleLibraryClassesDir> = BundleLibraryClassesDir::class.java
+
+    override fun handleProvider(taskProvider: TaskProvider<BundleLibraryClassesDir>) {
+      super.handleProvider(taskProvider)
+      creationConfig.artifacts.setInitialProvider(taskProvider, BundleLibraryClassesDir::output).on(InternalArtifactType.COVERAGE_CLASSES)
+    }
+
+    override fun configure(task: BundleLibraryClassesDir) {
+      super.configure(task)
+      task.namespace.setDisallowChanges(creationConfig.namespace)
+      task.classes.from(
+        creationConfig.artifacts
+          .forScope(ScopedArtifacts.Scope.PROJECT)
+          .getFinalArtifacts(ScopedArtifact.CLASSES)
+          .getDirectories(creationConfig.services.projectInfo.projectDirectory)
+      )
+      task.classes.disallowChanges()
+      // The reports leave out the R classes, and only analyze .class files (excluding META-INF avoids collisions across class directories).
+      task.packageRClass.setDisallowChanges(false)
+      task.includeMetaInf.setDisallowChanges(false)
     }
   }
 }
@@ -283,6 +325,7 @@ abstract class BundleLibraryClassesJar : NonIncrementalTask(), BundleLibraryClas
       }
       task.classes.disallowChanges()
       task.packageRClass.setDisallowChanges(packageRClass)
+      task.includeMetaInf.setDisallowChanges(true)
     }
   }
 }
@@ -297,6 +340,7 @@ abstract class BundleLibraryClassesWorkAction : ProfileAwareWorkAction<BundleLib
     abstract val incremental: Property<Boolean>
     abstract val inputChanges: Property<SerializableFileChanges>
     abstract val packageRClass: Property<Boolean>
+    abstract val includeMetaInf: Property<Boolean>
   }
 
   override fun run() {
@@ -305,10 +349,11 @@ abstract class BundleLibraryClassesWorkAction : ProfileAwareWorkAction<BundleLib
         Pattern.compile(it)
       }
 
+    val includeMetaInf = parameters.includeMetaInf.get()
     val predicate =
       Predicate<String> { relativePath ->
         val normalizedPath = FileUtils.toSystemIndependentPath(relativePath)
-        (CLASS_PATTERN.matcher(normalizedPath).matches() || META_INF_PATTERN.matcher(normalizedPath).matches()) &&
+        (CLASS_PATTERN.matcher(normalizedPath).matches() || (includeMetaInf && META_INF_PATTERN.matcher(normalizedPath).matches())) &&
           !ignorePatterns.any { it.matcher(normalizedPath).matches() }
       }
 

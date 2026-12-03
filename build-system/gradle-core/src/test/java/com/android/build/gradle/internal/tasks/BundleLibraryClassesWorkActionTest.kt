@@ -111,6 +111,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -151,6 +152,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -191,6 +193,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(true)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -233,6 +236,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -277,6 +281,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -319,6 +324,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -370,6 +376,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
                 )
               )
             override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -430,6 +437,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(false)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
             override val packageRClass = FakeGradleProperty(true)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -471,6 +479,7 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
             override val incremental = FakeGradleProperty(true)
             override val inputChanges = FakeGradleProperty(SerializableFileChanges(changes))
             override val packageRClass = FakeGradleProperty(true)
+            override val includeMetaInf = FakeGradleProperty(true)
             override val projectPath = FakeGradleProperty("project")
             override val taskOwner = FakeGradleProperty("taskOwner")
             override val workerKey = FakeGradleProperty("workerKey")
@@ -482,5 +491,48 @@ class BundleLibraryClassesWorkActionTest(private val outputType: AndroidArtifact
       .execute()
     assertContains(outputFile, "META-INF/dir/1.txt")
     assertContains(outputFile, "META-INF/emptyDir/")
+  }
+
+  @Test
+  fun testMetaInfExcluded() {
+    val input =
+      setOf(
+        tmp.newFolder().also { dir ->
+          dir.resolve("A.class").createNewFile()
+          dir.resolve("META-INF/services").mkdirs()
+          dir.resolve("META-INF/MANIFEST.MF").writeText("first")
+          dir.resolve("META-INF/services/com.example.Service").writeText("A")
+        },
+        tmp.newFolder().also { dir ->
+          dir.resolve("B.class").createNewFile()
+          dir.resolve("META-INF/services").mkdirs()
+          dir.resolve("META-INF/MANIFEST.MF").writeText("second")
+          dir.resolve("META-INF/services/com.example.Service").writeText("B")
+        },
+      )
+    object : BundleLibraryClassesWorkAction() {
+        override fun getParameters(): Params {
+          return object : Params() {
+            override val namespace = FakeGradleProperty("com.example")
+            override val toIgnore = FakeObjectFactory.factory.listProperty(String::class.java)
+            override val input = FakeConfigurableFileCollection(input)
+            override val output = FakeGradleProperty(outputFile)
+            override val incremental = FakeGradleProperty(false)
+            override val inputChanges = FakeGradleProperty(SerializableFileChanges(emptyList()))
+            override val packageRClass = FakeGradleProperty(false)
+            override val includeMetaInf = FakeGradleProperty(false)
+            override val projectPath = FakeGradleProperty("project")
+            override val taskOwner = FakeGradleProperty("taskOwner")
+            override val workerKey = FakeGradleProperty("workerKey")
+            override val analyticsService: Property<AnalyticsService>
+              get() = FakeGradleProperty(FakeNoOpAnalyticsService())
+          }
+        }
+      }
+      .execute()
+    assertContains(outputFile, "A.class")
+    assertContains(outputFile, "B.class")
+    assertDoesNotContain(outputFile, "META-INF/MANIFEST.MF")
+    assertDoesNotContain(outputFile, "META-INF/services/com.example.Service")
   }
 }

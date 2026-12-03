@@ -37,10 +37,12 @@ import com.android.build.gradle.internal.dsl.DataBindingOptions
 import com.android.build.gradle.internal.lint.LintTaskManager
 import com.android.build.gradle.internal.profile.AnalyticsConfiguratorService
 import com.android.build.gradle.internal.services.getBuildService
+import com.android.build.gradle.internal.tasks.BundleLibraryClassesDir
 import com.android.build.gradle.internal.tasks.CheckJetifierTask
 import com.android.build.gradle.internal.tasks.SigningReportTask
 import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.android.build.gradle.internal.tasks.factory.TaskManagerConfig
+import com.android.build.gradle.internal.test.tasks.CoverageMetadataTask
 import com.android.build.gradle.internal.test.tasks.TestReportTask
 import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask
 import com.android.build.gradle.internal.utils.ANDROID_BUILT_IN_KAPT_PLUGIN_ID
@@ -653,6 +655,10 @@ abstract class VariantTaskManager<VariantBuilderT : VariantBuilder, VariantT : V
     if (isReportAggregationEnabled) {
       val testReportCreationConfig = TestReportCreationConfigImpl(variantInfo.variant, testComponents)
       taskFactory.register(TestResultsCollectionTask.TestResultsCollectionCreationAction(testReportCreationConfig))
+      // What the consumers that compute code coverage from the published coverage data of the test tasks need. Nothing in the module
+      // depends on these tasks: they only run for the consumers of what they publish (see TestSuitePublishing.kt).
+      taskFactory.register(BundleLibraryClassesDir.CoverageClassesCreationAction(variantInfo.variant))
+      taskFactory.register(CoverageMetadataTask.CreationAction(testReportCreationConfig))
     }
   }
 

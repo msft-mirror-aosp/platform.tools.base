@@ -196,6 +196,13 @@ sealed class InternalArtifactType<T : FileSystemLocation>(
   // The jacoco code coverage from the managed device instrumentation test tasks.
   object MANAGED_DEVICE_CODE_COVERAGE : InternalArtifactType<Directory>(DIRECTORY, Category.OUTPUTS)
 
+  // The class files that the code coverage reports of a variant cover: those of the directories of its final project classes. Published
+  // for the consumers that compute code coverage from the coverage data of the test tasks (see TestSuitePublishing.kt).
+  object COVERAGE_CLASSES : InternalArtifactType<Directory>(DIRECTORY)
+
+  // The module, variant and source directories of a variant, published with COVERAGE_CLASSES.
+  object COVERAGE_METADATA : InternalArtifactType<RegularFile>(FILE)
+
   // The variant specific jacoco code coverage data collected from unit tests, instrumentation tests
   // and test suites
   object VARIANT_CODE_COVERAGE_DATA : InternalArtifactType<Directory>(DIRECTORY, Category.INTERMEDIATES), Replaceable
