@@ -25,6 +25,7 @@
 #include "slicer/code_ir.h"
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -76,36 +77,11 @@ bool EndsFlow(const lir::Bytecode* bytecode) {
   return (dex::GetFlagsFromOpcode(bytecode->opcode) & dex::kContinue) == 0;
 }
 
-// Returns true if `opcode` writes the register of its first operand.
-bool WritesFirstOperand(dex::Opcode opcode) {
-  if (dex::GetFlagsFromOpcode(opcode) &
-      (dex::kBranch | dex::kSwitch | dex::kReturn | dex::kInvoke)) {
-    return false;
-  }
-  switch (opcode) {
-    case dex::OP_NOP:
-    case dex::OP_MONITOR_ENTER:
-    case dex::OP_MONITOR_EXIT:
-    case dex::OP_FILLED_NEW_ARRAY:
-    case dex::OP_FILLED_NEW_ARRAY_RANGE:
-    case dex::OP_FILL_ARRAY_DATA:
-    case dex::OP_THROW:
-      return false;
-    default:
-      break;
-  }
-  // Stores read the register of their first operand.
-  return !(opcode >= dex::OP_APUT && opcode <= dex::OP_APUT_SHORT) &&
-         !(opcode >= dex::OP_IPUT && opcode <= dex::OP_IPUT_SHORT) &&
-         !(opcode >= dex::OP_SPUT && opcode <= dex::OP_SPUT_SHORT);
-}
-
 // Returns true if `opcode` reads the register of its first operand.
 bool ReadsFirstOperand(dex::Opcode opcode) {
-  // check-cast and the 2addr operations also write it.
-  return !WritesFirstOperand(opcode) || opcode == dex::OP_CHECK_CAST ||
-         (opcode >= dex::OP_ADD_INT_2ADDR &&
-          opcode <= dex::OP_REM_DOUBLE_2ADDR);
+  // The 2addr operations both read and write their first operand.
+  return !WritesFirstOperand(opcode) || (opcode >= dex::OP_ADD_INT_2ADDR &&
+                                         opcode <= dex::OP_REM_DOUBLE_2ADDR);
 }
 
 // Returns true if `operand` names register `reg`.
@@ -138,12 +114,6 @@ bool Reads(const lir::Bytecode* bytecode, dex::u4 reg) {
   return false;
 }
 
-// Returns true if `bytecode` writes register `reg`.
-bool Writes(const lir::Bytecode* bytecode, dex::u4 reg) {
-  return WritesFirstOperand(bytecode->opcode) && !bytecode->operands.empty() &&
-         Names(bytecode->operands[0], reg);
-}
-
 // Returns true if `bytecode` ends a block: it branches, switches, returns or
 // throws.
 bool EndsBlock(const lir::Bytecode* bytecode) {
@@ -166,7 +136,8 @@ bool ReadsNext(const lir::Instruction* from, dex::u4 reg) {
     if (Reads(bytecode, reg)) {
       return true;
     }
-    if (EndsBlock(bytecode) || Writes(bytecode, reg)) {
+    if (EndsBlock(bytecode) ||
+        WritesRegister(bytecode, static_cast<int>(reg))) {
       return false;
     }
   }
@@ -195,7 +166,7 @@ bool IsLive(lir::Instruction* from, dex::u4 reg) {
       if (Reads(bytecode, reg)) {
         return true;
       }
-      if (Writes(bytecode, reg)) {
+      if (WritesRegister(bytecode, static_cast<int>(reg))) {
         break;
       }
       lir::Label* target = BranchTarget(bytecode);

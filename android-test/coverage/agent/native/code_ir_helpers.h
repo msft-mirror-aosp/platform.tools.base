@@ -21,6 +21,7 @@
 #include <optional>
 
 #include "slicer/code_ir.h"
+#include "slicer/dex_bytecode.h"
 
 namespace coverage {
 
@@ -45,6 +46,16 @@ class LineNumberTracker {
   bool skipped_start_line_ = false;
   std::optional<int32_t> current_line_;
 };
+
+// Returns true if `opcode` writes the register (or register pair) of its first
+// operand. Read-only operations (branches, switches, returns, throws, monitors,
+// check-cast, fill-array-data, stores) and opcodes without a destination
+// register (nop, invokes, filled-new-array, unused opcodes) return false.
+bool WritesFirstOperand(dex::Opcode opcode);
+
+// Returns true if `bytecode` writes register `reg` through its first operand
+// (a single register or either half of a wide register pair).
+bool WritesRegister(const lir::Bytecode* bytecode, int reg);
 
 }  // namespace coverage
 

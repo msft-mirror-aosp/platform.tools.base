@@ -474,4 +474,85 @@ TEST(CodeIrHelpersTest, LineNumberTrackerSkipsLeadingStartLineAnnotation) {
   EXPECT_EQ(tracker.current_line(), 15);
 }
 
+TEST(CodeIrHelpersTest, WritesFirstOperandClassifiesAllDalvikOpcodes) {
+  int write_count = 0;
+  for (int op = 0; op < static_cast<int>(dex::kNumPackedOpcodes); ++op) {
+    auto opcode = static_cast<dex::Opcode>(op);
+    if (WritesFirstOperand(opcode)) {
+      ++write_count;
+      EXPECT_NE(dex::GetVerifyFlagsFromOpcode(opcode) &
+                    (dex::kVerifyRegA | dex::kVerifyRegAWide),
+                0u)
+          << dex::GetOpcodeName(opcode);
+    }
+  }
+  EXPECT_EQ(write_count, 167);
+
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_MOVE));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_MOVE_WIDE));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_MOVE_RESULT));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_CONST_4));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_NEW_INSTANCE));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_AGET));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_IGET_QUICK));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_ADD_INT_2ADDR));
+  EXPECT_TRUE(WritesFirstOperand(dex::OP_CONST_METHOD_TYPE));
+
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_NOP));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_RETURN));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_MONITOR_ENTER));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_MONITOR_EXIT));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_CHECK_CAST));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_FILLED_NEW_ARRAY));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_FILLED_NEW_ARRAY_RANGE));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_FILL_ARRAY_DATA));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_THROW));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_GOTO));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_PACKED_SWITCH));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_IF_EQ));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_APUT));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_IPUT));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_SPUT));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_IPUT_QUICK));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_IPUT_SHORT_QUICK));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_INVOKE_VIRTUAL));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_INVOKE_CUSTOM));
+  EXPECT_FALSE(WritesFirstOperand(dex::OP_UNUSED_3E));
+}
+
+TEST(CodeIrHelpersTest, WritesRegisterChecksOpcodeAndFirstOperand) {
+  EXPECT_FALSE(WritesRegister(nullptr, 0));
+
+  lir::VReg reg0(0);
+  lir::VReg reg1(1);
+  lir::Bytecode move;
+  move.opcode = dex::OP_MOVE;
+  move.operands = {&reg0, &reg1};
+  EXPECT_TRUE(WritesRegister(&move, 0));
+  EXPECT_FALSE(WritesRegister(&move, 1));
+  EXPECT_FALSE(WritesRegister(&move, -1));
+
+  lir::VRegPair pair(2);
+  lir::Bytecode const_wide;
+  const_wide.opcode = dex::OP_CONST_WIDE_16;
+  const_wide.operands = {&pair};
+  EXPECT_FALSE(WritesRegister(&const_wide, 0));
+  EXPECT_FALSE(WritesRegister(&const_wide, 1));
+  EXPECT_TRUE(WritesRegister(&const_wide, 2));
+  EXPECT_TRUE(WritesRegister(&const_wide, 3));
+  EXPECT_FALSE(WritesRegister(&const_wide, 4));
+
+  for (dex::Opcode op :
+       {dex::OP_CHECK_CAST, dex::OP_IF_EQZ, dex::OP_IPUT, dex::OP_THROW}) {
+    lir::Bytecode read_only;
+    read_only.opcode = op;
+    read_only.operands = {&reg0};
+    EXPECT_FALSE(WritesRegister(&read_only, 0)) << dex::GetOpcodeName(op);
+  }
+
+  lir::Bytecode empty;
+  empty.opcode = dex::OP_CONST_4;
+  EXPECT_FALSE(WritesRegister(&empty, 0));
+}
+
 }  // namespace coverage

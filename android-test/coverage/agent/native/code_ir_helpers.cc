@@ -19,6 +19,7 @@
 #include <cstdint>
 
 #include "slicer/code_ir.h"
+#include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 
 namespace coverage {
@@ -40,6 +41,51 @@ bool LineNumberTracker::Advance(const lir::Instruction* instr) {
   }
   current_line_ = static_cast<int32_t>(line->line);
   return true;
+}
+
+bool WritesFirstOperand(dex::Opcode opcode) {
+  if ((dex::GetVerifyFlagsFromOpcode(opcode) &
+       (dex::kVerifyRegA | dex::kVerifyRegAWide)) == 0) {
+    return false;
+  }
+  if (dex::GetFlagsFromOpcode(opcode) &
+      (dex::kBranch | dex::kSwitch | dex::kReturn)) {
+    return false;
+  }
+  switch (opcode) {
+    case dex::OP_MONITOR_ENTER:
+    case dex::OP_MONITOR_EXIT:
+    case dex::OP_CHECK_CAST:
+    case dex::OP_FILL_ARRAY_DATA:
+    case dex::OP_THROW:
+      return false;
+    default:
+      break;
+  }
+  // Stores read the register of their first operand.
+  return !(opcode >= dex::OP_APUT && opcode <= dex::OP_APUT_SHORT) &&
+         !(opcode >= dex::OP_IPUT && opcode <= dex::OP_IPUT_SHORT) &&
+         !(opcode >= dex::OP_SPUT && opcode <= dex::OP_SPUT_SHORT) &&
+         !(opcode >= dex::OP_IPUT_QUICK &&
+           opcode <= dex::OP_IPUT_OBJECT_QUICK) &&
+         !(opcode >= dex::OP_IPUT_BOOLEAN_QUICK &&
+           opcode <= dex::OP_IPUT_SHORT_QUICK);
+}
+
+bool WritesRegister(const lir::Bytecode* bytecode, int reg) {
+  if (bytecode == nullptr || reg < 0 || bytecode->operands.empty() ||
+      !WritesFirstOperand(bytecode->opcode)) {
+    return false;
+  }
+  const auto target = static_cast<dex::u4>(reg);
+  if (auto* vreg = dynamic_cast<const lir::VReg*>(bytecode->operands[0])) {
+    return vreg->reg == target;
+  }
+  if (auto* pair = dynamic_cast<const lir::VRegPair*>(bytecode->operands[0])) {
+    return pair->base_reg == target ||
+           (target > 0 && pair->base_reg == target - 1);
+  }
+  return false;
 }
 
 }  // namespace coverage
