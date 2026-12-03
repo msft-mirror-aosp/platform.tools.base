@@ -29,6 +29,7 @@
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 
 namespace coverage {
 
@@ -390,19 +391,6 @@ Jumps CollectJumps(lir::Instruction* instr) {
   return jumps;
 }
 
-// Returns true if `opcode` only reads the register of its first operand, as
-// branches, switches, returns, throws, monitors and stores do.
-bool OnlyReadsFirstOperand(dex::Opcode opcode) {
-  return (opcode >= dex::OP_RETURN && opcode <= dex::OP_RETURN_OBJECT) ||
-         opcode == dex::OP_MONITOR_ENTER || opcode == dex::OP_MONITOR_EXIT ||
-         opcode == dex::OP_FILL_ARRAY_DATA || opcode == dex::OP_THROW ||
-         IsSwitch(opcode) ||
-         (opcode >= dex::OP_IF_EQ && opcode <= dex::OP_IF_LEZ) ||
-         (opcode >= dex::OP_APUT && opcode <= dex::OP_APUT_SHORT) ||
-         (opcode >= dex::OP_IPUT && opcode <= dex::OP_IPUT_SHORT) ||
-         (opcode >= dex::OP_SPUT && opcode <= dex::OP_SPUT_SHORT);
-}
-
 // Returns true if register `reg` holds -1 whenever `bytecode` runs: on each
 // path to it, the last bytecode that writes `reg` loads -1 into it. D8 can load
 // -1 once for several switches of a method. Paths from the start of the method
@@ -453,8 +441,7 @@ bool HoldsMinusOne(lir::Bytecode* bytecode, int reg) {
         break;
       }
       before_label = false;
-      if (FirstOperandNames(previous, reg) &&
-          !OnlyReadsFirstOperand(previous->opcode)) {
+      if (WritesRegister(previous, reg)) {
         auto* value =
             IsIntConst(previous->opcode) && previous->operands.size() >= 2
                 ? dynamic_cast<lir::Const32*>(previous->operands[1])

@@ -28,6 +28,7 @@
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -116,22 +117,6 @@ bool IsGoto(dex::Opcode opcode) {
 
 bool IsMove(dex::Opcode opcode) {
   return opcode >= dex::OP_MOVE && opcode <= dex::OP_MOVE_OBJECT_16;
-}
-
-// Returns true if `bytecode` writes register `reg` with its first operand, a
-// register or a pair of registers.
-bool Writes(const lir::Bytecode* bytecode, int reg) {
-  if (bytecode->operands.empty()) {
-    return false;
-  }
-  if (auto* vreg = dynamic_cast<lir::VReg*>(bytecode->operands[0])) {
-    return static_cast<int>(vreg->reg) == reg;
-  }
-  if (auto* pair = dynamic_cast<lir::VRegPair*>(bytecode->operands[0])) {
-    return static_cast<int>(pair->base_reg) == reg ||
-           static_cast<int>(pair->base_reg) + 1 == reg;
-  }
-  return false;
 }
 
 // Returns true if `bytecode` loads 0, which is also null, into a register.
@@ -258,9 +243,9 @@ std::optional<Throw> MatchThrow(lir::Instruction* start) {
   // Returns true if `move` is one of the moves for other values that D8 can
   // put anywhere in the code, which write none of its registers.
   auto is_other_move = [&](const lir::Bytecode* move) {
-    return IsMove(move->opcode) && !Writes(move, exception) &&
+    return IsMove(move->opcode) && !WritesRegister(move, exception) &&
            std::none_of(nulls.begin(), nulls.end(),
-                        [move](int reg) { return Writes(move, reg); });
+                        [move](int reg) { return WritesRegister(move, reg); });
   };
   // Returns the bytecode of the code after `current`, past such moves.
   auto next = [&](lir::Bytecode* current) {

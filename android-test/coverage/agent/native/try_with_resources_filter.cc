@@ -32,6 +32,7 @@
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -119,35 +120,6 @@ bool IsGoto(dex::Opcode opcode) {
 // Returns true if `opcode` copies a value from one register to another.
 bool IsMove(dex::Opcode opcode) {
   return opcode >= dex::OP_MOVE && opcode <= dex::OP_MOVE_OBJECT_16;
-}
-
-// Returns true if `opcode` only reads the register of its first operand.
-bool OnlyReadsFirstOperand(dex::Opcode opcode) {
-  return (opcode >= dex::OP_RETURN && opcode <= dex::OP_RETURN_OBJECT) ||
-         opcode == dex::OP_MONITOR_ENTER || opcode == dex::OP_MONITOR_EXIT ||
-         opcode == dex::OP_CHECK_CAST || opcode == dex::OP_FILL_ARRAY_DATA ||
-         opcode == dex::OP_THROW || opcode == dex::OP_PACKED_SWITCH ||
-         opcode == dex::OP_SPARSE_SWITCH ||
-         (opcode >= dex::OP_IF_EQ && opcode <= dex::OP_IF_LEZ) ||
-         (opcode >= dex::OP_APUT && opcode <= dex::OP_APUT_SHORT) ||
-         (opcode >= dex::OP_IPUT && opcode <= dex::OP_IPUT_SHORT) ||
-         (opcode >= dex::OP_SPUT && opcode <= dex::OP_SPUT_SHORT);
-}
-
-// Returns true if `bytecode` writes register `reg` with its first operand, a
-// register or a pair of registers.
-bool Writes(const lir::Bytecode* bytecode, int reg) {
-  if (bytecode->operands.empty() || OnlyReadsFirstOperand(bytecode->opcode)) {
-    return false;
-  }
-  if (auto* vreg = dynamic_cast<const lir::VReg*>(bytecode->operands[0])) {
-    return static_cast<int>(vreg->reg) == reg;
-  }
-  if (auto* pair = dynamic_cast<const lir::VRegPair*>(bytecode->operands[0])) {
-    return static_cast<int>(pair->base_reg) == reg ||
-           static_cast<int>(pair->base_reg) + 1 == reg;
-  }
-  return false;
 }
 
 // Returns the register of operand `index` of `bytecode`, or -1.
@@ -666,7 +638,7 @@ void UpdateCopies(const lir::Bytecode* bytecode,
     return;
   }
   for (auto it = copies->begin(); it != copies->end();) {
-    it = Writes(bytecode, *it) ? copies->erase(it) : std::next(it);
+    it = WritesRegister(bytecode, *it) ? copies->erase(it) : std::next(it);
   }
 }
 
@@ -687,7 +659,7 @@ void AddClose(lir::Bytecode* check, lir::Bytecode* close,
     for (lir::Bytecode* previous = PreviousBytecode(close);
          previous != nullptr && LineOf(info, previous) == LineOf(info, close);
          previous = PreviousBytecode(previous)) {
-      if (Writes(previous, passed)) {
+      if (WritesRegister(previous, passed)) {
         if (LoadsZero(previous, passed)) {
           code->push_back(previous);
         }
@@ -736,7 +708,7 @@ void AddMergedExits(lir::Bytecode* check, lir::Bytecode* close,
 lir::Bytecode* AfterLastWrite(lir::Bytecode* bytecode, int reg) {
   for (lir::Bytecode* previous = PreviousBytecode(bytecode);
        previous != nullptr; previous = PreviousBytecode(previous)) {
-    if (Writes(previous, reg)) {
+    if (WritesRegister(previous, reg)) {
       return NextBytecode(previous);
     }
     bytecode = previous;
@@ -770,7 +742,8 @@ std::vector<lir::Bytecode*> BlockEntries(
   std::unordered_map<const lir::Bytecode*, std::vector<lir::Bytecode*>> sources;
   for (size_t i = 0; i < info.bytecodes.size(); ++i) {
     lir::Bytecode* bytecode = info.bytecodes[i];
-    if (in_handler.count(bytecode) > 0 || Writes(bytecode, handler.resource) ||
+    if (in_handler.count(bytecode) > 0 ||
+        WritesRegister(bytecode, handler.resource) ||
         LineOf(info, bytecode) < handler.line) {
       continue;
     }
@@ -1372,12 +1345,12 @@ lir::Bytecode* AfterCreation(
   size_t i = first;
   for (; i + 1 < bytecodes.size() && ProtectedBy(info, bytecodes[i], entry);
        ++i) {
-    if (Writes(bytecodes[i], resource)) {
+    if (WritesRegister(bytecodes[i], resource)) {
       start = bytecodes[i + 1];
     }
   }
   for (; i + 1 < bytecodes.size() && IsMove(bytecodes[i]->opcode); ++i) {
-    if (Writes(bytecodes[i], resource)) {
+    if (WritesRegister(bytecodes[i], resource)) {
       start = bytecodes[i + 1];
     }
   }

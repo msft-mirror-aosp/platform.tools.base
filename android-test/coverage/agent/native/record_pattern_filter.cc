@@ -26,6 +26,7 @@
 #include "slicer/code_ir.h"
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -95,22 +96,6 @@ int Register(const lir::Bytecode* bytecode, size_t index) {
   }
   auto* reg = dynamic_cast<const lir::VReg*>(bytecode->operands[index]);
   return reg == nullptr ? -1 : static_cast<int>(reg->reg);
-}
-
-// Returns true if `bytecode` writes register `reg` with its first operand, a
-// register or a pair of registers.
-bool Writes(const lir::Bytecode* bytecode, int reg) {
-  if (bytecode->operands.empty()) {
-    return false;
-  }
-  if (auto* vreg = dynamic_cast<const lir::VReg*>(bytecode->operands[0])) {
-    return static_cast<int>(vreg->reg) == reg;
-  }
-  if (auto* pair = dynamic_cast<const lir::VRegPair*>(bytecode->operands[0])) {
-    return static_cast<int>(pair->base_reg) == reg ||
-           static_cast<int>(pair->base_reg) + 1 == reg;
-  }
-  return false;
 }
 
 // Returns the registers that the invoke `bytecode` passes to its method.
@@ -216,13 +201,14 @@ std::vector<Range> MatchHandler(lir::Label* handler) {
   auto next = [&](lir::Bytecode* current) -> lir::Bytecode* {
     lir::Bytecode* following = NextInHandler(current, &walk);
     while (following != nullptr && IsMove(following->opcode)) {
-      if (Writes(following, exception) || Writes(following, message)) {
+      if (WritesRegister(following, exception) ||
+          WritesRegister(following, message)) {
         return nullptr;
       }
       bool copies_cause = IsObjectMove(following->opcode) &&
                           causes.count(Register(following, 1)) > 0;
       for (auto it = causes.begin(); it != causes.end();) {
-        it = Writes(following, *it) ? causes.erase(it) : std::next(it);
+        it = WritesRegister(following, *it) ? causes.erase(it) : std::next(it);
       }
       if (copies_cause) {
         causes.insert(Register(following, 0));

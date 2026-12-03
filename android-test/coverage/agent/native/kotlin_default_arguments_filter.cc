@@ -25,6 +25,7 @@
 #include "slicer/dex_bytecode.h"
 #include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
+#include "tools/base/android-test/coverage/agent/native/code_ir_helpers.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
 
 namespace coverage {
@@ -86,28 +87,6 @@ int Register(const lir::Bytecode* bytecode, size_t index) {
 bool IsPair(const lir::Bytecode* bytecode, size_t index) {
   return index < bytecode->operands.size() &&
          dynamic_cast<lir::VRegPair*>(bytecode->operands[index]) != nullptr;
-}
-
-// Returns true if `opcode` writes the register of its first operand.
-bool WritesFirstOperand(dex::Opcode opcode) {
-  if (dex::GetFlagsFromOpcode(opcode) &
-      (dex::kBranch | dex::kSwitch | dex::kReturn | dex::kInvoke)) {
-    return false;
-  }
-  switch (opcode) {
-    case dex::OP_NOP:
-    case dex::OP_MONITOR_ENTER:
-    case dex::OP_MONITOR_EXIT:
-    case dex::OP_FILL_ARRAY_DATA:
-    case dex::OP_THROW:
-      return false;
-    default:
-      break;
-  }
-  // Stores read the register of their first operand.
-  return !(opcode >= dex::OP_APUT && opcode <= dex::OP_APUT_SHORT) &&
-         !(opcode >= dex::OP_IPUT && opcode <= dex::OP_IPUT_SHORT) &&
-         !(opcode >= dex::OP_SPUT && opcode <= dex::OP_SPUT_SHORT);
 }
 
 // Returns the first bytecode at or after `instr`, skipping labels, debug
