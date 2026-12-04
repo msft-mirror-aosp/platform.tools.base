@@ -34,12 +34,16 @@ import org.jacoco.core.data.ExecutionDataStore
 import org.jacoco.core.data.ExecutionDataWriter
 import org.jacoco.core.data.SessionInfoStore
 import org.jacoco.core.instr.Instrumenter
+import org.jacoco.core.internal.data.CRC64
 import org.jacoco.core.runtime.LoggerRuntime
 import org.jacoco.core.runtime.RuntimeData
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Label
+import org.objectweb.asm.Opcodes
 import org.w3c.dom.Element
 
 class TestSuiteCoverageWorkActionTest {
@@ -256,6 +260,150 @@ class TestSuiteCoverageWorkActionTest {
     override fun run() {}
   }
 
+  @Test
+  fun reportAnalyzesTheClassesThatTheAgentDumped() {
+    // Tests that render previews run the tested classes after the renderer rewrote them: the coverage data is for the rewritten classes,
+    // which the agent dumped, and not for the classes on disk.
+    val classFolder = temporaryFolder.newFolder("classes")
+    File(classFolder, "com/example/app/Foo.class").apply { parentFile.mkdirs() }.writeBytes(fooClass(rewritten = false))
+    val rewrittenFoo = fooClass(rewritten = true)
+    val classDumpDir = temporaryFolder.newFolder("dump")
+    File(classDumpDir, "com/example/app/Foo.%016x.class".format(CRC64.classId(rewrittenFoo)))
+      .apply { parentFile.mkdirs() }
+      .writeBytes(rewrittenFoo)
+    val execFile = File(temporaryFolder.newFolder("host"), "test.exec")
+    runBar(rewrittenFoo, execFile)
+    val reportDir = temporaryFolder.newFolder("report")
+    val reportOfClassesOnDiskDir = temporaryFolder.newFolder("report_of_classes_on_disk")
+
+    coverageWorker(listOf(execFile), reportDir, classFolders = listOf(classFolder), classDumpDirs = listOf(classDumpDir)).execute()
+    coverageWorker(listOf(execFile), reportOfClassesOnDiskDir, classFolders = listOf(classFolder)).execute()
+
+    assertThat(barLineCounter(File(reportDir, "report.xml"))).isEqualTo("""<counter type="LINE" missed="0" covered="1"/>""")
+    // The coverage data does not match the class on disk.
+    assertThat(barLineCounter(File(reportOfClassesOnDiskDir, "report.xml"))).isEqualTo("""<counter type="LINE" missed="1" covered="0"/>""")
+  }
+
+  @Test
+  fun reportAnalyzesTheDumpedClassesAsKotlinClasses() {
+    // The renderer renames the kotlin package, the kotlin.Metadata annotation that marks Kotlin classes included.
+    val classFolder = temporaryFolder.newFolder("classes")
+    File(classFolder, "com/example/app/Foo.class")
+      .apply { parentFile.mkdirs() }
+      .writeBytes(fooClass(rewritten = false, inlinesFunction = true))
+    val rewrittenFoo = fooClass(rewritten = true, inlinesFunction = true)
+    val classDumpDir = temporaryFolder.newFolder("dump")
+    File(classDumpDir, "com/example/app/Foo.%016x.class".format(CRC64.classId(rewrittenFoo)))
+      .apply { parentFile.mkdirs() }
+      .writeBytes(rewrittenFoo)
+    val execFile = File(temporaryFolder.newFolder("host"), "test.exec")
+    runBar(rewrittenFoo, execFile)
+    val reportDir = temporaryFolder.newFolder("report")
+    val reportOfDumpedClassesAsTheyAreDir = temporaryFolder.newFolder("report_of_dumped_classes_as_they_are")
+
+    coverageWorker(listOf(execFile), reportDir, classFolders = listOf(classFolder), classDumpDirs = listOf(classDumpDir)).execute()
+    coverageWorker(listOf(execFile), reportOfDumpedClassesAsTheyAreDir, classFolders = listOf(classDumpDir)).execute()
+
+    // The coverage data matches the class with the kotlin package renamed back, and the line of the inlined function is left out.
+    assertThat(barLineCounter(File(reportDir, "report.xml"))).isEqualTo("""<counter type="LINE" missed="0" covered="1"/>""")
+    assertThat(File(reportDir, "report.xml").readText()).doesNotContain("""<line nr="$INLINED_LINE" """)
+    // JaCoCo does not see that the dumped class is a Kotlin class, so it reports the line of the inlined function.
+    assertThat(barLineCounter(File(reportOfDumpedClassesAsTheyAreDir, "report.xml")))
+      .isEqualTo("""<counter type="LINE" missed="0" covered="2"/>""")
+  }
+
+  @Test
+  fun reportSkipsCorruptDumpedClassWithoutAbortingOtherClasses() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    File(classFolder, "com/example/app/Foo.class").apply { parentFile.mkdirs() }.writeBytes(fooClass(rewritten = false))
+    File(classFolder, "com/example/app/Corrupt.class").apply { parentFile.mkdirs() }.writeBytes(fooClass(rewritten = false))
+    val rewrittenFoo = fooClass(rewritten = true)
+    val corruptBytes = byteArrayOf(0xCA.toByte(), 0xFE.toByte(), 0xBA.toByte())
+    val corruptId = CRC64.classId(corruptBytes)
+    val classDumpDir = temporaryFolder.newFolder("dump")
+    File(classDumpDir, "com/example/app/Foo.%016x.class".format(CRC64.classId(rewrittenFoo)))
+      .apply { parentFile.mkdirs() }
+      .writeBytes(rewrittenFoo)
+    File(classDumpDir, "com/example/app/Corrupt.%016x.class".format(corruptId)).apply { parentFile.mkdirs() }.writeBytes(corruptBytes)
+    val execFile = File(temporaryFolder.newFolder("host"), "test.exec")
+    runBar(rewrittenFoo, execFile)
+    // Append execution data for Corrupt so selectClassFilesFromDump selects the corrupt dump file.
+    val existingLoader = org.jacoco.core.tools.ExecFileLoader().apply { load(execFile) }
+    existingLoader.executionDataStore.put(org.jacoco.core.data.ExecutionData(corruptId, "com/example/app/Corrupt", booleanArrayOf(true)))
+    execFile.outputStream().use { out ->
+      val writer = ExecutionDataWriter(out)
+      existingLoader.sessionInfoStore.accept(writer)
+      existingLoader.executionDataStore.accept(writer)
+    }
+    val reportDir = temporaryFolder.newFolder("report")
+
+    coverageWorker(listOf(execFile), reportDir, classFolders = listOf(classFolder), classDumpDirs = listOf(classDumpDir)).execute()
+
+    assertThat(barLineCounter(File(reportDir, "report.xml"))).isEqualTo("""<counter type="LINE" missed="0" covered="1"/>""")
+  }
+
+  /**
+   * Returns the class file of `com.example.app.Foo`, with a static `bar()` method on line 3 of `Foo.kt`, as compiled or [rewritten] by the
+   * renderer. If [inlinesFunction], it is a Kotlin class, and `bar()` runs the body of an inlined function on [INLINED_LINE].
+   */
+  private fun fooClass(rewritten: Boolean, inlinesFunction: Boolean = false): ByteArray {
+    val writer = ClassWriter(ClassWriter.COMPUTE_MAXS)
+    writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "com/example/app/Foo", null, "java/lang/Object", null)
+    writer.visitSource("Foo.kt", if (inlinesFunction) FOO_SMAP else null)
+    if (inlinesFunction) {
+      writer.visitAnnotation(if (rewritten) "L_layoutlib_/_internal_/kotlin/Metadata;" else "Lkotlin/Metadata;", true).visitEnd()
+    }
+    val bar = writer.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "bar", "()V", null, null)
+    bar.visitCode()
+    if (rewritten) {
+      // What a rewrite could add, e.g. the call that tracks the classes that rendering uses.
+      bar.visitInsn(Opcodes.NOP)
+    }
+    if (inlinesFunction) {
+      val inlinedLine = Label()
+      bar.visitLabel(inlinedLine)
+      bar.visitLineNumber(INLINED_LINE, inlinedLine)
+      bar.visitInsn(Opcodes.NOP)
+    }
+    val line = Label()
+    bar.visitLabel(line)
+    bar.visitLineNumber(3, line)
+    bar.visitInsn(Opcodes.RETURN)
+    bar.visitMaxs(0, 0)
+    bar.visitEnd()
+    writer.visitEnd()
+    return writer.toByteArray()
+  }
+
+  /** Runs `Foo.bar()` of [classBytes] with JaCoCo, and writes the coverage data to [execFile]. */
+  private fun runBar(classBytes: ByteArray, execFile: File) {
+    val runtime = LoggerRuntime()
+    val instrumented = Instrumenter(runtime).instrument(classBytes, "Foo")
+    val runtimeData = RuntimeData()
+    runtime.startup(runtimeData)
+    try {
+      val classLoader =
+        object : ClassLoader(javaClass.classLoader) {
+          fun defineFoo(): Class<*> = defineClass("com.example.app.Foo", instrumented, 0, instrumented.size)
+        }
+      classLoader.defineFoo().getMethod("bar").invoke(null)
+      val executionData = ExecutionDataStore()
+      val sessionInfos = SessionInfoStore()
+      runtimeData.collect(executionData, sessionInfos, false)
+      execFile.outputStream().use { out ->
+        val writer = ExecutionDataWriter(out)
+        sessionInfos.accept(writer)
+        executionData.accept(writer)
+      }
+    } finally {
+      runtime.shutdown()
+    }
+  }
+
+  /** Returns the line counter of `Foo.bar()` in the XML [report]. */
+  private fun barLineCounter(report: File): String? =
+    Regex("""<method name="bar" desc="\(\)V" line="3">.*?(<counter type="LINE"[^>]*/>)""").find(report.readText())?.groupValues?.get(1)
+
   /** Returns a class folder with the class file of [COMPONENT], which Hilt generates the source of outside the source folders. */
   private fun componentClassFolder(): File {
     val classFolder = temporaryFolder.newFolder("classes")
@@ -354,6 +502,7 @@ class TestSuiteCoverageWorkActionTest {
     coverageFiles: List<File>,
     reportDir: File,
     classFolders: List<File> = emptyList(),
+    classDumpDirs: List<File> = emptyList(),
   ): TestSuiteCoverageWorkAction {
     val sourceFolder = File(temporaryFolder.root, "src/main/kotlin")
     File(sourceFolder, "com/example/app/Foo.kt")
@@ -365,6 +514,7 @@ class TestSuiteCoverageWorkActionTest {
           override val coverageFiles = project.files(coverageFiles)
           override val reportDir = project.objects.directoryProperty().apply { set(reportDir) }
           override val classFolders = project.files(classFolders)
+          override val classDumpDirs = project.files(classDumpDirs)
           override val sourceFolders = project.files(sourceFolder)
           override val reportName = project.objects.property(String::class.java).apply { set("debug") }
           override val projectName = project.objects.property(String::class.java).apply { set(":app") }
@@ -380,5 +530,27 @@ class TestSuiteCoverageWorkActionTest {
   private companion object {
     /** A class that Hilt generates the source of. */
     const val COMPONENT = "com/example/app/DaggerApp_HiltComponents_SingletonC"
+
+    /** The line of the body of an inlined function in a Kotlin class `Foo`: past the end of `Foo.kt`, as [FOO_SMAP] says. */
+    const val INLINED_LINE = 11
+
+    /** The SMAP of a Kotlin class `Foo` that inlines a function of `Inline.kt` on [INLINED_LINE]. `Foo.kt` has 5 lines. */
+    val FOO_SMAP =
+      """
+      SMAP
+      Foo.kt
+      Kotlin
+      *S Kotlin
+      *F
+      + 1 Foo.kt
+      com/example/app/Foo
+      + 2 Inline.kt
+      com/example/app/InlineKt
+      *L
+      1#1,5:1
+      7#2:$INLINED_LINE
+      *E
+      """
+        .trimIndent()
   }
 }

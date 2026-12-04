@@ -35,6 +35,9 @@ import java.io.OutputStream
 import org.gradle.api.logging.Logger
 import org.jacoco.core.analysis.Analyzer
 import org.jacoco.core.analysis.CoverageBuilder
+import org.jacoco.core.data.ExecutionData
+import org.jacoco.core.data.ExecutionDataStore
+import org.jacoco.core.internal.data.CRC64
 import org.jacoco.core.tools.ExecFileLoader
 import org.jacoco.report.DirectorySourceFileLocator
 import org.jacoco.report.FileMultiReportOutput
@@ -44,10 +47,13 @@ import org.jacoco.report.MultiSourceFileLocator
 import org.objectweb.asm.AnnotationVisitor
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Handle
 import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.Remapper
 
 /** Generates an on-the-fly coverage XML report. */
 @Throws(IOException::class)
@@ -403,6 +409,7 @@ internal fun generateReport(
   logger: Logger,
   reportTypes: List<ReportType> = listOf(ReportType.HTML, ReportType.XML),
   xmlReportName: String = "report",
+  classDumpDirs: Collection<File> = emptyList(),
 ) {
   // Load data
   val loader = ExecFileLoader()
@@ -411,6 +418,12 @@ internal fun generateReport(
   }
   val sessionInfoStore = loader.sessionInfoStore
   val executionDataStore = loader.executionDataStore
+  val selectedClassFiles =
+    if (classDumpDirs.isEmpty()) {
+      SelectedClassFiles(classFiles = classFolders.toList(), dumpedClassFiles = emptyList())
+    } else {
+      selectClassFilesFromDump(classFolders, classDumpDirs, executionDataStore)
+    }
 
   val output = FileMultiReportOutput(reportDir)
   var xmlReportOutput: OutputStream? = null
@@ -433,7 +446,10 @@ internal fun generateReport(
     visitor.visitInfo(sessionInfoStore.infos, executionDataStore.contents)
     val builder = CoverageBuilder()
     val analyzer = Analyzer(executionDataStore, builder)
-    analyzeAll(analyzer, classFolders)
+    analyzeAll(analyzer, selectedClassFiles.classFiles)
+    for (dumpedClassFile in selectedClassFiles.dumpedClassFiles) {
+      analyzeDumpedClass(analyzer, builder, dumpedClassFile, executionDataStore, logger)
+    }
     val locator = MultiSourceFileLocator(0)
     for (folder in sourceFolders) {
       locator.add(DirectorySourceFileLocator(folder, "UTF-8", tabWidth))
@@ -493,3 +509,175 @@ private fun analyze(analyzer: Analyzer, file: File, originalClassFolders: Collec
 
 /** Whether a file named [name] is a class file that the reports cover: R and Manifest classes are left out. */
 private fun isReportedClassFile(name: String): Boolean = name.endsWith(".class") && !isROrManifest(name.removeSuffix(".class"))
+
+/** The name of a class file dumped by the JaCoCo agent: `<class name>.<class id as 16 hex digits>.class`. */
+private val DUMPED_CLASS_FILE = Regex("""(.+)\.([0-9a-f]{16})\.class""")
+
+/** The class files selected by [selectClassFilesFromDump]: compiled files/jars on disk and dumped rewritten classes. */
+internal data class SelectedClassFiles(val classFiles: List<File>, val dumpedClassFiles: List<File>)
+
+/**
+ * Selects the class files to analyze when the coverage data was recorded for classes that were rewritten after they were compiled.
+ *
+ * Screenshot tests render previews in a classloader that rewrites the tested classes with ASM before it defines them. JaCoCo identifies a
+ * class by a checksum of the bytes that it instruments, so the coverage data matches the rewritten classes and not the ones on disk. The
+ * JaCoCo agent can dump the classes that it instruments into [classDumpDirs] (its `classdumpdir` option), in files named after the class
+ * and its id: `<class name>.<class id>.class`.
+ *
+ * For each class in the [classFolders] directories, this selects:
+ * - the dumped version of the class that [executionData] has hit probes for (`data.hasHits()`). When there are several (e.g. two
+ *   classloaders loaded the class), it selects the version with the most probes hit, breaking ties deterministically by class id and path,
+ *   as JaCoCo can only report one version of a class.
+ * - otherwise the class in [classFolders], so that an uncovered or unloaded class is reported from its compiled bytecode on disk rather
+ *   than left out or inflated by renderer transforms.
+ *
+ * Entries of [classFolders] that are not directories (e.g. jars) are kept as they are in [SelectedClassFiles.classFiles]. Dumped classes
+ * that are not in [classFolders] (e.g. test, library and renderer classes) are left out. The report analyzes
+ * [SelectedClassFiles.dumpedClassFiles] with [analyzeDumpedClass].
+ */
+internal fun selectClassFilesFromDump(
+  classFolders: Collection<File>,
+  classDumpDirs: Collection<File>,
+  executionData: ExecutionDataStore,
+): SelectedClassFiles {
+  val dumpedClasses: Map<String, List<Pair<Long, File>>> =
+    classDumpDirs
+      .filter { it.isDirectory }
+      .flatMap { dumpDir ->
+        dumpDir
+          .walkTopDown()
+          .filter { it.isFile }
+          .mapNotNull { file ->
+            DUMPED_CLASS_FILE.matchEntire(file.relativeTo(dumpDir).invariantSeparatorsPath)?.let { match ->
+              match.groupValues[1] to (java.lang.Long.parseUnsignedLong(match.groupValues[2], 16) to file)
+            }
+          }
+          .toList()
+      }
+      .groupBy({ it.first }, { it.second })
+
+  val classFiles = mutableListOf<File>()
+  val dumpedClassFiles = mutableListOf<File>()
+  val folderPaths = classFolders.map { it.toPath().normalize() }.toSet()
+  for (folder in classFolders) {
+    if (!folder.isDirectory) {
+      classFiles.add(folder)
+      continue
+    }
+    val folderPath = folder.toPath().normalize()
+    folder
+      .walkTopDown()
+      // A class folder nested in another one is handled on its own, its classes would get the wrong name here.
+      .onEnter {
+        val dirPath = it.toPath().normalize()
+        dirPath == folderPath || dirPath !in folderPaths
+      }
+      .filter { it.isFile && isReportedClassFile(it.name) }
+      .forEach { classFile ->
+        val className = classFile.relativeTo(folder).invariantSeparatorsPath.removeSuffix(".class")
+        val selectedDump =
+          dumpedClasses[className]
+            .orEmpty()
+            .mapNotNull { (id, dumpedFile) ->
+              executionData
+                .get(id)
+                ?.takeIf { it.name == className && it.hasHits() }
+                ?.let { data -> Triple(data.probes.count { hit -> hit }, id, dumpedFile) }
+            }
+            .maxWithOrNull(compareBy<Triple<Int, Long, File>>({ it.first }, { it.second }, { it.third.path }))
+            ?.third
+        if (selectedDump != null) {
+          dumpedClassFiles.add(selectedDump)
+        } else {
+          classFiles.add(classFile)
+        }
+      }
+  }
+  return SelectedClassFiles(classFiles = classFiles, dumpedClassFiles = dumpedClassFiles)
+}
+
+/**
+ * The package that the screenshot test renderer renames the `kotlin` and `kotlinx` packages to, as a prefix of internal names. It is
+ * `INTERNAL_PACKAGE` in `standalone-render/lib/src/com/android/tools/render/ClassLoaderConstants.kt`, which its `RepackageTransform`
+ * applies to the tested classes before it defines them.
+ */
+private const val RENDERER_INTERNAL_PACKAGE = "_layoutlib_/_internal_/"
+
+/**
+ * Analyzes [dumpedClassFile], a class that the JaCoCo agent dumped after the screenshot test renderer rewrote it (see
+ * [selectClassFilesFromDump]).
+ *
+ * The renderer renames the `kotlin` and `kotlinx` classes that the class uses into [RENDERER_INTERNAL_PACKAGE], its `kotlin.Metadata`
+ * annotation included. So JaCoCo would not recognize the class as Kotlin, and its Kotlin filters would not leave out the code that the
+ * Kotlin compiler generates, such as the lines of inlined functions, which are past the end of the source file. This renames those classes
+ * back before the analysis, and analyzes the renamed bytes with an isolated single-entry [ExecutionDataStore] holding a copy of the class's
+ * probes under the id of the renamed class: renaming classes does not change the probes of a class.
+ */
+@Throws(IOException::class)
+private fun analyzeDumpedClass(
+  analyzer: Analyzer,
+  builder: CoverageBuilder,
+  dumpedClassFile: File,
+  executionData: ExecutionDataStore,
+  logger: Logger,
+) {
+  val dumpedClass = dumpedClassFile.readBytes()
+  var renamed = false
+  val writer = ClassWriter(0)
+  try {
+    ClassReader(dumpedClass)
+      .accept(
+        ClassRemapper(
+          writer,
+          object : Remapper() {
+            override fun map(internalName: String): String {
+              if (!internalName.startsWith(RENDERER_INTERNAL_PACKAGE)) {
+                return internalName
+              }
+              renamed = true
+              return internalName.removePrefix(RENDERER_INTERNAL_PACKAGE)
+            }
+          },
+        ),
+        0,
+      )
+  } catch (e: IllegalArgumentException) {
+    // E.g. bytecode of a newer JDK version than AGP's ASM supports (with a newer custom jacocoVersion), or a corrupt dump.
+    analyzeDumpedClassFallback(analyzer, dumpedClass, dumpedClassFile, logger, e)
+    return
+  } catch (e: IndexOutOfBoundsException) {
+    // E.g. a truncated or corrupt class dump file.
+    analyzeDumpedClassFallback(analyzer, dumpedClass, dumpedClassFile, logger, e)
+    return
+  }
+  if (!renamed) {
+    // The class uses no renamed class, e.g. a test loaded it outside of the renderer.
+    analyzer.analyzeClass(dumpedClass, dumpedClassFile.absolutePath)
+    return
+  }
+  val renamedClass = writer.toByteArray()
+  val data = executionData.get(CRC64.classId(dumpedClass))
+  val renamedClassId = CRC64.classId(renamedClass)
+  val renamedStore =
+    ExecutionDataStore().apply {
+      if (data != null) {
+        put(ExecutionData(renamedClassId, data.name, data.probes.copyOf()))
+      }
+    }
+  Analyzer(renamedStore, builder).analyzeClass(renamedClass, dumpedClassFile.absolutePath)
+}
+
+private fun analyzeDumpedClassFallback(
+  analyzer: Analyzer,
+  dumpedClass: ByteArray,
+  dumpedClassFile: File,
+  logger: Logger,
+  cause: RuntimeException,
+) {
+  logger.warn("Unable to remap dumped class ${dumpedClassFile.absolutePath}; analyzing as-is", cause)
+  try {
+    analyzer.analyzeClass(dumpedClass, dumpedClassFile.absolutePath)
+  } catch (e: IOException) {
+    logger.warn("Skipping unreadable dumped class ${dumpedClassFile.absolutePath}", e)
+  }
+}

@@ -21,6 +21,7 @@ import com.android.build.api.testsuites.TestEngineInputProperty
 import com.android.build.api.variant.impl.BuiltArtifactsImpl
 import com.android.build.gradle.internal.BuildToolsExecutableInput
 import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction
+import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkParameters
 import com.android.build.gradle.internal.dsl.ManagedDevices
 import com.android.build.gradle.internal.fixtures.ProjectFactory
 import com.android.build.gradle.internal.resolveTargetDevices
@@ -41,10 +42,14 @@ import java.util.Properties
 import java.util.concurrent.ExecutionException
 import java.util.regex.Pattern
 import kotlin.test.assertFailsWith
+import org.gradle.api.Action
 import org.gradle.api.InvalidUserDataException
 import org.gradle.api.logging.Logger
 import org.gradle.api.tasks.VerificationException
 import org.gradle.process.CommandLineArgumentProvider
+import org.gradle.testfixtures.ProjectBuilder
+import org.gradle.testing.jacoco.plugins.JacocoPlugin
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.workers.WorkQueue
 import org.gradle.workers.WorkerExecutor
 import org.junit.Rule
@@ -752,6 +757,128 @@ class TestSuiteTestTaskTest {
       .isEqualTo("Extraction Failed -  [31mCould not resolve data directory via run-as.")
     log.writeText("WARNING: useTestStorageService is requested but TestStorageService is not installed on device.")
     assertThat(TestSuiteTestTask.extractCoverageWarningFromEngineLog(log)).contains("TestStorageService is not installed")
+  }
+
+  @Test
+  fun configureJacocoAgent_collectsHostCoverage_instrumentsClassesWithoutACodeSource() {
+    val jacoco = jacocoOfConfiguredTask(collectsHostCoverage = true)
+
+    assertThat(jacoco.isEnabled).isTrue()
+    // E.g. the tested classes that Robolectric defines.
+    assertThat(jacoco.isIncludeNoLocationClasses).isTrue()
+    assertThat(jacoco.excludes).containsExactly("jdk.internal.*")
+  }
+
+  @Test
+  fun configureJacocoAgent_collectsHostCoverage_keepsTheExcludesOfTheBuild() {
+    assertThat(jacocoOfConfiguredTask(collectsHostCoverage = true, excludes = listOf("com.example.Generated*")).excludes)
+      .containsExactly("com.example.Generated*", "jdk.internal.*")
+      .inOrder()
+    assertThat(jacocoOfConfiguredTask(collectsHostCoverage = true, excludes = listOf("jdk.internal.*", "com.example.Generated*")).excludes)
+      .containsExactly("jdk.internal.*", "com.example.Generated*")
+      .inOrder()
+  }
+
+  @Test
+  fun configureJacocoAgent_noHostCoverage_disablesTheAgent() {
+    val jacoco = jacocoOfConfiguredTask(collectsHostCoverage = false)
+
+    assertThat(jacoco.isEnabled).isFalse()
+    assertThat(jacoco.isIncludeNoLocationClasses).isFalse()
+    assertThat(jacoco.excludes).isEmpty()
+  }
+
+  @Test
+  fun configureJacocoAgent_deferredJacocoPlugin_configuresOnceApplied() {
+    val project = ProjectBuilder.builder().withProjectDir(folder.newFolder()).build()
+    val task = project.tasks.register("testSuite", TestSuiteTestTask::class.java)
+
+    TestSuiteTestTask.configureJacocoAgent(project, task, collectsHostCoverage = true)
+    project.pluginManager.apply(JacocoPlugin::class.java)
+
+    val jacoco = task.get().extensions.getByType(JacocoTaskExtension::class.java)
+    assertThat(jacoco.isEnabled).isTrue()
+    assertThat(jacoco.isIncludeNoLocationClasses).isTrue()
+    assertThat(jacoco.excludes).containsExactly("jdk.internal.*")
+  }
+
+  @Test
+  fun configureCoverageOfRenderedPreviews_wiresDumpDirLazilyAndTracksOverrides() {
+    for (applyPluginFirst in listOf(true, false)) {
+      val project = ProjectBuilder.builder().withProjectDir(folder.newFolder()).build()
+      if (applyPluginFirst) {
+        project.pluginManager.apply(JacocoPlugin::class.java)
+      }
+      val taskProvider = project.tasks.register("testScreenshot", TestSuiteTestTask::class.java)
+      val defaultDumpDir = project.layout.buildDirectory.dir("intermediates/test_suite_coverage_class_dump/default")
+
+      TestSuiteTestTask.configureCoverageOfRenderedPreviews(project, taskProvider, defaultDumpDir)
+      if (!applyPluginFirst) {
+        project.pluginManager.apply(JacocoPlugin::class.java)
+      }
+
+      val task = taskProvider.get()
+      val jacoco = task.extensions.getByType(JacocoTaskExtension::class.java)
+      assertThat(jacoco.classDumpDirectory.get().asFile).isEqualTo(defaultDumpDir.get().asFile)
+      assertThat(task.coverageClassDumpDir.get().asFile).isEqualTo(defaultDumpDir.get().asFile)
+
+      // A later build-script override on the JaCoCo extension stays in lockstep with coverageClassDumpDir.
+      val customDumpDir = folder.newFolder()
+      jacoco.classDumpDirectory.set(customDumpDir)
+      assertThat(task.coverageClassDumpDir.get().asFile).isEqualTo(customDumpDir)
+
+      // Direct mutation of coverageClassDumpDir is disallowed so jacoco.classDumpDirectory stays the single source of truth.
+      assertFailsWith<IllegalStateException> { task.coverageClassDumpDir.set(folder.newFolder()) }
+    }
+  }
+
+  @Test
+  fun executeTests_clearsStaleCoverageClassDumpDirAndForwardsToWorkAction() {
+    val reportDir = folder.newFolder("screenshotReport")
+    val coverageDir = folder.newFolder("screenshotCoverage")
+    val dumpDir = folder.newFolder("screenshotClassDump")
+    val staleDump =
+      File(dumpDir, "com/example/Stale.0000000000000001.class").apply {
+        parentFile.mkdirs()
+        writeText("stale")
+      }
+    val freshDump = File(dumpDir, "com/example/Fresh.0000000000000002.class")
+    val task = createConfiguredCoverageTask("testScreenshotSuiteDebugTest", coverageDir, reportDir)
+    task.rootProjectName.set("root")
+    task.rootProjectDir.set(folder.newFolder("rootProject"))
+    task.coverageClassDumpDir.set(dumpDir)
+    val workQueue = mock<WorkQueue>()
+    whenever(task.workerExecutor.classLoaderIsolation(any())).thenReturn(workQueue)
+    task.onRun = {
+      assertThat(staleDump.exists()).isFalse()
+      coverageDir.mkdirs()
+      coverageDir.resolve("testScreenshotSuiteDebugTest.exec").writeText("")
+      freshDump.parentFile.mkdirs()
+      freshDump.writeText("fresh")
+    }
+
+    task.executeTests()
+
+    val actionCaptor = argumentCaptor<Action<TestSuiteCoverageWorkParameters>>()
+    verify(workQueue).submit(any<Class<TestSuiteCoverageWorkAction>>(), actionCaptor.capture())
+    val params = ProjectFactory.project.objects.newInstance(TestSuiteCoverageWorkParameters::class.java)
+    actionCaptor.firstValue.execute(params)
+    assertThat(params.classDumpDirs.files).containsExactly(dumpDir)
+  }
+
+  /**
+   * Returns the JaCoCo extension of a test suite task, after the build set its [excludes] and [TestSuiteTestTask.configureJacocoAgent]
+   * configured it.
+   */
+  private fun jacocoOfConfiguredTask(collectsHostCoverage: Boolean, excludes: List<String> = emptyList()): JacocoTaskExtension {
+    val project = ProjectBuilder.builder().withProjectDir(folder.newFolder()).build()
+    project.pluginManager.apply(JacocoPlugin::class.java)
+    val task = project.tasks.register("testSuite", TestSuiteTestTask::class.java)
+    task.configure { it.extensions.getByType(JacocoTaskExtension::class.java).excludes = excludes.toMutableList() }
+
+    TestSuiteTestTask.configureJacocoAgent(project, task, collectsHostCoverage)
+
+    return task.get().extensions.getByType(JacocoTaskExtension::class.java)
   }
 
   private fun createConfiguredCoverageTask(taskName: String, coverageDir: File, reportDir: File): NoOpTestSuiteTestTask {

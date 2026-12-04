@@ -112,6 +112,7 @@ import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.ConfigurableFileTree
+import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
 import org.gradle.api.file.FileSystemLocation
@@ -292,6 +293,14 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
 
   @get:OutputDirectory @get:Optional abstract val coverageReportDir: DirectoryProperty
 
+  /**
+   * The directory where the JaCoCo agent dumps the classes that it instruments, for tests that render Compose previews (see
+   * [configureCoverageOfRenderedPreviews]). The coverage report analyzes the dumped version of the tested classes.
+   *
+   * Only the coverage report of this task reads it, so it is not an output: the JaCoCo extension of the task tracks it as local state.
+   */
+  @get:Internal abstract val coverageClassDumpDir: DirectoryProperty
+
   @get:Input @get:Optional abstract val hasDeviceTests: Property<Boolean>
 
   /** Android resource source directories of the tested variant, ordered from highest-priority overlay to main. */
@@ -344,6 +353,8 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     val testResultsDir = resultsDir.get().asFile
     PathUtils.deleteRecursivelyIfExists(testResultsDir.toPath())
     PathUtils.deleteRecursivelyIfExists(coverageDir.get().asFile.toPath())
+    // The agent adds the classes that it instruments to the dump of previous runs, whose coverage data is gone.
+    coverageClassDumpDir.orNull?.asFile?.let { PathUtils.deleteRecursivelyIfExists(it.toPath()) }
     junitAttachmentsDirectory.orNull?.asFile?.let { PathUtils.deleteRecursivelyIfExists(it.toPath()) }
     if (additionalTestOutputDir.isPresent) {
       PathUtils.deleteRecursivelyIfExists(additionalTestOutputDir.get().asFile.toPath())
@@ -786,6 +797,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
                   it.coverageFiles.setFrom(coverageFiles)
                   it.reportDir.set(coverageReportDir)
                   it.classFolders.setFrom(coverageClassDirectories)
+                  coverageClassDumpDir.orNull?.let { classDumpDir -> it.classDumpDirs.setFrom(classDumpDir) }
                   it.sourceFolders.setFrom(sourceFolders)
                   it.reportName.set(testedVariantName.get())
                   it.projectName.set(modulePath.get())
@@ -1916,12 +1928,52 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
      * every [Test] task of the project, test suite tasks included. The task is configured through [taskProvider] once the plugin is
      * applied, which runs after the plugin configured the task, whether the plugin is applied before or after the task is registered or
      * created.
+     *
+     * When the task collects host coverage, the agent also instruments the classes that have no code source, which it skips by default:
+     * Robolectric and the screenshot test renderer define the tested classes in their own classloaders, without a code source. It leaves
+     * out the classes that the JDK generates without a code source (e.g. serialization accessors), as instrumenting them breaks the test
+     * JVM.
      */
     internal fun configureJacocoAgent(project: Project, taskProvider: TaskProvider<out TestSuiteTestTask>, collectsHostCoverage: Boolean) {
       project.pluginManager.withPlugin("jacoco") {
-        taskProvider.configure { task -> task.extensions.getByType(JacocoTaskExtension::class.java).isEnabled = collectsHostCoverage }
+        taskProvider.configure { task ->
+          val jacoco = task.extensions.getByType(JacocoTaskExtension::class.java)
+          jacoco.isEnabled = collectsHostCoverage
+          if (collectsHostCoverage) {
+            jacoco.isIncludeNoLocationClasses = true
+            val excludes = jacoco.excludes.orEmpty()
+            if (JDK_INTERNAL_CLASSES !in excludes) {
+              jacoco.excludes = excludes + JDK_INTERNAL_CLASSES
+            }
+          }
+        }
       }
     }
+
+    /**
+     * Configures the agent of Gradle's JaCoCo plugin on the [taskProvider] task, which collects host coverage, for tests that render
+     * Compose previews, such as screenshot tests.
+     *
+     * The renderer defines the tested classes only after rewriting them with ASM, and the agent identifies a class by a checksum of the
+     * bytes that it instruments. So the agent dumps the classes that it instruments into [classDumpDir]: the coverage data is for the
+     * rewritten classes, so the coverage report analyzes those in place of the classes on disk (see `selectClassFilesFromDump`).
+     */
+    internal fun configureCoverageOfRenderedPreviews(
+      project: Project,
+      taskProvider: TaskProvider<out TestSuiteTestTask>,
+      classDumpDir: Provider<Directory>,
+    ) {
+      project.pluginManager.withPlugin("jacoco") {
+        taskProvider.configure { task ->
+          val jacoco = task.extensions.getByType(JacocoTaskExtension::class.java)
+          jacoco.classDumpDirectory.convention(classDumpDir)
+          task.coverageClassDumpDir.setDisallowChanges(jacoco.classDumpDirectory.locationOnly)
+        }
+      }
+    }
+
+    /** The classes that the JDK generates without a code source, which the JaCoCo agent must not instrument. */
+    private const val JDK_INTERNAL_CLASSES = "jdk.internal.*"
 
     fun configureCoverageAndMetadata(
       task: TestSuiteTestTask,

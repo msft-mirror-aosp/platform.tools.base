@@ -27,6 +27,8 @@ import com.google.protobuf.ByteString
 import java.io.File
 import java.util.BitSet
 import javax.xml.parsers.DocumentBuilderFactory
+import org.jacoco.core.data.ExecutionData
+import org.jacoco.core.data.ExecutionDataStore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -272,6 +274,129 @@ class CoverageUtilsTest {
     writer.visitEnd()
     File(folder, "$name.class").apply { parentFile.mkdirs() }.writeBytes(writer.toByteArray())
   }
+
+  @Test
+  fun selectClassFilesFromDumpSelectsTheDumpedVersionThatTheCoverageDataIsFor() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeFiles(classFolder, "com/example/Covered.class", "com/example/NeverLoaded.class", "com/example/R.class")
+    val dumpDir = temporaryFolder.newFolder("dump")
+    writeFiles(
+      dumpDir,
+      "com/example/Covered.00000000000000a1.class",
+      // A test class: not in the class folders.
+      "com/example/CoveredTest.00000000000000b1.class",
+      // A library class.
+      "androidx/compose/Text.00000000000000c1.class",
+    )
+    val executionData =
+      executionData(
+        ExecutionData(0xa1, "com/example/Covered", booleanArrayOf(true)),
+        ExecutionData(0xb1, "com/example/CoveredTest", booleanArrayOf(true)),
+        ExecutionData(0xc1, "androidx/compose/Text", booleanArrayOf(true)),
+      )
+
+    val selected = selectClassFilesFromDump(listOf(classFolder), listOf(dumpDir), executionData)
+    assertThat(selected.dumpedClassFiles).containsExactly(File(dumpDir, "com/example/Covered.00000000000000a1.class"))
+    // Reported as not covered, rather than left out.
+    assertThat(selected.classFiles).containsExactly(File(classFolder, "com/example/NeverLoaded.class"))
+  }
+
+  @Test
+  fun selectClassFilesFromDumpSelectsTheDumpedVersionWithTheMostProbesHit() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeFiles(classFolder, "com/example/Foo.class")
+    val dumpDir = temporaryFolder.newFolder("dump")
+    writeFiles(
+      dumpDir,
+      "com/example/Foo.0000000000000001.class",
+      "com/example/Foo.0000000000000002.class",
+      // Dumped by an earlier run: no coverage data.
+      "com/example/Foo.ffffffffffffffff.class",
+    )
+    val executionData =
+      executionData(
+        ExecutionData(1, "com/example/Foo", booleanArrayOf(true, false, false)),
+        ExecutionData(2, "com/example/Foo", booleanArrayOf(true, true, false)),
+      )
+
+    val selected = selectClassFilesFromDump(listOf(classFolder), listOf(dumpDir), executionData)
+    assertThat(selected.dumpedClassFiles).containsExactly(File(dumpDir, "com/example/Foo.0000000000000002.class"))
+    assertThat(selected.classFiles).isEmpty()
+  }
+
+  @Test
+  fun selectClassFilesFromDumpMatchesUnsignedHighBitClassIds() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeFiles(classFolder, "com/example/Foo.class")
+    val dumpDir = temporaryFolder.newFolder("dump")
+    writeFiles(dumpDir, "com/example/Foo.ffffffffffffffff.class")
+    val executionData = executionData(ExecutionData(-1L, "com/example/Foo", booleanArrayOf(true)))
+
+    val selected = selectClassFilesFromDump(listOf(classFolder), listOf(dumpDir), executionData)
+    assertThat(selected.dumpedClassFiles).containsExactly(File(dumpDir, "com/example/Foo.ffffffffffffffff.class"))
+    assertThat(selected.classFiles).isEmpty()
+  }
+
+  @Test
+  fun selectClassFilesFromDumpKeepsTheClassOnDiskWhenNoDumpedVersionHasHits() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeFiles(classFolder, "com/example/Foo.class", "com/example/LoadedWithoutHits.class")
+    val dumpDir = temporaryFolder.newFolder("dump")
+    writeFiles(
+      dumpDir,
+      "com/example/Foo.0000000000000001.class",
+      "com/example/Foo.class",
+      "com/example/LoadedWithoutHits.0000000000000002.class",
+    )
+    val executionData = executionData(ExecutionData(2, "com/example/LoadedWithoutHits", booleanArrayOf(false, false)))
+
+    val selected = selectClassFilesFromDump(listOf(classFolder), listOf(dumpDir), executionData)
+    assertThat(selected.dumpedClassFiles).isEmpty()
+    assertThat(selected.classFiles)
+      .containsExactly(File(classFolder, "com/example/Foo.class"), File(classFolder, "com/example/LoadedWithoutHits.class"))
+  }
+
+  @Test
+  fun selectClassFilesFromDumpBreaksEqualHitTiesDeterministically() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeFiles(classFolder, "com/example/Foo.class")
+    val dumpDirA = temporaryFolder.newFolder("dumpA")
+    val dumpDirB = temporaryFolder.newFolder("dumpB")
+    writeFiles(dumpDirA, "com/example/Foo.0000000000000001.class")
+    writeFiles(dumpDirB, "com/example/Foo.0000000000000002.class")
+    val executionData =
+      executionData(
+        ExecutionData(1, "com/example/Foo", booleanArrayOf(true, false)),
+        ExecutionData(2, "com/example/Foo", booleanArrayOf(false, true)),
+      )
+
+    val ab = selectClassFilesFromDump(listOf(classFolder), listOf(dumpDirA, dumpDirB), executionData)
+    val ba = selectClassFilesFromDump(listOf(classFolder), listOf(dumpDirB, dumpDirA), executionData)
+    assertThat(ab.dumpedClassFiles).containsExactly(File(dumpDirB, "com/example/Foo.0000000000000002.class"))
+    assertThat(ba.dumpedClassFiles).isEqualTo(ab.dumpedClassFiles)
+  }
+
+  @Test
+  fun selectClassFilesFromDumpNamesTheClassesOfANestedClassFolderRelativeToIt() {
+    val classFolder = temporaryFolder.newFolder("classes")
+    writeFiles(classFolder, "com/example/Foo.class")
+    val nestedClassFolder = File(classFolder, "nested")
+    writeFiles(nestedClassFolder, "com/example/Bar.class")
+    val jar = temporaryFolder.newFile("classes.jar")
+    val dumpDir = temporaryFolder.newFolder("dump")
+    writeFiles(dumpDir, "com/example/Bar.0000000000000001.class")
+
+    val selected =
+      selectClassFilesFromDump(
+        listOf(classFolder, nestedClassFolder, jar),
+        listOf(dumpDir),
+        executionData(ExecutionData(1, "com/example/Bar", booleanArrayOf(true))),
+      )
+    assertThat(selected.dumpedClassFiles).containsExactly(File(dumpDir, "com/example/Bar.0000000000000001.class"))
+    assertThat(selected.classFiles).containsExactly(File(classFolder, "com/example/Foo.class"), jar)
+  }
+
+  private fun executionData(vararg data: ExecutionData): ExecutionDataStore = ExecutionDataStore().apply { data.forEach { put(it) } }
 
   private fun writeFiles(folder: File, vararg paths: String) {
     for (path in paths) {

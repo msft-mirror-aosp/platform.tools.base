@@ -33,6 +33,9 @@ interface TestSuiteCoverageWorkParameters : WorkParameters {
   val coverageFiles: ConfigurableFileCollection
   val reportDir: DirectoryProperty
   val classFolders: ConfigurableFileCollection
+
+  /** Directories where the JaCoCo agent dumped the classes that it instrumented, if any (see [selectClassFilesFromDump]). */
+  val classDumpDirs: ConfigurableFileCollection
   val sourceFolders: ConfigurableFileCollection
   val reportName: Property<String>
 
@@ -68,6 +71,7 @@ abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkPar
             logger = logger,
             reportTypes = listOf(ReportType.XML),
             xmlReportName = xmlReportFileName,
+            classDumpDirs = parameters.classDumpDirs.files,
           )
         } else {
           writeOnDeviceXmlReport(jacocoFiles, onDeviceRuns, File(parameters.reportDir.asFile.get(), "${xmlReportFileName}.xml"), logger)
@@ -133,6 +137,7 @@ abstract class TestSuiteCoverageWorkAction : WorkAction<TestSuiteCoverageWorkPar
         logger = logger,
         reportTypes = listOf(ReportType.XML),
         xmlReportName = "jacoco",
+        classDumpDirs = parameters.classDumpDirs.files,
       )
       val onDeviceReport = File(reportsDir, "on-device.xml")
       generateOnTheFlyXml(onDeviceCoverage, onDeviceReport, reportName, sourceFolders, projectClasses, generatedCode)

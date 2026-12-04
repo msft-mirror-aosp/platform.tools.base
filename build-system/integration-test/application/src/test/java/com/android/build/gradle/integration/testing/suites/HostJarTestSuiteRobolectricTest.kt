@@ -53,7 +53,8 @@ private val testManifestAar: ByteArray =
 
 /**
  * Runs Robolectric tests in library and application host-jar test suites (`hostJar { enableAndroidResources = true }`) and in
- * `testDebugUnitTest`, verifying the test config, merged manifest overlay, manifest placeholders, resources, assets, and target SDK.
+ * `testDebugUnitTest`, verifying the test config, merged manifest overlay, manifest placeholders, resources, assets, target SDK, and code
+ * coverage.
  */
 class HostJarTestSuiteRobolectricTest {
 
@@ -114,6 +115,32 @@ class HostJarTestSuiteRobolectricTest {
     }
   }
 
+  @Test
+  fun hostJarSuiteWithCodeCoverageCoversTheClassesThatRobolectricLoads() {
+    val build = rule.build { androidApplication(":app") { android { testOptions.customSuites.named("robo") { it.codeCoverage = true } } } }
+    build.executor.run(":app:testDebugRoboJvmTestSuite")
+
+    // Robolectric defines the tested classes without a code source, which the JaCoCo agent skips by default.
+    val app = build.androidApplication()
+    val report = app.buildDir.resolve("reports/coverage/testSuites/robo/debug/jvm/report.xml").readText()
+    val greeterSource = app.resolve("src/main/java/com/example/app/Greeter.java").readText().lines()
+    val greetingLine = greeterSource.indexOfFirst { it.contains("return \"Hello, \"") } + 1
+    val defaultGreetingLine = greeterSource.indexOfFirst { it.contains("return \"Hello!\"") } + 1
+    assertThat(coveredInstructions(report, "Greeter.java", greetingLine))
+      .named("covered instructions on line $greetingLine")
+      .isGreaterThan(0)
+    assertThat(coveredInstructions(report, "Greeter.java", defaultGreetingLine))
+      .named("covered instructions on line $defaultGreetingLine")
+      .isEqualTo(0)
+  }
+
+  /** Returns the number of covered instructions on the line [line] of the source file [sourceFile] in the JaCoCo XML [report]. */
+  private fun coveredInstructions(report: String, sourceFile: String, line: Int): Int? {
+    val sourceFileReport =
+      Regex("""<sourcefile name="$sourceFile">.*?</sourcefile>""", RegexOption.DOT_MATCHES_ALL).find(report)?.value ?: return null
+    return Regex("""<line nr="$line" mi="\d+" ci="(\d+)"""").find(sourceFileReport)?.groupValues?.get(1)?.toInt()
+  }
+
   /**
    * Adds a `robo` host-jar suite and a `test` unit test running Robolectric against the module's string resource, asset, and target SDK,
    * with the suite test also verifying its manifest overlay and suite-only dependency manifest.
@@ -160,6 +187,23 @@ class HostJarTestSuiteRobolectricTest {
     files {
       add("src/main/res/values/strings.xml", "<resources><string name=\"label\">Label</string></resources>")
       add("src/main/assets/asset.txt", "Asset")
+      // Called by the suite test, so loaded by Robolectric.
+      add(
+        "src/main/java/${rPackage.replace('.', '/')}/Greeter.java",
+        """
+        package $rPackage;
+
+        public class Greeter {
+            public static String greet(String name) {
+                if (name.isEmpty()) {
+                    return "Hello!";
+                }
+                return "Hello, " + name + "!";
+            }
+        }
+        """
+          .trimIndent(),
+      )
       add(
         "src/robo/AndroidManifest.xml",
         """
@@ -220,6 +264,7 @@ class HostJarTestSuiteRobolectricTest {
         PackageManager packageManager = application.getPackageManager();
         assertEquals("$it", packageManager.getApplicationInfo(application.getPackageName(), PackageManager.GET_META_DATA).metaData.getString("com.example.SUITE_MARKER"));
         packageManager.getActivityInfo(new ComponentName(application, "$TEST_MANIFEST_ACTIVITY"), 0);
+        assertEquals("Hello, Robolectric!", $rPackage.Greeter.greet("Robolectric"));
         """
           .trimIndent()
           // Indents subsequent lines to align with the method body in the template below.
