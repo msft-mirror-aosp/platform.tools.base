@@ -332,7 +332,12 @@ public class ApkInstaller {
             case NoChanges:
                 return new DeltaInstallResult(DeltaInstallStatus.NO_CHANGES);
             case Invalid:
+                return new DeltaInstallResult(DeltaInstallStatus.CANNOT_GENERATE_DELTA);
             case SizeThresholdExceeded:
+                if (hasCustomMaxPatchSize) {
+                    logger.info("Patch size exceeds custom limit of %d", maxPatchSize);
+                    return new DeltaInstallResult(DeltaInstallStatus.CUSTOM_PATCH_SIZE_EXCEEDED);
+                }
                 return new DeltaInstallResult(DeltaInstallStatus.CANNOT_GENERATE_DELTA);
             case Ok:
                 break;
