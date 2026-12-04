@@ -55,9 +55,11 @@ internal object DefaultUiCheckExpander : UiCheckExpander {
   }
 }
 
-/** Whether these `@Preview` parameters render system UI, through `showSystemUi` or its `showDecoration` alias. */
-private fun Map<String, String>.showsSystemUi(): Boolean =
-  this[PARAM_SHOW_SYSTEM_UI].equals("true", ignoreCase = true) || this[PARAM_SHOW_DECORATION].equals("true", ignoreCase = true)
+/**
+ * Whether these `@Preview` parameters render system UI. Like `ComposePreviewElementConstruction`, `showDecoration` wins over `showSystemUi`
+ * when both are set.
+ */
+private fun Map<String, String>.showsSystemUi(): Boolean = (this[PARAM_SHOW_DECORATION] ?: this[PARAM_SHOW_SYSTEM_UI]).toBoolean()
 
 // `android.content.res.Configuration.uiMode` night-mode bitmask and values.
 private const val UI_MODE_NIGHT_MASK = 0x30

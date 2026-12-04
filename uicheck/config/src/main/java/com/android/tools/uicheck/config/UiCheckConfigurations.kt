@@ -26,13 +26,14 @@ import kotlin.math.roundToInt
  * screen sizes, font scales, and themes.
  *
  * Unlike Android Studio, the variations are selected by [UiCheckPreset], a variation that would render the same as the base preview is
- * skipped, and system UI adds a single `showSystemUi` render instead of two navigation and cutout variants.
+ * skipped, and system UI adds a single `showSystemUi` render instead of two navigation and cutout variants. Wear OS previews get Wear OS
+ * devices and font scales instead, and their base preview always renders with `showSystemUi`.
  */
 object UiCheckConfigurations {
 
   /**
    * Returns each of [baseScreenshots] followed by its variations for [preset]. Screenshots that are not Compose previews are returned
-   * without variations.
+   * without variations, and only Wear OS previews get Wear OS devices.
    */
   fun plan(
     baseScreenshots: List<PreviewScreenshot>,
@@ -40,13 +41,13 @@ object UiCheckConfigurations {
   ): List<PlannedPreview> = baseScreenshots.flatMap { expandPreviews(it, preset) }
 }
 
-/** Strategy for expanding a [ComposeScreenshot] into UI Check variations for one device family. */
+/** Strategy for expanding a [ComposeScreenshot] into UI Check variations for one device family (such as phones/tablets or Wear OS). */
 internal interface UiCheckExpander {
 
   /** Returns whether this expander handles [base]. */
   fun matches(base: ComposeScreenshot): Boolean
 
-  /** Returns the base preview to render before generating its variations. */
+  /** Returns the base preview to render (for example, enabling system UI on Wear OS). */
   fun basePreview(base: ComposeScreenshot): ComposeScreenshot = base
 
   /** Returns the [UiCheckPreset.DEFAULT] variations of [base] (after [basePreview]). */
@@ -92,15 +93,26 @@ internal fun ComposeScreenshot.withFontScale(scale: Float): PlannedPreview {
   return withVariation("font$percent", "Font scale $percent%", mapOf(PARAM_FONT_SCALE to scale.toString()))
 }
 
-/** Returns a [PlannedPreview] copying this screenshot with [overrides] applied and [idSuffix] appended to its preview ID. */
+/**
+ * Returns a [PlannedPreview] copying this screenshot with [overrides] applied and [idSuffix] appended to its preview ID. An override of
+ * `showSystemUi` also drops the `showDecoration` of this screenshot, which would win over it.
+ */
 internal fun ComposeScreenshot.withVariation(
   idSuffix: String,
   label: String,
   overrides: Map<String, String>,
-): PlannedPreview = PlannedPreview(copy(previewParams = previewParams + overrides, previewId = "${previewId}_$idSuffix"), label)
+): PlannedPreview =
+  PlannedPreview(
+    copy(previewParams = previewParams.withoutDecorationFor(overrides) + overrides, previewId = "${previewId}_$idSuffix"),
+    label,
+  )
+
+/** Returns these `@Preview` parameters without `showDecoration` when [overrides] sets `showSystemUi`, so the override takes effect. */
+private fun Map<String, String>.withoutDecorationFor(overrides: Map<String, String>): Map<String, String> =
+  if (PARAM_SHOW_SYSTEM_UI in overrides) this - PARAM_SHOW_DECORATION else this
 
 // Ordered from most specific device family to the fallback default expander.
-private val EXPANDERS: List<UiCheckExpander> = listOf(DefaultUiCheckExpander)
+private val EXPANDERS: List<UiCheckExpander> = listOf(WearUiCheckExpander, DefaultUiCheckExpander)
 
 // `@Preview` parameter keys.
 internal const val PARAM_DEVICE = "device"
@@ -109,5 +121,5 @@ internal const val PARAM_SHOW_SYSTEM_UI = "showSystemUi"
 internal const val PARAM_SHOW_DECORATION = "showDecoration"
 internal const val PARAM_UI_MODE = "uiMode"
 
-/** Reference device definition for UI Check device variations. */
+/** Reference device definition for UI Check window-size and Wear OS device variations. */
 internal data class DevicePreset(val idSuffix: String, val label: String, val spec: String)

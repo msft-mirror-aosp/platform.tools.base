@@ -18,13 +18,19 @@ package com.android.tools.uicheck.config
 
 /** Preset controlling which UI Check variations [UiCheckConfigurations.plan] adds to each preview. */
 enum class UiCheckPreset(val value: String) {
-  /** Base preview plus Medium Tablet and 200% font scale, each skipped when the preview sets its own device or font scale. */
+  /**
+   * Base preview plus Medium Tablet and 200% font scale, each skipped when the preview sets its own device or font scale. Wear OS previews
+   * get the 124% Wear OS font scale instead.
+   */
   DEFAULT("default"),
 
-  /** Base preview plus all UI Check variations (window sizes, font scales, light/dark theme, and system UI). */
+  /**
+   * Base preview plus all UI Check variations (window sizes, font scales, light/dark theme, and system UI). Wear OS previews get Wear OS
+   * devices and font scales instead.
+   */
   FULL("full"),
 
-  /** Base preview only, with no extra variation renders. */
+  /** Base preview only, with no extra variation renders. Wear OS previews still render with system UI, like in the other presets. */
   NONE("none");
 
   companion object {
