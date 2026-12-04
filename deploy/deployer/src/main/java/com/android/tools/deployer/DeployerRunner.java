@@ -273,7 +273,7 @@ public class DeployerRunner {
                         parameters.getInstallersPath(), adb, metrics.getDeployMetrics(), logger);
         ExecutorService service = Executors.newFixedThreadPool(5);
         TaskRunner runner = new TaskRunner(service);
-        DeployerOption deployerOption =
+        DeployerOption.Builder deployerOptionBuilder =
                 new DeployerOption.Builder()
                         .setUseOptimisticSwap(true)
                         .setUseOptimisticResourceSwap(true)
@@ -284,8 +284,12 @@ public class DeployerRunner {
                         .enableCoroutineDebugger(true)
                         .setAllowAssumeVerified(device.getVersion().isAtLeast(35))
                         .skipPostInstallTasks(parameters.getSkipPostInstallTasks())
-                        .useRootPushInstall(parameters.getUseRootPushInstall())
-                        .build();
+                        .useRootPushInstall(parameters.getUseRootPushInstall());
+        // Only override the default delta install patch size limit if one was given.
+        parameters
+                .getMaxDeltaPatchSizeBytes()
+                .ifPresent(deployerOptionBuilder::setMaxDeltaInstallPatchSize);
+        DeployerOption deployerOption = deployerOptionBuilder.build();
 
         final Deployer.Result deployResult;
         try {

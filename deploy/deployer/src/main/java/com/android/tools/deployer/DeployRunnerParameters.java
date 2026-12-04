@@ -17,6 +17,7 @@ package com.android.tools.deployer;
 
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
+import com.android.tools.deployer.common.PatchSetGenerator;
 import com.android.tools.deployer.model.component.ComponentType;
 import com.android.utils.StdLogger;
 
@@ -25,6 +26,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalInt;
 
 public class DeployRunnerParameters {
 
@@ -38,11 +40,18 @@ public class DeployRunnerParameters {
     }
 
     private final List<Command> commands = new ArrayList<>();
+    // Upper bound for --max-delta-patch-size-mb. Derived from the limit shared with DeployerOption
+    // (which clamps values from every caller, e.g. Studio flags), so both enforce the same cap.
+    private static final int BYTES_PER_MIB = 1024 * 1024;
+    static final int MAX_DELTA_PATCH_SIZE_MB =
+            PatchSetGenerator.MAX_ALLOWED_PATCHSET_SIZE / BYTES_PER_MIB;
     private boolean forceFullInstall = false;
     private boolean optimisticInstall = false;
     private boolean skipPostInstallTasks = false;
     private boolean useRootPushInstall = false;
     private boolean jdwpClientSupport = true;
+    // Empty means "use the default threshold" (see DeployerOption).
+    private OptionalInt maxDeltaPatchSizeBytes = OptionalInt.empty();
     private String installersPath = null;
     private String adbExecutablePath = null;
     private String targetUserId = null;
@@ -79,7 +88,11 @@ public class DeployRunnerParameters {
             useRootPushInstall = true;
         } else if (arg.startsWith("--no-jdwp-client-support")) {
             jdwpClientSupport = false;
-
+        } else if (arg.startsWith("--max-delta-patch-size-mb=")) {
+            maxDeltaPatchSizeBytes =
+                    OptionalInt.of(
+                            parseMaxDeltaPatchSizeMb(
+                                    arg.substring("--max-delta-patch-size-mb=".length())));
         } else if (arg.startsWith("--install-flags=")) {
             userInstallFlags = arg.substring("--install-flags=".length()).split(" +");
         } else if (arg.startsWith("--strategy=")) {
@@ -93,6 +106,21 @@ public class DeployRunnerParameters {
         } else {
             throw new RuntimeException("Unknown flag: '" + arg + "'");
         }
+    }
+
+    /** Parses a size in MiB (e.g. "200") and returns it in bytes. */
+    private static int parseMaxDeltaPatchSizeMb(String value) {
+        int mb;
+        try {
+            mb = Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            throw new RuntimeException("Invalid --max-delta-patch-size-mb: '" + value + "'");
+        }
+        if (mb <= 0 || mb > MAX_DELTA_PATCH_SIZE_MB) {
+            throw new RuntimeException(
+                    "--max-delta-patch-size-mb must be in [1, " + MAX_DELTA_PATCH_SIZE_MB + "]");
+        }
+        return mb * BYTES_PER_MIB;
     }
 
     private void parseCommand(String arg) {
@@ -182,6 +210,11 @@ public class DeployRunnerParameters {
 
     public boolean getJdwpClientSupport() {
         return jdwpClientSupport;
+    }
+
+    /** @return Max delta install patch size in bytes, or empty to use the default. */
+    public OptionalInt getMaxDeltaPatchSizeBytes() {
+        return maxDeltaPatchSizeBytes;
     }
 
     public StdLogger.Level getLogLevel() {
