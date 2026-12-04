@@ -19,7 +19,6 @@ import com.android.tools.deployer.model.Apk;
 import com.android.tools.deployer.model.ApkEntry;
 import com.android.tools.tracer.Trace;
 import com.android.utils.ILogger;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -64,8 +63,17 @@ public class PatchGenerator {
 
     private ILogger logger;
 
-    public PatchGenerator(ILogger logger) {
+    // Maximum number of dirty bytes allowed in a single apk patch.
+    private final int maxPatchSize;
+
+    /** @param maxPatchSize Maximum number of dirty bytes allowed. Must be positive. */
+    public PatchGenerator(ILogger logger, int maxPatchSize) {
+        if (maxPatchSize <= 0) {
+            throw new IllegalArgumentException(
+                    "maxPatchSize must be positive, got: " + maxPatchSize);
+        }
         this.logger = logger;
+        this.maxPatchSize = maxPatchSize;
     }
 
     /**
@@ -92,7 +100,7 @@ public class PatchGenerator {
             patchSize += dirtyArea.size();
         }
 
-        if (patchSize > PatchSetGenerator.MAX_PATCHSET_SIZE) {
+        if (patchSize > maxPatchSize) {
             return new Patch(Patch.Status.SizeThresholdExceeded);
         }
 

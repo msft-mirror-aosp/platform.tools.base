@@ -111,7 +111,8 @@ class RootPushApkInstaller {
                 .addAllPatchInstructions(patches)
                 .setPackageName(plan.getApp().getAppId());
 
-        if (request.getInstallInfo().getSerializedSize() > PatchSetGenerator.MAX_PATCHSET_SIZE) {
+        if (request.getInstallInfo().getSerializedSize()
+                > PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE) {
             logger.warning("RootPush: Patch too large");
             return false;
         }

@@ -20,7 +20,6 @@ import com.android.tools.deployer.model.Apk;
 import com.android.tools.idea.protobuf.ByteString;
 import com.android.utils.ILogger;
 import com.android.utils.Pair;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -30,23 +29,36 @@ import java.util.Map;
 
 public class PatchSetGenerator {
 
-    // Maximum patchset size that can be pushed to the device to attempt a
+    // Default maximum patchset size that can be pushed to the device to attempt a
     // delta push. This value was chosen based on how much RAM is likely to
     // be available on device as well as what percentage of a large app size
     // (80 MiB) it represent (50%).
-    public static final int MAX_PATCHSET_SIZE = 40 * 1024 * 1024; // 40 MiB
+    public static final int DEFAULT_MAX_PATCHSET_SIZE = 40 * 1024 * 1024; // 40 MiB
 
     private ILogger logger;
     private final WhenNoChanges whenNoChanges;
+    // Maximum size (per apk and cumulative across all apks) of the generated patches.
+    private final int maxPatchSetSize;
 
     public enum WhenNoChanges {
         GENERATE_PATCH_ANYWAY, // This results in an apk patch containing the CD/EOCD.
         GENERATE_EMPTY_PATCH,
     }
 
+    /** Uses the default limit of {@link #DEFAULT_MAX_PATCHSET_SIZE}. */
     public PatchSetGenerator(WhenNoChanges whenNoChanges, ILogger logger) {
+        this(whenNoChanges, logger, DEFAULT_MAX_PATCHSET_SIZE);
+    }
+
+    /** @param maxPatchSetSize Maximum patch size in bytes. Must be positive. */
+    public PatchSetGenerator(WhenNoChanges whenNoChanges, ILogger logger, int maxPatchSetSize) {
+        if (maxPatchSetSize <= 0) {
+            throw new IllegalArgumentException(
+                    "maxPatchSetSize must be positive, got: " + maxPatchSetSize);
+        }
         this.logger = logger;
         this.whenNoChanges = whenNoChanges;
+        this.maxPatchSetSize = maxPatchSetSize;
     }
 
     public PatchSet generateFromApks(List<Apk> localApks, List<Apk> remoteApks) {
@@ -117,7 +129,7 @@ public class PatchSetGenerator {
                 instruction = generateCleanPatch(remoteApk, localApk);
             } else {
                 PatchGenerator.Patch patch =
-                        new PatchGenerator(logger).generate(remoteApk, localApk);
+                        new PatchGenerator(logger, maxPatchSetSize).generate(remoteApk, localApk);
                 switch (patch.status) {
                     case SizeThresholdExceeded:
                         return PatchSet.SIZE_THRESHOLD_EXCEEDED;
@@ -134,8 +146,12 @@ public class PatchSetGenerator {
                                 patch.data);
             }
 
-            patchSizes += instruction.getInstructions().size() + instruction.getPatches().size();
-            if (patchSizes > MAX_PATCHSET_SIZE) {
+            // Widen to long before adding: with a caller-supplied maxPatchSetSize, the sum of the
+            // two int sizes can exceed Integer.MAX_VALUE and wrap negative, bypassing the check.
+            patchSizes +=
+                    (long) instruction.getInstructions().size()
+                            + instruction.getPatches().size();
+            if (patchSizes > maxPatchSetSize) {
                 return PatchSet.SIZE_THRESHOLD_EXCEEDED;
             }
 
@@ -163,7 +179,7 @@ public class PatchSetGenerator {
                 Deploy.PatchInstruction.newBuilder();
 
         PatchGenerator.Patch patch =
-                new PatchGenerator(logger).generateCleanPatch(remoteApk, localApk);
+                new PatchGenerator(logger, maxPatchSetSize).generateCleanPatch(remoteApk, localApk);
         patchInstructionBuilder.setSrcAbsolutePath(patch.sourcePath);
         patchInstructionBuilder.setDstFilesize(patch.destinationSize);
         return patchInstructionBuilder.build();

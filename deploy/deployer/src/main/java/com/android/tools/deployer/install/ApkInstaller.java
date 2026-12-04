@@ -364,7 +364,7 @@ public class ApkInstaller {
                         serializedSize, customDeltaInstallThreshold);
                 return new DeltaInstallResult(DeltaInstallStatus.CUSTOM_PATCH_SIZE_EXCEEDED);
             }
-        } else if (serializedSize > PatchSetGenerator.MAX_PATCHSET_SIZE) {
+        } else if (serializedSize > PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE) {
             logger.info(
                     "Total Patch Size %d exceeds default limit of %d",
                     serializedSize, DeltaInstallStatus.PATCH_SIZE_EXCEEDED);

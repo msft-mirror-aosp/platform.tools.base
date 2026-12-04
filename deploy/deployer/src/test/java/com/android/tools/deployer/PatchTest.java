@@ -16,7 +16,6 @@
 package com.android.tools.deployer;
 
 import static com.android.tools.deployer.common.PatchSet.Status.SizeThresholdExceeded;
-
 import static java.util.Collections.singletonList;
 
 import com.android.testutils.TestUtils;
@@ -30,18 +29,16 @@ import com.android.utils.NullLogger;
 import com.android.utils.PathUtils;
 import com.android.zipflinger.BytesSource;
 import com.android.zipflinger.ZipArchive;
-
-import org.junit.After;
-import org.junit.Assert;
-import org.junit.Before;
-import org.junit.Test;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.Deflater;
+import org.junit.After;
+import org.junit.Assert;
+import org.junit.Before;
+import org.junit.Test;
 
 public class PatchTest {
     private static final String BASE = "tools/base/deploy/deployer/src/test/resource/";
@@ -86,7 +83,7 @@ public class PatchTest {
         PatchSetGenerator patchSetGenerator =
                 new PatchSetGenerator(
                         PatchSetGenerator.WhenNoChanges.GENERATE_EMPTY_PATCH, new NullLogger());
-        int fileSize = PatchSetGenerator.MAX_PATCHSET_SIZE - 1;
+        int fileSize = PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE - 1;
         byte[] bytes = new byte[fileSize];
 
         Path remoteApk1 = tempDirectory.resolve("remoteApk1.apk");
@@ -117,9 +114,10 @@ public class PatchTest {
 
     @Test
     public void testPatchTooBig() throws IOException, ApkParserException {
-        PatchGenerator patchGenerator = new PatchGenerator(new NullLogger());
+        PatchGenerator patchGenerator =
+                new PatchGenerator(new NullLogger(), PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE);
 
-        int fileSize = PatchSetGenerator.MAX_PATCHSET_SIZE + 1;
+        int fileSize = PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE + 1;
 
         byte[] bytes = new byte[fileSize];
         Path remote = tempDirectory.resolve("local.apk");
@@ -144,6 +142,63 @@ public class PatchTest {
     }
 
     @Test
+    public void testCustomLimitUsedInsteadOfDefaultForSmallerPatchSet()
+            throws IOException, ApkParserException {
+        // The patch is far below the default limit, so only the supplied limit can reject it.
+        int fileSize = 1 << 20; // 1 MiB
+        PatchSetGenerator patchSetGenerator =
+                new PatchSetGenerator(
+                        PatchSetGenerator.WhenNoChanges.GENERATE_EMPTY_PATCH,
+                        new NullLogger(),
+                        fileSize / 2);
+
+        byte[] bytes = new byte[fileSize];
+        Path remote = tempDirectory.resolve("remote.apk");
+        createSimpleZip(remote, bytes, "f");
+
+        bytes[0] = 1;
+        Path local = tempDirectory.resolve("local.apk");
+        createSimpleZip(local, bytes, "f");
+
+        List<Apk> remoteApks =
+                ApkParser.parsePaths(singletonList(remote.toAbsolutePath().toString()));
+        List<Apk> localApks =
+                ApkParser.parsePaths(singletonList(local.toAbsolutePath().toString()));
+
+        PatchSet patchSet = patchSetGenerator.generateFromApks(remoteApks, localApks);
+        Assert.assertSame(
+                "Supplied limit was not used", SizeThresholdExceeded, patchSet.getStatus());
+    }
+
+    @Test
+    public void testCustomLimitUsedInsteadOfDefaultForBiggerPatchSet()
+            throws IOException, ApkParserException {
+        // The patch is above the default limit, so only the supplied limit can accept it.
+        int fileSize = PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE + 1;
+        PatchSetGenerator patchSetGenerator =
+                new PatchSetGenerator(
+                        PatchSetGenerator.WhenNoChanges.GENERATE_EMPTY_PATCH,
+                        new NullLogger(),
+                        PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE * 2);
+
+        byte[] bytes = new byte[fileSize];
+        Path remote = tempDirectory.resolve("remote.apk");
+        createSimpleZip(remote, bytes, "f");
+
+        bytes[0] = 1;
+        Path local = tempDirectory.resolve("local.apk");
+        createSimpleZip(local, bytes, "f");
+
+        List<Apk> remoteApks =
+                ApkParser.parsePaths(singletonList(remote.toAbsolutePath().toString()));
+        List<Apk> localApks =
+                ApkParser.parsePaths(singletonList(local.toAbsolutePath().toString()));
+
+        PatchSet patchSet = patchSetGenerator.generateFromApks(remoteApks, localApks);
+        Assert.assertSame("Supplied limit was not used", PatchSet.Status.Ok, patchSet.getStatus());
+    }
+
+    @Test
     public void testPatchWithVeryLargeArchive() throws IOException, ApkParserException {
 
         int fileSize = 1 << 20; // 1 MiB
@@ -164,7 +219,8 @@ public class PatchTest {
         Apk remoteApk = remoteApks.get(0);
         Apk localApk = localApks.get(0);
 
-        PatchGenerator patchGenerator = new PatchGenerator(new NullLogger());
+        PatchGenerator patchGenerator =
+                new PatchGenerator(new NullLogger(), PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE);
         PatchGenerator.Patch patch = patchGenerator.generate(localApk, remoteApk);
         Assert.assertSame(
                 "Large patch size not detected",
