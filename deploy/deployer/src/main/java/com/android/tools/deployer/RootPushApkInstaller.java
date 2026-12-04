@@ -43,11 +43,19 @@ class RootPushApkInstaller {
     private final AdbClient adb;
     private final Installer installer;
     private final ILogger logger;
+    private final int maxPatchSize;
 
-    public RootPushApkInstaller(AdbClient adb, Installer installer, ILogger logger) {
+    /** @param maxPatchSize Max patch size in bytes. Must be positive. */
+    public RootPushApkInstaller(
+            AdbClient adb, Installer installer, ILogger logger, int maxPatchSize) {
+        if (maxPatchSize <= 0) {
+            throw new IllegalArgumentException(
+                    "maxPatchSize must be positive, got: " + maxPatchSize);
+        }
         this.adb = adb;
         this.installer = installer;
         this.logger = logger;
+        this.maxPatchSize = maxPatchSize;
     }
 
     public boolean install(@NonNull DeploymentPlan plan) {
@@ -96,7 +104,10 @@ class RootPushApkInstaller {
                 Deploy.RootPushInstallRequest.newBuilder().setInstallDir(installDir);
 
         PatchSet patchSet =
-                new PatchSetGenerator(PatchSetGenerator.WhenNoChanges.GENERATE_EMPTY_PATCH, logger)
+                new PatchSetGenerator(
+                                PatchSetGenerator.WhenNoChanges.GENERATE_EMPTY_PATCH,
+                                logger,
+                                maxPatchSize)
                         .generateFromApks(plan.getApksForPackageManager(), dump.apks);
 
         if (patchSet.getStatus() == PatchSet.Status.NoChanges) {
@@ -111,8 +122,7 @@ class RootPushApkInstaller {
                 .addAllPatchInstructions(patches)
                 .setPackageName(plan.getApp().getAppId());
 
-        if (request.getInstallInfo().getSerializedSize()
-                > PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE) {
+        if (request.getInstallInfo().getSerializedSize() > maxPatchSize) {
             logger.warning("RootPush: Patch too large");
             return false;
         }

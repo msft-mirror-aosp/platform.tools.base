@@ -270,7 +270,12 @@ public class Deployer {
         Task<Boolean> installSuccess =
                 runner.create(
                         Tasks.ROOT_PUSH_INSTALL,
-                        new RootPushApkInstaller(adb, installer, logger)::install,
+                        new RootPushApkInstaller(
+                                        adb,
+                                        installer,
+                                        logger,
+                                        deployOptions.getEffectiveMaxDeltaInstallPatchSize())
+                                ::install,
                         runner.create(plan));
 
         TaskResult result = runner.run(canceller);

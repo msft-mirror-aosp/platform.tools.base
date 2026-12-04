@@ -315,12 +315,18 @@ public class ApkInstaller {
             builder.addOptions("-r");
         }
 
+        // The custom limit if set, otherwise the default. Applies to patch
+        // generation as well as the serialized request size check below.
+        int maxPatchSize = deployerOption.getEffectiveMaxDeltaInstallPatchSize();
+        boolean hasCustomMaxPatchSize = deployerOption.hasCustomMaxDeltaInstallPatchSize();
+
         PatchSet patchSet =
                 new PatchSetGenerator(
                                 installMode == InstallMode.DELTA_NO_SKIP
                                         ? PatchSetGenerator.WhenNoChanges.GENERATE_PATCH_ANYWAY
                                         : PatchSetGenerator.WhenNoChanges.GENERATE_EMPTY_PATCH,
-                                logger)
+                                logger,
+                                maxPatchSize)
                         .generateFromApks(localApks, dump.apks);
         switch (patchSet.getStatus()) {
             case NoChanges:
@@ -354,20 +360,16 @@ public class ApkInstaller {
         Deploy.InstallInfo info = builder.build();
 
         int serializedSize = info.getSerializedSize();
-        int customDeltaInstallThreshold = deployerOption.maxDeltaInstallPatchSize;
-        // Check the custom value if given. If there is no custom value given, check the
-        // default of PatchSetGenerator.
-        if (customDeltaInstallThreshold > 0) {
-            if (serializedSize > customDeltaInstallThreshold) {
+        if (serializedSize > maxPatchSize) {
+            if (hasCustomMaxPatchSize) {
                 logger.info(
                         "Total Patch Size %d exceeds custom limit of %d",
-                        serializedSize, customDeltaInstallThreshold);
+                        serializedSize, maxPatchSize);
                 return new DeltaInstallResult(DeltaInstallStatus.CUSTOM_PATCH_SIZE_EXCEEDED);
             }
-        } else if (serializedSize > PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE) {
             logger.info(
                     "Total Patch Size %d exceeds default limit of %d",
-                    serializedSize, DeltaInstallStatus.PATCH_SIZE_EXCEEDED);
+                    serializedSize, maxPatchSize);
             return new DeltaInstallResult(DeltaInstallStatus.PATCH_SIZE_EXCEEDED);
         }
 

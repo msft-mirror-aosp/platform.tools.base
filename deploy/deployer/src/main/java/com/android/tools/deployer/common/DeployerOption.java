@@ -52,7 +52,26 @@ public class DeployerOption {
         this.enableCoroutineDebugger = enableCoroutineDebugger;
         this.skipPostInstallTasks = skipPostInstallTasks;
         this.useRootPushInstall = useRootPushInstall;
-        this.maxDeltaInstallPatchSize = maxDeltaInstallPatchSize;
+        // Callers (e.g. Studio flags) may pass arbitrary values. Clamp to the upper bound so
+        // that size checks and request buffer allocations downstream cannot overflow an int.
+        this.maxDeltaInstallPatchSize =
+                Math.min(maxDeltaInstallPatchSize, PatchSetGenerator.MAX_ALLOWED_PATCHSET_SIZE);
+    }
+
+    /** @return Whether a custom (positive) max delta install patch size was set. */
+    public boolean hasCustomMaxDeltaInstallPatchSize() {
+        return maxDeltaInstallPatchSize > 0;
+    }
+
+    /**
+     * @return The max delta install patch size to enforce, in bytes: the custom value if set
+     *     (capped at {@link PatchSetGenerator#MAX_ALLOWED_PATCHSET_SIZE}), otherwise the default
+     *     (40 MiB).
+     */
+    public int getEffectiveMaxDeltaInstallPatchSize() {
+        return hasCustomMaxDeltaInstallPatchSize()
+                ? maxDeltaInstallPatchSize
+                : PatchSetGenerator.DEFAULT_MAX_PATCHSET_SIZE;
     }
 
     public static class Builder {

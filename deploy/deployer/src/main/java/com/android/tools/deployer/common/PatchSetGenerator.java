@@ -35,6 +35,12 @@ public class PatchSetGenerator {
     // (80 MiB) it represent (50%).
     public static final int DEFAULT_MAX_PATCHSET_SIZE = 40 * 1024 * 1024; // 40 MiB
 
+    /**
+     * Upper bound for any custom max patchset size. Keeps the serialized request size (and the
+     * buffers allocated to send it to the installer) well within signed int range.
+     */
+    public static final int MAX_ALLOWED_PATCHSET_SIZE = 1024 * 1024 * 1024; // 1 GiB
+
     private ILogger logger;
     private final WhenNoChanges whenNoChanges;
     // Maximum size (per apk and cumulative across all apks) of the generated patches.
@@ -149,8 +155,7 @@ public class PatchSetGenerator {
             // Widen to long before adding: with a caller-supplied maxPatchSetSize, the sum of the
             // two int sizes can exceed Integer.MAX_VALUE and wrap negative, bypassing the check.
             patchSizes +=
-                    (long) instruction.getInstructions().size()
-                            + instruction.getPatches().size();
+                    (long) instruction.getInstructions().size() + instruction.getPatches().size();
             if (patchSizes > maxPatchSetSize) {
                 return PatchSet.SIZE_THRESHOLD_EXCEEDED;
             }
