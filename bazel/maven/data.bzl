@@ -603,6 +603,7 @@ _CLASS_JARS = [
     "androidx.tracing:tracing-desktop:2.0.0",
     "androidx.tracing:tracing-perfetto-handshake:1.0.0-beta02",
     "androidx.tracing:tracing-wire:2.0.3",
+    "androidx.tracing:tracing-wire-desktop:2.0.0",
     "androidx.tv:tv-foundation:1.0.0-alpha07",
     "androidx.tv:tv-material:1.0.0-alpha07",
     "androidx.wear.compose:compose-material:1.2.1",
