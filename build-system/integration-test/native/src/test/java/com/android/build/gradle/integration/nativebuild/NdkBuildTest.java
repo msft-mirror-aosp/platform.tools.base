@@ -35,6 +35,7 @@ import com.android.build.gradle.integration.common.fixture.ModelBuilderV2.Native
 import com.android.build.gradle.integration.common.fixture.ModelContainerV2;
 import com.android.build.gradle.integration.common.fixture.app.HelloWorldJniApp;
 import com.android.build.gradle.integration.common.truth.TruthHelper;
+import com.android.build.gradle.integration.common.utils.NdkHelper;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
 import com.android.build.gradle.integration.common.utils.ZipHelper;
 import com.android.build.gradle.internal.core.Abi;
@@ -227,15 +228,17 @@ public class NdkBuildTest {
                         .findFirst()
                         .get();
         if (SdkConstants.CURRENT_PLATFORM == SdkConstants.PLATFORM_LINUX) {
+            String hostTag = NdkHelper.getLinuxHostTag(project.getAndroidNdkDir());
             assertThat(
                             dumpCompileCommandsJsonBin(
                                     debugX86Abi.getSourceFlagsFile(), fetchResult.getNormalizer()))
                     .isEqualTo(
                             "sourceFile: {PROJECT}/src/main/jni/hello-jni.c{F}\n"
-                                + "compiler:  "
-                                + " {ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang{F}\n"
-                                + "workingDir: {PROJECT}/{D}\n"
-                                + "flags:      [-target, aarch64-none-linux-android21]");
+                                    + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/"
+                                    + hostTag
+                                    + "/bin/clang{F}\n"
+                                    + "workingDir: {PROJECT}/{D}\n"
+                                    + "flags:      [-target, aarch64-none-linux-android21]");
         } else if (SdkConstants.CURRENT_PLATFORM == SdkConstants.PLATFORM_WINDOWS) {
             assertThat(
                             dumpCompileCommandsJsonBin(

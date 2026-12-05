@@ -30,16 +30,20 @@ import com.android.build.gradle.integration.common.fixture.ModelBuilderV2;
 import com.android.build.gradle.integration.common.fixture.ModelBuilderV2.NativeModuleParams;
 import com.android.build.gradle.integration.common.fixture.ModelContainerV2;
 import com.android.build.gradle.integration.common.fixture.app.HelloWorldJniApp;
+import com.android.build.gradle.integration.common.utils.NdkHelper;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
 import com.android.builder.model.v2.models.ndk.NativeAbi;
 import com.android.builder.model.v2.models.ndk.NativeVariant;
 import com.android.testutils.apk.Apk;
+
 import com.google.common.collect.ImmutableList;
 import com.google.common.truth.Truth;
-import java.io.IOException;
+
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+
+import java.io.IOException;
 
 /** Assemble tests for ndk-build with targets clause. */
 public class NdkBuildTargetsTest {
@@ -158,53 +162,78 @@ public class NdkBuildTargetsTest {
         Truth.assertThat(dump(fetchResult))
                 .isEqualTo(
                         "[:]\n"
-                                + "> NativeModule:\n"
-                                + "   - name                    = \"project\"\n"
-                                + "   > variants:\n"
-                                + "      > debug:\n"
-                                + "         > abis:\n"
-                                + "            - armeabi-v7a:\n"
-                                + "               - sourceFlagsFile                 = {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/compile_commands.json.bin{F}\n"
-                                + "               - symbolFolderIndexFile           = {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/symbol_folder_index.txt{F}\n"
-                                + "               - buildFileIndexFile              = {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/build_file_index.txt{F}\n"
-                                + "               - additionalProjectFilesIndexFile = {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/additional_project_files.txt{!}\n"
-                                + "            - x86:\n"
-                                + "               - sourceFlagsFile                 = {PROJECT}/build/.cxx/{DEBUG}/x86/compile_commands.json.bin{F}\n"
-                                + "               - symbolFolderIndexFile           = {PROJECT}/build/.cxx/{DEBUG}/x86/symbol_folder_index.txt{F}\n"
-                                + "               - buildFileIndexFile              = {PROJECT}/build/.cxx/{DEBUG}/x86/build_file_index.txt{F}\n"
-                                + "               - additionalProjectFilesIndexFile = {PROJECT}/build/.cxx/{DEBUG}/x86/additional_project_files.txt{!}\n"
-                                + "            - x86_64:\n"
-                                + "               - sourceFlagsFile                 = {PROJECT}/build/.cxx/{DEBUG}/x86_64/compile_commands.json.bin{F}\n"
-                                + "               - symbolFolderIndexFile           = {PROJECT}/build/.cxx/{DEBUG}/x86_64/symbol_folder_index.txt{F}\n"
-                                + "               - buildFileIndexFile              = {PROJECT}/build/.cxx/{DEBUG}/x86_64/build_file_index.txt{F}\n"
-                                + "               - additionalProjectFilesIndexFile = {PROJECT}/build/.cxx/{DEBUG}/x86_64/additional_project_files.txt{!}\n"
-                                + "         < abis\n"
-                                + "      < debug\n"
-                                + "      > release:\n"
-                                + "         > abis:\n"
-                                + "            - armeabi-v7a:\n"
-                                + "               - sourceFlagsFile                 = {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/compile_commands.json.bin{!}\n"
-                                + "               - symbolFolderIndexFile           = {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/symbol_folder_index.txt{!}\n"
-                                + "               - buildFileIndexFile              = {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/build_file_index.txt{!}\n"
-                                + "               - additionalProjectFilesIndexFile = {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/additional_project_files.txt{!}\n"
-                                + "            - x86:\n"
-                                + "               - sourceFlagsFile                 = {PROJECT}/build/.cxx/{RELEASE}/x86/compile_commands.json.bin{!}\n"
-                                + "               - symbolFolderIndexFile           = {PROJECT}/build/.cxx/{RELEASE}/x86/symbol_folder_index.txt{!}\n"
-                                + "               - buildFileIndexFile              = {PROJECT}/build/.cxx/{RELEASE}/x86/build_file_index.txt{!}\n"
-                                + "               - additionalProjectFilesIndexFile = {PROJECT}/build/.cxx/{RELEASE}/x86/additional_project_files.txt{!}\n"
-                                + "            - x86_64:\n"
-                                + "               - sourceFlagsFile                 = {PROJECT}/build/.cxx/{RELEASE}/x86_64/compile_commands.json.bin{!}\n"
-                                + "               - symbolFolderIndexFile           = {PROJECT}/build/.cxx/{RELEASE}/x86_64/symbol_folder_index.txt{!}\n"
-                                + "               - buildFileIndexFile              = {PROJECT}/build/.cxx/{RELEASE}/x86_64/build_file_index.txt{!}\n"
-                                + "               - additionalProjectFilesIndexFile = {PROJECT}/build/.cxx/{RELEASE}/x86_64/additional_project_files.txt{!}\n"
-                                + "         < abis\n"
-                                + "      < release\n"
-                                + "   < variants\n"
-                                + "   - nativeBuildSystem       = NDK_BUILD\n"
-                                + "   - ndkVersion              = \"{DEFAULT_NDK_VERSION}\"\n"
-                                + "   - defaultNdkVersion       = \"{DEFAULT_NDK_VERSION}\"\n"
-                                + "   - externalNativeBuildFile = {PROJECT}/src/main/cpp/Android.mk{F}\n"
-                                + "< NativeModule");
+                            + "> NativeModule:\n"
+                            + "   - name                    = \"project\"\n"
+                            + "   > variants:\n"
+                            + "      > debug:\n"
+                            + "         > abis:\n"
+                            + "            - armeabi-v7a:\n"
+                            + "               - sourceFlagsFile                 ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/compile_commands.json.bin{F}\n"
+                            + "               - symbolFolderIndexFile           ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/symbol_folder_index.txt{F}\n"
+                            + "               - buildFileIndexFile              ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/build_file_index.txt{F}\n"
+                            + "               - additionalProjectFilesIndexFile ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/armeabi-v7a/additional_project_files.txt{!}\n"
+                            + "            - x86:\n"
+                            + "               - sourceFlagsFile                 ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86/compile_commands.json.bin{F}\n"
+                            + "               - symbolFolderIndexFile           ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86/symbol_folder_index.txt{F}\n"
+                            + "               - buildFileIndexFile              ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86/build_file_index.txt{F}\n"
+                            + "               - additionalProjectFilesIndexFile ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86/additional_project_files.txt{!}\n"
+                            + "            - x86_64:\n"
+                            + "               - sourceFlagsFile                 ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86_64/compile_commands.json.bin{F}\n"
+                            + "               - symbolFolderIndexFile           ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86_64/symbol_folder_index.txt{F}\n"
+                            + "               - buildFileIndexFile              ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86_64/build_file_index.txt{F}\n"
+                            + "               - additionalProjectFilesIndexFile ="
+                            + " {PROJECT}/build/.cxx/{DEBUG}/x86_64/additional_project_files.txt{!}\n"
+                            + "         < abis\n"
+                            + "      < debug\n"
+                            + "      > release:\n"
+                            + "         > abis:\n"
+                            + "            - armeabi-v7a:\n"
+                            + "               - sourceFlagsFile                 ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/compile_commands.json.bin{!}\n"
+                            + "               - symbolFolderIndexFile           ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/symbol_folder_index.txt{!}\n"
+                            + "               - buildFileIndexFile              ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/build_file_index.txt{!}\n"
+                            + "               - additionalProjectFilesIndexFile ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/armeabi-v7a/additional_project_files.txt{!}\n"
+                            + "            - x86:\n"
+                            + "               - sourceFlagsFile                 ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86/compile_commands.json.bin{!}\n"
+                            + "               - symbolFolderIndexFile           ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86/symbol_folder_index.txt{!}\n"
+                            + "               - buildFileIndexFile              ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86/build_file_index.txt{!}\n"
+                            + "               - additionalProjectFilesIndexFile ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86/additional_project_files.txt{!}\n"
+                            + "            - x86_64:\n"
+                            + "               - sourceFlagsFile                 ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86_64/compile_commands.json.bin{!}\n"
+                            + "               - symbolFolderIndexFile           ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86_64/symbol_folder_index.txt{!}\n"
+                            + "               - buildFileIndexFile              ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86_64/build_file_index.txt{!}\n"
+                            + "               - additionalProjectFilesIndexFile ="
+                            + " {PROJECT}/build/.cxx/{RELEASE}/x86_64/additional_project_files.txt{!}\n"
+                            + "         < abis\n"
+                            + "      < release\n"
+                            + "   < variants\n"
+                            + "   - nativeBuildSystem       = NDK_BUILD\n"
+                            + "   - ndkVersion              = \"{DEFAULT_NDK_VERSION}\"\n"
+                            + "   - defaultNdkVersion       = \"{DEFAULT_NDK_VERSION}\"\n"
+                            + "   - externalNativeBuildFile ="
+                            + " {PROJECT}/src/main/cpp/Android.mk{F}\n"
+                            + "< NativeModule");
         NativeVariant debugVariant =
                 fetchResult.getContainer().getSingleNativeModule().getVariants().stream()
                         .filter(variant -> variant.getName().equals("debug"))
@@ -216,19 +245,27 @@ public class NdkBuildTargetsTest {
                         .findFirst()
                         .get();
         if (SdkConstants.CURRENT_PLATFORM == SdkConstants.PLATFORM_LINUX) {
+            String hostTag = NdkHelper.getLinuxHostTag(project.getAndroidNdkDir());
             assertThat(
                             dumpCompileCommandsJsonBin(
                                     debugX86Abi.getSourceFlagsFile(), fetchResult.getNormalizer()))
                     .isEqualTo(
                             ("sourceFile: {PROJECT}/src/main/cpp/library1/library1.cpp{F}\n"
-                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++{F}\n"
+                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/"
+                                            + hostTag
+                                            + "/bin/clang++{F}\n"
                                             + "workingDir: {PROJECT}/{D}\n"
-                                            + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]\n"
+                                            + "flags:      [-target,"
+                                            + " i686-none-linux-android{MIN_PLATFORM}]\n"
                                             + "\n"
-                                            + "sourceFile: {PROJECT}/src/main/cpp/library2/library2.cpp{F}\n"
-                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++{F}\n"
+                                            + "sourceFile:"
+                                            + " {PROJECT}/src/main/cpp/library2/library2.cpp{F}\n"
+                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/"
+                                            + hostTag
+                                            + "/bin/clang++{F}\n"
                                             + "workingDir: {PROJECT}/{D}\n"
-                                            + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]")
+                                            + "flags:      [-target,"
+                                            + " i686-none-linux-android{MIN_PLATFORM}]")
                                     .replace("{MIN_PLATFORM}", minPlatform));
         } else if (SdkConstants.CURRENT_PLATFORM == SdkConstants.PLATFORM_DARWIN) {
             String dump =
@@ -237,14 +274,16 @@ public class NdkBuildTargetsTest {
             assertThat(dump)
                     .isEqualTo(
                             ("sourceFile: {PROJECT}/src/main/cpp/library1/library1.cpp{F}\n"
-                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++{F}\n"
-                                            + "workingDir: {PROJECT}/{D}\n"
-                                            + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]\n"
-                                            + "\n"
-                                            + "sourceFile: {PROJECT}/src/main/cpp/library2/library2.cpp{F}\n"
-                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++{F}\n"
-                                            + "workingDir: {PROJECT}/{D}\n"
-                                            + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]")
+                                 + "compiler:  "
+                                 + " {ANDROID_NDK}/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++{F}\n"
+                                 + "workingDir: {PROJECT}/{D}\n"
+                                 + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]\n"
+                                 + "\n"
+                                 + "sourceFile: {PROJECT}/src/main/cpp/library2/library2.cpp{F}\n"
+                                 + "compiler:  "
+                                 + " {ANDROID_NDK}/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang++{F}\n"
+                                 + "workingDir: {PROJECT}/{D}\n"
+                                 + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]")
                                     .replace("{MIN_PLATFORM}", minPlatform));
         } else if (SdkConstants.CURRENT_PLATFORM == SdkConstants.PLATFORM_WINDOWS) {
             assertThat(
@@ -252,14 +291,16 @@ public class NdkBuildTargetsTest {
                                     debugX86Abi.getSourceFlagsFile(), fetchResult.getNormalizer()))
                     .isEqualTo(
                             ("sourceFile: {PROJECT}/src/main/cpp/library1/library1.cpp{F}\n"
-                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe{F}\n"
-                                            + "workingDir: {PROJECT}/{D}\n"
-                                            + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]\n"
-                                            + "\n"
-                                            + "sourceFile: {PROJECT}/src/main/cpp/library2/library2.cpp{F}\n"
-                                            + "compiler:   {ANDROID_NDK}/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe{F}\n"
-                                            + "workingDir: {PROJECT}/{D}\n"
-                                            + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]")
+                                 + "compiler:  "
+                                 + " {ANDROID_NDK}/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe{F}\n"
+                                 + "workingDir: {PROJECT}/{D}\n"
+                                 + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]\n"
+                                 + "\n"
+                                 + "sourceFile: {PROJECT}/src/main/cpp/library2/library2.cpp{F}\n"
+                                 + "compiler:  "
+                                 + " {ANDROID_NDK}/toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe{F}\n"
+                                 + "workingDir: {PROJECT}/{D}\n"
+                                 + "flags:      [-target, i686-none-linux-android{MIN_PLATFORM}]")
                                     .replace("{MIN_PLATFORM}", minPlatform));
         }
     }

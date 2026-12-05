@@ -148,7 +148,7 @@ class V2NativeModelTest(private val cmakeVersion: String) : ModelComparator() {
         PLATFORM_DARWIN -> translated.replace("darwin-x86_64", "{HOST_PLATFORM}")
         PLATFORM_WINDOWS ->
           translated.replace("windows-x86_64", "{HOST_PLATFORM}").replace("clang++.exe", "clang++").replace("clang.exe", "clang")
-        PLATFORM_LINUX -> translated.replace("linux-x86_64", "{HOST_PLATFORM}")
+        PLATFORM_LINUX -> translated.replace("linux-x86_64", "{HOST_PLATFORM}").replace("linux-arm64", "{HOST_PLATFORM}")
         else -> error(CURRENT_PLATFORM)
       }.replace("-O0, ", "") // -O0 was removed some time after r21
     val minPlatform = abi.variant.module.ndkMinPlatform

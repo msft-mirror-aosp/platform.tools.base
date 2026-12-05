@@ -16,11 +16,11 @@
 
 package com.android.build.gradle.integration.nativebuild
 
-import com.android.SdkConstants
 import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.fixture.GradleTestProject.Companion.DEFAULT_NDK_SIDE_BY_SIDE_VERSION
 import com.android.build.gradle.integration.common.truth.TruthHelper.assertThat
 import com.android.build.gradle.internal.cxx.configure.CMakeVersion
+import com.android.builder.internal.compiler.ShaderProcessor
 import com.android.utils.FileUtils
 import java.io.File
 import java.nio.file.Files
@@ -73,21 +73,6 @@ class ShaderCompileTest {
     result.assertErrorContains("Custom `glslc.dir` location must point to existing directory with")
   }
 
-  private fun getGlslcFolder(): String {
-    var glslcRootFolder = File(project.androidNdkDir, SdkConstants.FD_SHADER_TOOLS)
-    when (SdkConstants.currentPlatform()) {
-      SdkConstants.PLATFORM_DARWIN -> glslcRootFolder = File(glslcRootFolder, "darwin-x86_64")
-      SdkConstants.PLATFORM_WINDOWS -> {
-        // try 64 bit first
-        glslcRootFolder = File(glslcRootFolder, "windows-x86_64")
-        if (!glslcRootFolder.isDirectory()) {
-          // try 32 bit next
-          glslcRootFolder = File(glslcRootFolder, "windows")
-        }
-      }
-
-      SdkConstants.PLATFORM_LINUX -> glslcRootFolder = File(glslcRootFolder, "linux-x86_64")
-    }
-    return FileUtils.toSystemIndependentPath(glslcRootFolder.absolutePath)
-  }
+  private fun getGlslcFolder(): String =
+    FileUtils.toSystemIndependentPath(ShaderProcessor.getGlslcLocation(project.androidNdkDir, null).parentFile.absolutePath)
 }

@@ -21,6 +21,8 @@ import com.android.annotations.NonNull;
 import com.android.build.gradle.integration.common.fixture.GradleTestProject;
 import com.android.build.gradle.internal.ndk.DefaultNdkInfo;
 import com.android.build.gradle.internal.ndk.NdkInfo;
+import com.android.build.gradle.internal.ndk.NdkR25Info;
+
 import java.io.File;
 import java.util.Collection;
 
@@ -43,5 +45,11 @@ public class NdkHelper {
     public static Collection<String> getAbiList(GradleTestProject project) {
         NdkInfo info = getNdkInfo(project);
         return info.getDefaultAbis();
+    }
+
+    @NonNull
+    public static String getLinuxHostTag(@NonNull File ndkDir) {
+        return NdkR25Info.resolveHostTag(
+                ndkDir, SdkConstants.PLATFORM_LINUX, System.getProperty("os.arch"));
     }
 }
