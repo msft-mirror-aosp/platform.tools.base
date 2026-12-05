@@ -22,7 +22,10 @@ import static org.junit.Assume.assumeFalse;
 
 import com.android.SdkConstants;
 import com.android.annotations.NonNull;
+import com.android.annotations.Nullable;
 import com.android.annotations.concurrency.GuardedBy;
+import com.android.utils.CpuArchitecture;
+import com.android.utils.CpuArchitectureKt;
 import com.android.utils.FileUtils;
 import com.android.utils.PathUtils;
 
@@ -443,14 +446,22 @@ public class TestUtils {
     /** Returns the checked in AAPT2 binary that is shipped with the gradle plugin. */
     @NonNull
     public static Path getAapt2() {
-        OsType osType = OsType.getHostOs();
+        String hostDir = getAapt2HostDir(OsType.getHostOs(), System.getProperty("os.arch"));
+        return resolveWorkspacePath(
+                "prebuilts/tools/common/aapt/" + hostDir + "/" + SdkConstants.FN_AAPT2);
+    }
+
+    @NonNull
+    static String getAapt2HostDir(@NonNull OsType osType, @Nullable String osArch) {
         if (osType == OsType.UNKNOWN) {
             throw new IllegalStateException(
                     "AAPT2 not supported on unknown platform: " + OsType.getOsName());
         }
-        String hostDir = osType.getFolderName();
-        return resolveWorkspacePath(
-                "prebuilts/tools/common/aapt/" + hostDir + "/" + SdkConstants.FN_AAPT2);
+        if (osType == OsType.LINUX
+                && CpuArchitectureKt.architectureFromString(osArch) == CpuArchitecture.ARM) {
+            return "linux_arm64";
+        }
+        return osType.getFolderName();
     }
 
     @NonNull
@@ -522,47 +533,57 @@ public class TestUtils {
 
     @NonNull
     public static Path getJava11Jdk() {
-        String hostDir = getJdkHostDir();
-        return resolveWorkspacePath("prebuilts/studio/jdk/jdk11/" + hostDir);
+        return resolveJdkPath("prebuilts/studio/jdk/jdk11/");
     }
 
     @NonNull
     public static Path getJava17Jdk() {
-        String hostDir = getJdkHostDir();
-        return resolveWorkspacePath("prebuilts/studio/jdk/jdk17/" + hostDir);
+        return resolveJdkPath("prebuilts/studio/jdk/jdk17/");
     }
 
     @NonNull
     public static Path getJava21Jdk() {
-        String hostDir = getJdkHostDir();
-        return resolveWorkspacePath("prebuilts/studio/jdk/jbr-next/" + hostDir);
+        return resolveJdkPath("prebuilts/studio/jdk/jbr-next/");
     }
 
     @NonNull
     public static Path getJava25Jdk() {
-        String hostDir = getJdkHostDir();
-        return resolveWorkspacePath("prebuilts/studio/jdk/jbr25/" + hostDir);
+        return resolveJdkPath("prebuilts/studio/jdk/jbr25/");
     }
 
     @NonNull
     public static Path getEmbeddedJdkPath() {
-        String hostDir = getJdkHostDir();
         String embeddedJdkPath =
                 System.getProperty("embedded.jdk.path", "prebuilts/studio/jdk/jbr25/").trim();
-        if (!embeddedJdkPath.endsWith("/")) {
-            embeddedJdkPath = embeddedJdkPath + "/";
-        }
-        return resolveWorkspacePath(embeddedJdkPath + hostDir);
+        return resolveJdkPath(embeddedJdkPath);
     }
 
     @NonNull
-    private static String getJdkHostDir() {
-        OsType osType = OsType.getHostOs();
+    private static Path resolveJdkPath(@NonNull String jdkBaseRelativePath) {
+        String normalizedBase =
+                jdkBaseRelativePath.endsWith("/") ? jdkBaseRelativePath : jdkBaseRelativePath + "/";
+        String hostDir =
+                getJdkHostDir(
+                        resolveWorkspacePathUnchecked(normalizedBase),
+                        OsType.getHostOs(),
+                        System.getProperty("os.arch"));
+        return resolveWorkspacePath(normalizedBase + hostDir);
+    }
+
+    @NonNull
+    static String getJdkHostDir(
+            @NonNull Path jdkBaseDir, @NonNull OsType osType, @Nullable String osArch) {
         switch (osType) {
             case LINUX:
+                if (CpuArchitectureKt.architectureFromString(osArch) == CpuArchitecture.ARM) {
+                    if (Files.isDirectory(jdkBaseDir.resolve("linux-arm64"))
+                            || !Files.isDirectory(jdkBaseDir.resolve("linux"))) {
+                        return "linux-arm64";
+                    }
+                }
                 return "linux";
             case DARWIN:
-                if ("aarch64".equals(System.getProperty("os.arch"))) {
+                if (CpuArchitectureKt.architectureFromString(osArch) == CpuArchitecture.ARM) {
                     return "mac-arm64/Contents/Home";
                 } else {
                     return "mac/Contents/Home";

@@ -22,12 +22,19 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.fail;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 
 @SuppressWarnings("javadoc")
 public class TestUtilsTest {
+    @Rule public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
     @Test
     public void testDiff() throws Exception {
         assertEquals(
@@ -325,6 +332,52 @@ public class TestUtilsTest {
                 assertThrows(
                         RuntimeException.class, () -> TestUtils.launchProcess(ExitMain.class, "3"));
         assertThat(exception).hasMessageThat().contains("non-zero exit value: 3");
+    }
+
+    @Test
+    public void testGetAapt2HostDir() {
+        assertThat(TestUtils.getAapt2HostDir(OsType.LINUX, "aarch64")).isEqualTo("linux_arm64");
+        assertThat(TestUtils.getAapt2HostDir(OsType.LINUX, "arm64")).isEqualTo("linux_arm64");
+        assertThat(TestUtils.getAapt2HostDir(OsType.LINUX, "amd64")).isEqualTo("linux");
+        assertThat(TestUtils.getAapt2HostDir(OsType.DARWIN, "aarch64")).isEqualTo("darwin");
+        assertThat(TestUtils.getAapt2HostDir(OsType.WINDOWS, "amd64")).isEqualTo("windows");
+        assertThrows(
+                IllegalStateException.class,
+                () -> TestUtils.getAapt2HostDir(OsType.UNKNOWN, "aarch64"));
+    }
+
+    @Test
+    public void testGetJdkHostDir() throws IOException {
+        Path arm64AndX64Jdk = temporaryFolder.newFolder("jbr25").toPath();
+        Files.createDirectories(arm64AndX64Jdk.resolve("linux-arm64"));
+        Files.createDirectories(arm64AndX64Jdk.resolve("linux"));
+
+        assertThat(TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.LINUX, "aarch64"))
+                .isEqualTo("linux-arm64");
+        assertThat(TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.LINUX, "arm64"))
+                .isEqualTo("linux-arm64");
+        assertThat(TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.LINUX, "amd64"))
+                .isEqualTo("linux");
+
+        // Older JDKs (jdk11, jdk17, jbr-next) only ship linux/ and fall back cleanly.
+        Path x64OnlyJdk = temporaryFolder.newFolder("jdk17").toPath();
+        Files.createDirectories(x64OnlyJdk.resolve("linux"));
+        assertThat(TestUtils.getJdkHostDir(x64OnlyJdk, OsType.LINUX, "aarch64")).isEqualTo("linux");
+
+        // If neither exists, report linux-arm64 so missing-file errors point to the ARM64 path.
+        Path emptyJdk = temporaryFolder.newFolder("empty-jdk").toPath();
+        assertThat(TestUtils.getJdkHostDir(emptyJdk, OsType.LINUX, "aarch64"))
+                .isEqualTo("linux-arm64");
+
+        assertThat(TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.DARWIN, "aarch64"))
+                .isEqualTo("mac-arm64/Contents/Home");
+        assertThat(TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.DARWIN, "x86_64"))
+                .isEqualTo("mac/Contents/Home");
+        assertThat(TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.WINDOWS, "amd64"))
+                .isEqualTo("win");
+        assertThrows(
+                IllegalStateException.class,
+                () -> TestUtils.getJdkHostDir(arm64AndX64Jdk, OsType.UNKNOWN, "aarch64"));
     }
 
     public static final class ExpectArgsMain {
