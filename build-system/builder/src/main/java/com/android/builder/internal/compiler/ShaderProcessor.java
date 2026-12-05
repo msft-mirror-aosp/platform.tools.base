@@ -28,7 +28,11 @@ import com.android.ide.common.process.ProcessExecutor;
 import com.android.ide.common.process.ProcessInfoBuilder;
 import com.android.ide.common.process.ProcessOutputHandler;
 import com.android.ide.common.process.ProcessResult;
+import com.android.utils.CpuArchitecture;
+import com.android.utils.CpuArchitectureKt;
 import com.android.utils.FileUtils;
+
+import com.google.common.annotations.VisibleForTesting;
 
 import kotlin.io.FilesKt;
 
@@ -53,6 +57,16 @@ public class ShaderProcessor {
     public static final String EXT_COMP = "comp";
 
     public static File getGlslcLocation(@NonNull File ndkLocation, @Nullable File customGlslc) {
+        return getGlslcLocation(
+                ndkLocation, customGlslc, currentPlatform(), System.getProperty("os.arch"));
+    }
+
+    @VisibleForTesting
+    static File getGlslcLocation(
+            @NonNull File ndkLocation,
+            @Nullable File customGlslc,
+            int platform,
+            @Nullable String osArch) {
         // trying custom location from local.properties first
         if (customGlslc != null) {
             if (customGlslc.isDirectory()) {
@@ -83,7 +97,7 @@ public class ShaderProcessor {
         // find the location of the compiler.
         File glslcRootFolder = new File(ndkLocation, SdkConstants.FD_SHADER_TOOLS);
 
-        switch (currentPlatform()) {
+        switch (platform) {
             case PLATFORM_DARWIN:
                 glslcRootFolder = new File(glslcRootFolder, "darwin-x86_64");
                 break;
@@ -96,7 +110,16 @@ public class ShaderProcessor {
                 }
                 break;
             case PLATFORM_LINUX:
-                glslcRootFolder = new File(glslcRootFolder, "linux-x86_64");
+                if (CpuArchitectureKt.architectureFromString(osArch) == CpuArchitecture.ARM) {
+                    File arm64Folder = new File(glslcRootFolder, "linux-arm64");
+                    File x8664Folder = new File(glslcRootFolder, "linux-x86_64");
+                    glslcRootFolder =
+                            arm64Folder.isDirectory() || !x8664Folder.isDirectory()
+                                    ? arm64Folder
+                                    : x8664Folder;
+                } else {
+                    glslcRootFolder = new File(glslcRootFolder, "linux-x86_64");
+                }
                 break;
         }
 
