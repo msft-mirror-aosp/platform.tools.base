@@ -17,6 +17,7 @@
 package com.android.build.gradle.internal.ndk
 
 import com.android.SdkConstants.PLATFORM_DARWIN
+import com.android.SdkConstants.PLATFORM_LINUX
 import com.android.SdkConstants.PLATFORM_WINDOWS
 import com.android.SdkConstants.currentPlatform
 import com.android.build.gradle.internal.cxx.configure.NdkAbiFile
@@ -32,10 +33,19 @@ import com.android.build.gradle.tasks.NativeBuildSystem.CMAKE
 import com.android.build.gradle.tasks.NativeBuildSystem.NDK_BUILD
 import com.android.build.gradle.tasks.NativeBuildSystem.NINJA
 import com.android.sdklib.AndroidVersion
+import com.android.utils.CpuArchitecture
+import com.android.utils.architectureFromString
 import java.io.File
 
-/** NdkInfo for r25. */
-class NdkR25Info(private val rootDirectory: File) : NdkInfo {
+/** NdkInfo for r25 and later. */
+class NdkR25Info
+internal constructor(
+  private val rootDirectory: File,
+  private val platform: Int,
+  private val osArch: String?,
+) : NdkInfo {
+
+  constructor(rootDirectory: File) : this(rootDirectory, currentPlatform(), System.getProperty("os.arch"))
 
   private val platformConfigurator = PlatformConfigurator(rootDirectory)
   private val abiInfoList = NdkAbiFile(ndkMetaAbisFile(rootDirectory)).abiInfoList
@@ -76,13 +86,7 @@ class NdkR25Info(private val rootDirectory: File) : NdkInfo {
       NINJA -> UNKNOWN // Ninja generating script decides its own STL.
     }
 
-  private val hostTag: String by lazy {
-    when (currentPlatform()) {
-      PLATFORM_WINDOWS -> "windows-x86_64"
-      PLATFORM_DARWIN -> "darwin-x86_64"
-      else -> "linux-x86_64"
-    }
-  }
+  private val hostTag: String by lazy { resolveHostTag(rootDirectory, platform, osArch) }
 
   override fun getStripExecutable(abi: String) = rootDirectory.resolve("toolchains/llvm/prebuilt/$hostTag/bin/llvm-strip")
 
@@ -95,4 +99,26 @@ class NdkR25Info(private val rootDirectory: File) : NdkInfo {
   }
 
   override fun validate() = null
+
+  companion object {
+    @JvmStatic
+    fun resolveHostTag(rootDirectory: File, platform: Int, osArch: String?): String =
+      when (platform) {
+        PLATFORM_WINDOWS -> "windows-x86_64"
+        PLATFORM_DARWIN -> "darwin-x86_64"
+        PLATFORM_LINUX -> {
+          if (architectureFromString(osArch) == CpuArchitecture.ARM) {
+            val prebuiltDir = rootDirectory.resolve("toolchains/llvm/prebuilt")
+            if (prebuiltDir.resolve("linux-arm64").isDirectory || !prebuiltDir.resolve("linux-x86_64").isDirectory) {
+              "linux-arm64"
+            } else {
+              "linux-x86_64"
+            }
+          } else {
+            "linux-x86_64"
+          }
+        }
+        else -> "linux-x86_64"
+      }
+  }
 }
