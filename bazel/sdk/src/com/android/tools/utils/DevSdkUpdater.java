@@ -18,6 +18,7 @@ package com.android.tools.utils;
 
 import com.android.repository.impl.meta.Archive;
 import com.android.sdklib.tool.sdkmanager.SdkManagerCli;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -48,23 +49,25 @@ import java.util.stream.Stream;
  *   /path/to/sdk-root/darwin/...
  *   /path/to/sdk-root/linux/...
  *   /path/to/sdk-root/windows/...
+ *   /path/to/sdk-root/linux-arm64/... (only updated with --platform linux-arm64)
  * </pre>
  *
  * and you want to add a new SDK component to all of them, say build-tools;19.0.3, then this script
  * helps manage that.
  *
- * Essentially, this is a utility that sits on top of {@link SdkManagerCli}, which itself is
+ * <p>Essentially, this is a utility that sits on top of {@link SdkManagerCli}, which itself is
  * responsible for managing an SDK for a single platform.
  *
- * Run "DevSdkUpdater --help" or see the {@link #usage()} method for more information.
+ * <p>Run "DevSdkUpdater --help" or see the {@link #usage()} method for more information.
  */
 public final class DevSdkUpdater {
 
-    private static final List<OsEntry> OS_ENTRIES = Arrays.asList(
-            new OsEntry("macosx", "darwin"),
-            new OsEntry("linux"),
-            new OsEntry("windows")
-    );
+    private static final List<OsEntry> OS_ENTRIES =
+            Arrays.asList(
+                    new OsEntry("macosx", "darwin", "x64", false),
+                    new OsEntry("linux", "linux", "x64", false),
+                    new OsEntry("windows", "windows", "x64", false),
+                    new OsEntry("linux", "linux-arm64", "aarch64", true));
 
     public static void main(String[] args) throws IOException {
         Status s = run(args);
@@ -82,7 +85,9 @@ public final class DevSdkUpdater {
         System.out.println("Usage: DevSdkUpdater <options> --dest <sdk-dest-root>");
         System.out.println();
         System.out.println("<sdk-dest-root>: A path to a root folder which will contain an SDK");
-        System.out.println("                 for each supported OS (darwin/linux/windows)");
+        System.out.println("                 for each supported OS (darwin/linux/windows).");
+        System.out.println("                 linux-arm64 is only updated when requested with");
+        System.out.println("                 --platform linux-arm64.");
         System.out.println();
         System.out.println("Valid options:");
         System.out.println("  --help                  Prints this information and quits");
@@ -98,8 +103,9 @@ public final class DevSdkUpdater {
         System.out.println("                          include everything but jar files.");
         System.out.println("  --package-file <file>   A file where each line is an SDK package.");
         System.out.println("                          # comments are allowed in this file.");
-        System.out.println("  --platform              darwin, windows, or linux. Useful for");
-        System.out.println("                          debugging on a single platform at a time.");
+        System.out.println("  --platform              darwin, windows, linux, or linux-arm64.");
+        System.out.println("                          Useful for updating a single platform.");
+        System.out.println("                          linux-arm64 must be requested explicitly.");
         System.out.println();
         System.out.println("Example usages:");
         System.out.println();
@@ -184,8 +190,13 @@ public final class DevSdkUpdater {
     }
 
     private static boolean checkSdkDest(File sdkDest, String platform) {
+        boolean matchedPlatform = false;
         for (OsEntry osEntry : OS_ENTRIES) {
             if (platform != null && !Objects.equals(platform, osEntry.mFolder)) {
+                continue;
+            }
+            matchedPlatform = true;
+            if (platform == null && osEntry.mExplicitOnly) {
                 continue;
             }
             File f = new File(sdkDest, osEntry.mFolder);
@@ -197,6 +208,10 @@ public final class DevSdkUpdater {
                                 + osEntry.mFolder);
                 return false;
             }
+        }
+        if (platform != null && !matchedPlatform) {
+            usage("Unknown platform: " + platform);
+            return false;
         }
         return true;
     }
@@ -261,6 +276,9 @@ public final class DevSdkUpdater {
             if (platform != null && !Objects.equals(platform, osEntry.mFolder)) {
                 continue;
             }
+            if (platform == null && osEntry.mExplicitOnly) {
+                continue;
+            }
             File osSdkDest = new File(sdkDest, osEntry.mFolder);
             // Delegate download operation to SdkManagerCli program
             List<String> args = new ArrayList<>();
@@ -269,7 +287,7 @@ public final class DevSdkUpdater {
             args.add("--channel=3");
             args.addAll(packages);
 
-            Archive.sHostConfig = new Archive.HostConfig(osEntry.mName);
+            Archive.sHostConfig = new Archive.HostConfig(osEntry.mName, osEntry.mHostArch);
             SdkManagerCli.main(args.toArray(new String[0]));
         }
 
@@ -295,6 +313,9 @@ public final class DevSdkUpdater {
             System.out.flush();
             for (OsEntry osEntry : OS_ENTRIES) {
                 if (platform != null && !Objects.equals(platform, osEntry.mFolder)) {
+                    continue;
+                }
+                if (platform == null && osEntry.mExplicitOnly) {
                     continue;
                 }
 
@@ -395,13 +416,21 @@ public final class DevSdkUpdater {
          */
         public final String mFolder;
 
-        public OsEntry(String name) {
-            this(name, name);
-        }
+        /** Target host architecture passed to {@link Archive.HostConfig}. */
+        public final String mHostArch;
 
-        public OsEntry(String name, String folder) {
+        /**
+         * Whether this platform is skipped when updating all platforms and only updated when
+         * requested explicitly with --platform. Used for linux-arm64, whose SDK only contains
+         * packages that have native linux-arm64 host builds (see dev-sdk-packages-linux-arm64).
+         */
+        public final boolean mExplicitOnly;
+
+        public OsEntry(String name, String folder, String hostArch, boolean explicitOnly) {
             mName = name;
             mFolder = folder;
+            mHostArch = hostArch;
+            mExplicitOnly = explicitOnly;
         }
     }
 }

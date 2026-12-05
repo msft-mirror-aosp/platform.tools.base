@@ -23,11 +23,14 @@ import com.android.repository.api.Checksum;
 import com.android.repository.api.RepoPackage;
 import com.android.repository.api.SchemaModule;
 import com.android.tools.analytics.CommonMetricsData;
+
 import com.google.common.collect.ImmutableList;
 import com.google.wireless.android.sdk.stats.ProductDetails;
+
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import javax.xml.bind.annotation.XmlTransient;
 
 /**
@@ -173,11 +176,17 @@ public abstract class Archive {
         private static final String OS_OVERRIDE_ENV_VAR = "REPO_OS_OVERRIDE";
 
         /**
+         * Environment variable used to override the detected host architecture ("x86", "x64", or
+         * "aarch64").
+         */
+        private static final String ARCH_OVERRIDE_ENV_VAR = "REPO_ARCH_OVERRIDE";
+
+        /**
          * The detected bit size of the JVM.
          */
         private final int mJvmBits;
 
-        /** The detected bit size of the host. */
+        /** The detected host architecture. */
         private final String mHostArch;
 
         /**
@@ -202,9 +211,22 @@ public abstract class Archive {
          * @param os The value "macosx", "linux", or "windows"
          */
         public HostConfig(String os) {
+            this(os, detectHostArch());
+        }
+
+        /**
+         * Constructor for creating a config with a custom OS and host architecture, useful if you
+         * want to select files for a platform different from the current system.
+         *
+         * @param os The value "macosx", "linux", or "windows"
+         * @param hostArch The value "x86", "x64", or "aarch64" (or common aliases such as "arm64",
+         *     "x86_64", "amd64"). Passing {@code null} or a blank string disables matching
+         *     architecture-specific archives rather than falling back to host auto-detection.
+         */
+        public HostConfig(String os, @Nullable String hostArch) {
             mOs = os;
             mJvmBits = detectJvmBits();
-            mHostArch = detectHostArch();
+            mHostArch = normalizeHostArchOrNull(hostArch);
             mJvmVersion = detectJvmRevision();
         }
 
@@ -232,6 +254,30 @@ public abstract class Archive {
         }
 
         private static String detectHostArch() {
+            return resolveHostArch(System.getenv(ARCH_OVERRIDE_ENV_VAR), detectOsArch());
+        }
+
+        @Nullable
+        static String resolveHostArch(
+                @Nullable String archOverride, @Nullable String detectedArch) {
+            String normalizedOverride = normalizeHostArchOrNull(archOverride);
+            if (normalizedOverride != null) {
+                return normalizedOverride;
+            }
+            return detectedArch;
+        }
+
+        @Nullable
+        private static String normalizeHostArchOrNull(@Nullable String arch) {
+            if (arch == null) {
+                return null;
+            }
+            String trimmed = arch.trim();
+            return trimmed.isEmpty() ? null : normalizeHostArch(trimmed);
+        }
+
+        @Nullable
+        private static String detectOsArch() {
             ProductDetails.CpuArchitecture arch = CommonMetricsData.getOsArchitecture();
             switch (arch) {
                 case X86:
@@ -244,6 +290,25 @@ public abstract class Archive {
                 default:
                     return null;
             }
+        }
+
+        @NonNull
+        static String normalizeHostArch(@NonNull String arch) {
+            if ("arm64".equalsIgnoreCase(arch) || "aarch64".equalsIgnoreCase(arch)) {
+                return "aarch64";
+            }
+            if ("x86_64".equalsIgnoreCase(arch)
+                    || "amd64".equalsIgnoreCase(arch)
+                    || "x64".equalsIgnoreCase(arch)) {
+                return "x64";
+            }
+            if ("x86".equalsIgnoreCase(arch)
+                    || (arch.length() == 4
+                            && (arch.charAt(0) == 'i' || arch.charAt(0) == 'I')
+                            && arch.endsWith("86"))) {
+                return "x86";
+            }
+            return arch;
         }
 
         private static Revision detectJvmRevision() {
