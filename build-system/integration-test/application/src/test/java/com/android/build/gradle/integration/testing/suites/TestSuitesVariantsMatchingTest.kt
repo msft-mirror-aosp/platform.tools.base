@@ -16,14 +16,16 @@
 
 package com.android.build.gradle.integration.testing.suites
 
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
+import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.options.BooleanOption
 import com.android.builder.model.v2.ide.SyncIssue
 import com.android.builder.model.v2.ide.TestSuiteVariantTarget
 import com.android.builder.model.v2.models.BasicTestSuite
 import com.android.builder.model.v2.models.SourceType
 import com.google.common.truth.Truth
-import kotlin.collections.forEach
+import org.gradle.api.Project
 import org.junit.Rule
 import org.junit.Test
 
@@ -171,7 +173,32 @@ class TestSuitesVariantsMatchingTest {
     }
   }
 
+  @Test
+  fun testDisabledTargetsExcludedFromModel() {
+    val project = rule.build { androidApplication { pluginCallbacks += DisableTestSuiteTargetsCallback::class.java } }
+    val result = project.modelBuilder.ignoreSyncIssues(SyncIssue.SEVERITY_WARNING).fetchModels()
+    val variants = result.container.getProject(":app").basicAndroidProject?.variants!!
+
+    val redDebugFirst = findTestSuite(variants.first { it.name == "redDebug" }.testSuiteVariantTargets.values, "first")
+    Truth.assertThat(redDebugFirst.targets.map { it.name }).containsExactly("t1")
+    Truth.assertThat(redDebugFirst.targets.map { it.testTaskName }).containsExactly("testRedDebugFirstT1TestSuite")
+
+    val blueDebugFirst = findTestSuite(variants.first { it.name == "blueDebug" }.testSuiteVariantTargets.values, "first")
+    Truth.assertThat(blueDebugFirst.targets).isEmpty()
+  }
+
   private fun findTestSuite(testSuites: Collection<BasicTestSuite>, name: String) = testSuites.first { it.name == name }
 
   private fun findTestSuite(testSuites: Collection<TestSuiteVariantTarget>, name: String) = testSuites.first { it.testSuiteName == name }
+}
+
+class DisableTestSuiteTargetsCallback : ApplicationComponentCallback {
+  override fun handleExtension(project: Project, androidComponents: ApplicationAndroidComponentsExtension) {
+    androidComponents.beforeVariants(androidComponents.selector().withName("redDebug")) { variantBuilder ->
+      variantBuilder.suites["first"]?.targets?.get("t2")?.enable = false
+    }
+    androidComponents.beforeVariants(androidComponents.selector().withName("blueDebug")) { variantBuilder ->
+      variantBuilder.suites["first"]?.targets?.values?.forEach { it.enable = false }
+    }
+  }
 }

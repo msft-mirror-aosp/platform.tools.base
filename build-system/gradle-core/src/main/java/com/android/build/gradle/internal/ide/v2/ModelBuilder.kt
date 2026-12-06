@@ -955,9 +955,9 @@ class ModelBuilder<ExtensionT : CommonExtension>(
         TestSuiteVariantTargetImpl(
           testSuiteName = testSuite.name,
           targets =
-            testSuite.targets.values.map { target ->
-              TestSuiteTargetImpl(target.name, target.testTaskName, target.targetDevices)
-            },
+            testSuite.targets.values
+              .filter { it.enabled }
+              .map { target -> TestSuiteTargetImpl(target.name, target.testTaskName, target.targetDevices) },
         )
     }
     return BasicVariantImpl(
