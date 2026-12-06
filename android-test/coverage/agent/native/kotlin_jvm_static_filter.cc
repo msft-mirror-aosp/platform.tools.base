@@ -16,8 +16,10 @@
 
 #include "tools/base/android-test/coverage/agent/native/kotlin_jvm_static_filter.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "slicer/code_ir.h"
 #include "slicer/dex_bytecode.h"
@@ -39,19 +41,65 @@ bool HasParameters(const ir::EncodedMethod* ir_method) {
   return parameters != nullptr && !parameters->types.empty();
 }
 
-// Returns the first bytecode of `code_ir` if no line of the method comes
-// before it, or nullptr.
-const lir::Bytecode* FirstBytecodeBeforeAnyLine(const lir::CodeIr& code_ir) {
+// Returns the bytecodes of `code_ir` that come before any line of the method,
+// at most `max` of them.
+std::vector<const lir::Bytecode*> BytecodesBeforeAnyLine(
+    const lir::CodeIr& code_ir, size_t max) {
+  std::vector<const lir::Bytecode*> bytecodes;
   LineNumberTracker line_tracker;
   for (auto* instr : code_ir.instructions) {
-    if (line_tracker.Advance(instr)) {
-      return nullptr;
+    if (bytecodes.size() == max || line_tracker.Advance(instr)) {
+      break;
     }
     if (auto* bytecode = dynamic_cast<const lir::Bytecode*>(instr)) {
-      return bytecode;
+      bytecodes.push_back(bytecode);
     }
   }
-  return nullptr;
+  return bytecodes;
+}
+
+// Returns the register of operand `index` of `bytecode`, or -1.
+int Register(const lir::Bytecode* bytecode, size_t index) {
+  if (index >= bytecode->operands.size()) {
+    return -1;
+  }
+  auto* reg = dynamic_cast<const lir::VReg*>(bytecode->operands[index]);
+  return reg == nullptr ? -1 : static_cast<int>(reg->reg);
+}
+
+// Returns true if `bytecode` loads the class `class_name`, a descriptor, with
+// const-class.
+bool LoadsClass(const lir::Bytecode* bytecode, std::string_view class_name) {
+  if (bytecode->opcode != dex::OP_CONST_CLASS ||
+      bytecode->operands.size() < 2) {
+    return false;
+  }
+  auto* type = dynamic_cast<const lir::Type*>(bytecode->operands[1]);
+  return type != nullptr && type->ir_type != nullptr &&
+         type->ir_type->descriptor != nullptr &&
+         std::string_view(type->ir_type->descriptor->c_str()) == class_name;
+}
+
+// Returns the bytecode of the static method `ir_method` of the class
+// `class_name` that should load the companion object: the first bytecode
+// before any line or, in a method declared synchronized, the one after D8's
+// entry of the monitor of the class (const-class of the class, then
+// monitor-enter of its register), also before any line. Returns nullptr if
+// there's no such bytecode.
+const lir::Bytecode* BytecodeOfLoad(const ir::EncodedMethod* ir_method,
+                                    const lir::CodeIr& code_ir,
+                                    std::string_view class_name) {
+  // At most the two bytecodes of the entry of the monitor, then the load.
+  std::vector<const lir::Bytecode*> bytecodes =
+      BytecodesBeforeAnyLine(code_ir, /*max=*/3);
+  size_t load = 0;
+  if ((ir_method->access_flags & dex::kAccDeclaredSynchronized) != 0 &&
+      bytecodes.size() == 3 && LoadsClass(bytecodes[0], class_name) &&
+      bytecodes[1]->opcode == dex::OP_MONITOR_ENTER &&
+      Register(bytecodes[1], 0) == Register(bytecodes[0], 0)) {
+    load = 2;
+  }
+  return load < bytecodes.size() ? bytecodes[load] : nullptr;
 }
 
 // Returns true if `bytecode` loads the companion object of the class
@@ -109,7 +157,7 @@ void KotlinJvmStaticFilter::Filter(const FilterContext& context,
   // The annotations are checked last: they are the slowest to look up.
   if ((ir_method->access_flags & dex::kAccStatic) == 0 ||
       HasParameters(ir_method) ||
-      !LoadsCompanion(FirstBytecodeBeforeAnyLine(code_ir),
+      !LoadsCompanion(BytecodeOfLoad(ir_method, code_ir, context.class_name),
                       context.class_name) ||
       !HasRuntimeAnnotation(ir_method, kJvmStatic)) {
     return;

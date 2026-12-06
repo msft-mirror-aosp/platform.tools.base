@@ -34,6 +34,11 @@ namespace coverage {
  * keeps the methods with parameters, because in the class files the local
  * variables of the parameters start before the load. Named companion objects
  * are in other fields, so their methods are kept too.
+ *
+ * When the function is also annotated with @Synchronized, the static method is
+ * declared synchronized too, and D8 starts it by entering the monitor of the
+ * class, code that the class files don't have: the load comes right after it,
+ * still before any line.
  */
 class KotlinJvmStaticFilter : public IFilter {
  public:

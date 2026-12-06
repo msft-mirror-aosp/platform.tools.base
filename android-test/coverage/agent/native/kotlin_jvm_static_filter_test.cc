@@ -50,6 +50,12 @@ struct StaticMethod {
   bool line_on_load = false;
   // Whether the method returns the value of the call.
   bool returns_value = false;
+  // Whether D8's entry of a monitor comes first, as in a method declared
+  // synchronized, with the exit before the return: the class that const-class
+  // loads into v1, and the register that monitor-enter takes.
+  bool monitor_entry = false;
+  const char* monitor_class = kTestClassName;
+  dex::u4 monitor_enter_register = 1;
 };
 
 // The instructions of a static method.
@@ -82,12 +88,23 @@ class KotlinJvmStaticFilterTest : public FilterTestBase {
   //   sget-object v0, LFoo;->Companion:LFoo$Companion;
   //   invoke-virtual {v0}, LFoo$Companion;->noArgs()V
   //   return-void  (line kLastLine)
+  // With `s.monitor_entry`, the method enters a monitor first, and exits it
+  // before the return, on line kLastLine:
+  //   const-class v1, LFoo;
+  //   monitor-enter v1
+  //   ...
+  //   monitor-exit v1  (line kLastLine)
+  //   return-void
   static StaticMethodCode AddStaticMethod(TestMethod& m,
                                           const StaticMethod& s) {
     StaticMethodCode code;
     code.first = m.code_ir().Alloc<lir::DbgInfoAnnotation>(dex::DBG_SET_FILE);
     m.code_ir().instructions.push_back(code.first);
     m.AddLine(kLastLine);  // The start line.
+    if (s.monitor_entry) {
+      m.Add(dex::OP_CONST_CLASS, {m.Reg(1), m.TypeRef(s.monitor_class)});
+      m.Add(dex::OP_MONITOR_ENTER, {m.Reg(s.monitor_enter_register)});
+    }
     if (s.constant_before_load) {
       m.Add(dex::OP_CONST_4, {m.Reg(1), m.Literal(0)});
     }
@@ -100,14 +117,16 @@ class KotlinJvmStaticFilterTest : public FilterTestBase {
       m.Add(dex::OP_INVOKE_VIRTUAL,
             {m.Regs({0}), m.MethodRef(kCompanionClass, "value", "()I")});
       m.Add(dex::OP_MOVE_RESULT, {m.Reg(0)});
-      m.AddLine(kLastLine);
-      code.last = m.Add(dex::OP_RETURN, {m.Reg(0)});
     } else {
       m.Add(dex::OP_INVOKE_VIRTUAL,
             {m.Regs({0}), m.MethodRef(kCompanionClass, "noArgs", "()V")});
-      m.AddLine(kLastLine);
-      code.last = m.Add(dex::OP_RETURN_VOID);
     }
+    m.AddLine(kLastLine);
+    if (s.monitor_entry) {
+      m.Add(dex::OP_MONITOR_EXIT, {m.Reg(1)});
+    }
+    code.last = s.returns_value ? m.Add(dex::OP_RETURN, {m.Reg(0)})
+                                : m.Add(dex::OP_RETURN_VOID);
     return code;
   }
 
@@ -139,6 +158,21 @@ TEST_F(KotlinJvmStaticFilterTest, ShouldFilterStaticMethodThatReturnsValue) {
   MakeJvmStatic(m);
   StaticMethod s;
   s.returns_value = true;
+  StaticMethodCode code = AddStaticMethod(m, s);
+
+  filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
+
+  ExpectIgnored(m, {Range{code.first, code.last}});
+}
+
+// @JvmStatic @Synchronized fun noArgs(): the static method is declared
+// synchronized too, so D8 enters the monitor of the class before the load.
+TEST_F(KotlinJvmStaticFilterTest, ShouldFilterSynchronizedStaticMethod) {
+  TestMethod m("noArgs", "()V");
+  MakeJvmStatic(m);
+  m.ir_method()->access_flags |= dex::kAccDeclaredSynchronized;
+  StaticMethod s;
+  s.monitor_entry = true;
   StaticMethodCode code = AddStaticMethod(m, s);
 
   filter_.Filter(context_, m.ir_method(), m.code_ir(), output_);
@@ -260,6 +294,38 @@ TEST_F(KotlinJvmStaticFilterTest, ShouldNotFilterLineOnLoad) {
   StaticMethod s;
   s.line_on_load = true;
   ExpectNotFiltered(m, s);
+}
+
+// Only the entry of the monitor of the class, in a method declared
+// synchronized and before any line, comes before the load.
+TEST_F(KotlinJvmStaticFilterTest, ShouldNotSkipOtherMonitorEntries) {
+  struct Entry {
+    const char* name;
+    const char* monitor_class;
+    dex::u4 monitor_enter_register;
+    bool declared_synchronized;
+    bool line_on_load;
+  };
+  for (const Entry& entry : {
+           Entry{"another class", "LBar;", 1, true, false},
+           Entry{"another register", kTestClassName, 2, true, false},
+           Entry{"not declared synchronized", kTestClassName, 1, false, false},
+           Entry{"line on the load", kTestClassName, 1, true, true},
+       }) {
+    SCOPED_TRACE(entry.name);
+    output_ = Output();
+    TestMethod m("noArgs", "()V");
+    MakeJvmStatic(m);
+    if (entry.declared_synchronized) {
+      m.ir_method()->access_flags |= dex::kAccDeclaredSynchronized;
+    }
+    StaticMethod s;
+    s.monitor_entry = true;
+    s.monitor_class = entry.monitor_class;
+    s.monitor_enter_register = entry.monitor_enter_register;
+    s.line_on_load = entry.line_on_load;
+    ExpectNotFiltered(m, s);
+  }
 }
 
 TEST_F(KotlinJvmStaticFilterTest, ShouldNotFilterMethodWithoutBytecode) {

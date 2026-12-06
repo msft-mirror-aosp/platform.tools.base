@@ -17,6 +17,7 @@
 #include "tools/base/android-test/coverage/agent/native/instrumenter.h"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -27,6 +28,7 @@
 #include <gtest/gtest.h>
 #include "slicer/code_ir.h"
 #include "slicer/dex_bytecode.h"
+#include "slicer/dex_format.h"
 #include "slicer/dex_ir.h"
 #include "slicer/reader.h"
 #include "tools/base/android-test/coverage/agent/native/filter_interface.h"
@@ -508,10 +510,11 @@ const proto::MethodMetadata* InstrumentedMethod(
   return nullptr;
 }
 
-// Returns the methods of `class_name` in the test dex files that have code, by
-// name and signature, whether the agent instruments them or not.
-std::set<std::pair<std::string, std::string>> DexMethods(
-    std::string_view class_name) {
+// Calls `visit` with each method of `class_name` in the test dex files that has
+// code, whether the agent instruments it or not.
+void ForEachDexMethod(
+    std::string_view class_name,
+    const std::function<void(const ir::EncodedMethod&)>& visit) {
   const std::string descriptor(class_name);
   const std::pair<const unsigned char*, long long> dex_files[] = {
       {instrumenter_test_target_dex, instrumenter_test_target_dex_len},
@@ -520,7 +523,6 @@ std::set<std::pair<std::string, std::string>> DexMethods(
       {instrumenter_test_api21_target_dex,
        instrumenter_test_api21_target_dex_len},
   };
-  std::set<std::pair<std::string, std::string>> methods;
   for (const auto& [image, size] : dex_files) {
     dex::Reader reader(image, static_cast<size_t>(size));
     const dex::u4 index = reader.FindClassIndex(descriptor.c_str());
@@ -536,13 +538,23 @@ std::set<std::pair<std::string, std::string>> DexMethods(
            {&ir_class->direct_methods, &ir_class->virtual_methods}) {
         for (const ir::EncodedMethod* method : *list) {
           if (method->code != nullptr) {
-            methods.emplace(method->decl->name->c_str(),
-                            method->decl->prototype->Signature());
+            visit(*method);
           }
         }
       }
     }
   }
+}
+
+// Returns the methods of `class_name` in the test dex files that have code, by
+// name and signature, whether the agent instruments them or not.
+std::set<std::pair<std::string, std::string>> DexMethods(
+    std::string_view class_name) {
+  std::set<std::pair<std::string, std::string>> methods;
+  ForEachDexMethod(class_name, [&methods](const ir::EncodedMethod& method) {
+    methods.emplace(method.decl->name->c_str(),
+                    method.decl->prototype->Signature());
+  });
   return methods;
 }
 
@@ -1369,6 +1381,24 @@ TEST(InstrumenterTest,
   // as in the build-time report.
   EXPECT_TRUE(IsInDexButNotInstrumented("empty", kRegistryClass));
   EXPECT_NE(InstrumentedMethod("named", kRegistryClass), nullptr);
+}
+
+TEST(InstrumenterTest,
+     StaticMethodOfSynchronizedJvmStaticFunctionIsNotReported) {
+  constexpr char kRegistryClass[] = "Lcom/example/SynchronizedRegistry;";
+  constexpr char kCompanionClass[] =
+      "Lcom/example/SynchronizedRegistry$Companion;";
+  // The static method is declared synchronized, so D8 enters the monitor of
+  // the class before the load of the companion object.
+  dex::u4 access_flags = 0;
+  ForEachDexMethod(kRegistryClass, [&](const ir::EncodedMethod& method) {
+    if (std::string_view(method.decl->name->c_str()) == "locked") {
+      access_flags = method.access_flags;
+    }
+  });
+  ASSERT_NE(access_flags & dex::kAccDeclaredSynchronized, 0u);
+  ASSERT_NE(InstrumentedMethod("locked", kCompanionClass), nullptr);
+  EXPECT_TRUE(IsInDexButNotInstrumented("locked", kRegistryClass));
 }
 
 TEST(InstrumenterTest, LineWithOnlyACheckCastCountsAsOneInstruction) {

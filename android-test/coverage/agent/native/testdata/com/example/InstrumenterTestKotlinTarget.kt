@@ -265,3 +265,13 @@ class InstrumenterTestKotlinTarget {
 }
 
 fun describeStatic(text: String, count: Int): String = "$text $count"
+
+// The static method of a @JvmStatic function that is also @Synchronized is
+// declared synchronized too, so D8 enters the monitor of the class before the
+// load of the companion object. The class is at the end of the file, so that
+// no line that the tests check moves.
+class SynchronizedRegistry {
+  companion object {
+    @JvmStatic @Synchronized fun locked(): SynchronizedRegistry = SynchronizedRegistry()
+  }
+}
