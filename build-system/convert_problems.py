@@ -71,24 +71,37 @@ def extract_problems(html_path):
         if cleaned == "// begin-report-data":
             in_report = True
 
-    if not json_lines:
-        lines = "\n".join(lines)
-        print(f"Can't find report-data section in:\n{lines}")
-        sys.exit(1)
+    if json_lines:
+        raw_json = "".join(json_lines)
+    else:
+        # Gradle 9.9+ embeds the diagnostics array in a
+        # <script type="application/json" id="diagnostics"> element instead of
+        # the "// begin-report-data" / "// end-report-data" block.
+        match = re.search(
+            r'<script type="application/json" id="diagnostics">(.*?)</script>',
+            "".join(lines),
+            re.DOTALL,
+        )
+        if not match:
+            lines = "\n".join(lines)
+            print(f"Can't find report-data section in:\n{lines}")
+            sys.exit(1)
+        raw_json = match.group(1)
 
     try:
-        data = json.loads("".join(json_lines))
+        data = json.loads(raw_json)
     except json.JSONDecodeError as e:
-        print(f"Error parsing JSON from {html_path}, json ${json_lines}, error: {e}", file=sys.stderr)
+        print(f"Error parsing JSON from {html_path}, json ${raw_json}, error: {e}", file=sys.stderr)
         sys.exit(1)
 
-    diagnostics = data.get('diagnostics', [])
+    diagnostics = data if isinstance(data, list) else data.get('diagnostics', [])
     problems = list()
     for d in diagnostics:
         problem = serialize_problem(d)
-        # Filter out compilation problems (Java compilation and KGP 2.4+ Kotlin compiler warnings)
-        if not problem.startswith(("compilation >", "kotlin > compiler:")):
-            problems.append(serialize_problem(d))
+        # Filter out compilation problems (Java compilation and KGP 2.4+ Kotlin compiler warnings).
+        # Gradle 9.9+ reports the Java group as "Compilation", so match case-insensitively.
+        if not problem.lower().startswith(("compilation >", "kotlin > compiler:")):
+            problems.append(problem)
 
     return sorted(problems)
 

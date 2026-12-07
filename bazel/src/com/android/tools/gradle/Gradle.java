@@ -36,8 +36,12 @@ import org.gradle.tooling.BuildLauncher;
 import org.gradle.tooling.GradleConnector;
 import org.gradle.tooling.ProjectConnection;
 import org.gradle.tooling.events.OperationType;
+import org.gradle.tooling.events.problems.ContextualLabel;
+import org.gradle.tooling.events.problems.Problem;
 import org.gradle.tooling.events.problems.ProblemAggregationEvent;
 import org.gradle.tooling.events.problems.ProblemDefinition;
+import org.gradle.tooling.events.problems.ProblemSummariesEvent;
+import org.gradle.tooling.events.problems.ProblemSummary;
 import org.gradle.tooling.events.problems.SingleProblemEvent;
 import org.gradle.tooling.internal.consumer.DefaultGradleConnector;
 
@@ -237,6 +241,12 @@ public class Gradle implements Closeable {
         System.setProperty("gradle.user.home", "");
 
         arguments.addAll(this.arguments);
+        if (allowedWarnings != null) {
+            // Gradle only reports the first 15 distinct problems per problem id individually and
+            // summarizes the rest as counts. Since Gradle 9.9 all method deprecations share one
+            // generic id, so raise the threshold to check every deprecation individually.
+            arguments.add("-Dorg.gradle.internal.problem.summary.threshold=" + Integer.MAX_VALUE);
+        }
 
         Set<String> unexpectedWarnings = Collections.synchronizedSet(new LinkedHashSet<>());
         ProjectConnection projectConnection = getProjectConnection(homeDir, project, distribution);
@@ -254,14 +264,21 @@ public class Gradle implements Closeable {
                 launcher.addProgressListener(
                         event -> {
                             if (event instanceof SingleProblemEvent) {
+                                Problem problem = ((SingleProblemEvent) event).getProblem();
                                 recordDeprecation(
-                                        ((SingleProblemEvent) event).getProblem().getDefinition(),
+                                        problem.getDefinition(),
+                                        problem.getContextualLabel(),
                                         unexpectedWarnings);
                             } else if (event instanceof ProblemAggregationEvent) {
                                 recordDeprecation(
                                         ((ProblemAggregationEvent) event)
                                                 .getProblemAggregation()
                                                 .getDefinition(),
+                                        null,
+                                        unexpectedWarnings);
+                            } else if (event instanceof ProblemSummariesEvent) {
+                                recordSummarizedDeprecations(
+                                        ((ProblemSummariesEvent) event).getProblemSummaries(),
                                         unexpectedWarnings);
                             }
                         },
@@ -283,18 +300,44 @@ public class Gradle implements Closeable {
     }
 
     private void recordDeprecation(
-            @NonNull ProblemDefinition definition, @NonNull Set<String> unexpectedWarnings) {
+            @NonNull ProblemDefinition definition,
+            @Nullable ContextualLabel contextualLabel,
+            @NonNull Set<String> unexpectedWarnings) {
         // --warning-mode=fail only fails on Gradle deprecation warnings, whereas
         // OperationType.PROBLEMS also receives compiler/plugin warnings.
-        if (!"deprecation".equals(definition.getId().getGroup().getName())) {
+        // Gradle 9.9+ reports deprecations in the "Gradle > Deprecation" group (group name
+        // "Deprecation") instead of the top-level "deprecation" group.
+        if (!"deprecation".equalsIgnoreCase(definition.getId().getGroup().getName())) {
             return;
         }
-        String displayName = definition.getId().getDisplayName();
+        // Gradle 9.9+ uses a generic id (for example "Method usage") and carries the
+        // deprecation message in the contextual label; earlier versions used the message
+        // as the id display name.
+        String message =
+                contextualLabel != null && contextualLabel.getContextualLabel() != null
+                        ? contextualLabel.getContextualLabel()
+                        : definition.getId().getDisplayName();
         if (allowedWarnings != null) {
-            if (allowedWarnings.contains(displayName)) {
-                matchedWarnings.add(displayName);
+            if (allowedWarnings.contains(message)) {
+                matchedWarnings.add(message);
             } else {
-                unexpectedWarnings.add(displayName);
+                unexpectedWarnings.add(message);
+            }
+        }
+    }
+
+    private void recordSummarizedDeprecations(
+            @NonNull List<ProblemSummary> summaries, @NonNull Set<String> unexpectedWarnings) {
+        // Summarized problems only carry an id and a count, so they cannot be matched against
+        // the allowed warnings. The summary threshold is raised in run(), so any summarized
+        // deprecation means some deprecations were not checked.
+        for (ProblemSummary summary : summaries) {
+            if ("deprecation".equalsIgnoreCase(summary.getProblemId().getGroup().getName())) {
+                unexpectedWarnings.add(
+                        summary.getCount()
+                                + " '"
+                                + summary.getProblemId().getDisplayName()
+                                + "' deprecation(s) were summarized and not checked individually");
             }
         }
     }

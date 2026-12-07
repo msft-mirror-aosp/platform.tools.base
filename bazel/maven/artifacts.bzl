@@ -206,7 +206,7 @@ ARTIFACTS = [
     "org.eclipse.jetty.ee8:jetty-ee8-nested:12.1.15",
     "org.glassfish.jaxb:jaxb-runtime:2.3.9",
     "org.glassfish.jaxb:jaxb-xjc:2.3.9",
-    "org.gradle:gradle-tooling-api:9.8.2",
+    "org.gradle:gradle-tooling-api:9.9.3",
     "org.hamcrest:hamcrest:2.2",
     "org.hamcrest:hamcrest-core:1.3",
     "org.hamcrest:hamcrest-library:1.3",

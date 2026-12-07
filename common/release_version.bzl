@@ -17,7 +17,7 @@ LAST_STABLE_BUILD_VERSION = "9.5.3"
 # AGP version (BUILD_VERSION). Keep in sync with
 # SdkConstants.GRADLE_LATEST_VERSION and
 # tools/base/build-system/supported-versions.properties.
-GRADLE_LATEST_VERSION = "9.8.2"
+GRADLE_LATEST_VERSION = "9.9.3"
 
 # Mapping of AGP major.minor versions to their minimum required
 # Gradle version, in strictly increasing AGP order and monotonically
