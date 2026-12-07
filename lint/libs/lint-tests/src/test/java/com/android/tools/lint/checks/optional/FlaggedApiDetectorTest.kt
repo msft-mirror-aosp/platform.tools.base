@@ -2578,6 +2578,265 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
         """
       )
   }
+
+  fun testTestFlagAnnotations() {
+    lint()
+      .files(
+        java(
+            """
+            package test.pkg;
+            import android.platform.test.annotations.DisableFlags;
+            import android.platform.test.annotations.EnableFlags;
+            import android.platform.test.annotations.RequiresFlagsDisabled;
+            import android.platform.test.annotations.RequiresFlagsEnabled;
+            import com.example.foobar.Flags;
+            import test.api.MyApi;
+
+            public class JavaFlagTest {
+              @EnableFlags(Flags.FLAG_FOOBAR)
+              public boolean enableFlagsSingle(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be allowed
+              }
+
+              @EnableFlags({Flags.FLAG_OTHER, Flags.FLAG_FOOBAR})
+              public boolean enableFlagsMultiple(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be allowed
+              }
+
+              @EnableFlags(Flags.FLAG_OTHER)
+              @EnableFlags(Flags.FLAG_FOOBAR)
+              public boolean enableFlagsRepeated(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be allowed
+              }
+
+              @RequiresFlagsEnabled(Flags.FLAG_FOOBAR)
+              public boolean requiresFlagsEnabledSingle(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be allowed
+              }
+
+              @RequiresFlagsEnabled({Flags.FLAG_OTHER, Flags.FLAG_FOOBAR})
+              public boolean requiresFlagsEnabledMultiple(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be allowed
+              }
+
+              @EnableFlags(Flags.FLAG_FOOBAR)
+              public static class EnableFlagsClass {
+                public boolean useApi(MyApi api) {
+                  return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                }
+              }
+
+              @RequiresFlagsEnabled(Flags.FLAG_FOOBAR)
+              public static class RequiresFlagsEnabledClass {
+                public boolean useApi(MyApi api) {
+                  return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                }
+              }
+
+              @DisableFlags(Flags.FLAG_FOOBAR)
+              public boolean disableFlags(MyApi api) {
+                return api.foobarApi(); // ERROR: flag is disabled
+              }
+
+              @RequiresFlagsDisabled(Flags.FLAG_FOOBAR)
+              public boolean requiresFlagsDisabled(MyApi api) {
+                return api.foobarApi(); // ERROR: flag is required to be disabled
+              }
+
+              @EnableFlags(Flags.FLAG_OTHER)
+              public boolean enableOtherFlag(MyApi api) {
+                return api.foobarApi(); // ERROR: enables a different flag
+              }
+
+              @RequiresFlagsEnabled(Flags.FLAG_OTHER)
+              public boolean requiresOtherFlag(MyApi api) {
+                return api.foobarApi(); // ERROR: requires a different flag
+              }
+
+              @EnableFlags({})
+              public boolean enableEmptyFlags(MyApi api) {
+                return api.foobarApi(); // ERROR: empty flag list
+              }
+            }
+            """
+          )
+          .indented(),
+        kotlin(
+            """
+            package test.pkg
+
+            import android.platform.test.annotations.DisableFlags
+            import android.platform.test.annotations.EnableFlags
+            import android.platform.test.annotations.RequiresFlagsDisabled
+            import android.platform.test.annotations.RequiresFlagsEnabled
+            import com.example.foobar.Flags
+            import test.api.MyApi
+
+            class KotlinFlagTest {
+              @EnableFlags(Flags.FLAG_FOOBAR)
+              fun enableFlagsSingle(api: MyApi): Boolean {
+                return api.foobarApi() // TODO(b/512841854): Should be allowed
+              }
+
+              @EnableFlags(Flags.FLAG_OTHER, Flags.FLAG_FOOBAR)
+              fun enableFlagsVarargs(api: MyApi): Boolean {
+                return api.foobarApi() // TODO(b/512841854): Should be allowed
+              }
+
+              @EnableFlags(value = [Flags.FLAG_OTHER, Flags.FLAG_FOOBAR])
+              fun enableFlagsArrayLiteral(api: MyApi): Boolean {
+                return api.foobarApi() // TODO(b/512841854): Should be allowed
+              }
+
+              @RequiresFlagsEnabled(Flags.FLAG_FOOBAR)
+              fun requiresFlagsEnabledSingle(api: MyApi): Boolean {
+                return api.foobarApi() // TODO(b/512841854): Should be allowed
+              }
+
+              @RequiresFlagsEnabled(Flags.FLAG_OTHER, Flags.FLAG_FOOBAR)
+              fun requiresFlagsEnabledVarargs(api: MyApi): Boolean {
+                return api.foobarApi() // TODO(b/512841854): Should be allowed
+              }
+
+              @EnableFlags(Flags.FLAG_FOOBAR)
+              class EnableFlagsClass {
+                fun useApi(api: MyApi): Boolean {
+                  return api.foobarApi() // TODO(b/512841854): Should be allowed
+                }
+              }
+
+              @RequiresFlagsEnabled(Flags.FLAG_FOOBAR)
+              class RequiresFlagsEnabledClass {
+                fun useApi(api: MyApi): Boolean {
+                  return api.foobarApi() // TODO(b/512841854): Should be allowed
+                }
+              }
+
+              @DisableFlags(Flags.FLAG_FOOBAR)
+              fun disableFlags(api: MyApi): Boolean {
+                return api.foobarApi() // ERROR: flag is disabled
+              }
+
+              @RequiresFlagsDisabled(Flags.FLAG_FOOBAR)
+              fun requiresFlagsDisabled(api: MyApi): Boolean {
+                return api.foobarApi() // ERROR: flag is required to be disabled
+              }
+
+              @EnableFlags(Flags.FLAG_OTHER)
+              fun enableOtherFlag(api: MyApi): Boolean {
+                return api.foobarApi() // ERROR: enables a different flag
+              }
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.api;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.Flags;
+
+            public class MyApi {
+              @RequiresFlag(Flags.FLAG_FOOBAR)
+              public boolean foobarApi() { return true; }
+            }
+            """
+          )
+          .indented(),
+        // Generated
+        java(
+            """
+            package com.example.foobar;
+
+            public class Flags {
+              public static final String FLAG_FOOBAR = "com.example.foobar.foobar";
+              public static final String FLAG_OTHER = "com.example.foobar.other";
+              public static boolean foobar() { return true; }
+              public static boolean other() { return true; }
+            }
+            """
+          )
+          .indented(),
+        requiresFlagAnnotationStub,
+        enableFlagsAnnotationStub,
+        enableFlagSetAnnotationStub,
+        disableFlagsAnnotationStub,
+        requiresFlagsEnabledAnnotationStub,
+        requiresFlagsDisabledAnnotationStub,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/JavaFlagTest.java:12: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableFlagsSingle with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:17: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableFlagsMultiple with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:23: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableFlagsRepeated with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:28: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresFlagsEnabledSingle with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:33: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresFlagsEnabledMultiple with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:39: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+              return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                     ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:46: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+              return api.foobarApi(); // TODO(b/512841854): Should be allowed
+                     ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:52: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method disableFlags with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: flag is disabled
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:57: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresFlagsDisabled with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: flag is required to be disabled
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:62: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableOtherFlag with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: enables a different flag
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:67: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresOtherFlag with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: requires a different flag
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaFlagTest.java:72: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableEmptyFlags with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: empty flag list
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:13: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableFlagsSingle with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:18: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableFlagsVarargs with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:23: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableFlagsArrayLiteral with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:28: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresFlagsEnabledSingle with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:33: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresFlagsEnabledVarargs with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // TODO(b/512841854): Should be allowed
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:39: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+              return api.foobarApi() // TODO(b/512841854): Should be allowed
+                     ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:46: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+              return api.foobarApi() // TODO(b/512841854): Should be allowed
+                     ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:52: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method disableFlags with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // ERROR: flag is disabled
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:57: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method requiresFlagsDisabled with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // ERROR: flag is required to be disabled
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinFlagTest.kt:62: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method enableOtherFlag with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // ERROR: enables a different flag
+                   ~~~~~~~~~~~~~~~
+        22 errors
+        """
+      )
+  }
 }
 
 private val flaggedApiAnnotationStub: TestFile =
@@ -2647,6 +2906,107 @@ private val androidxRequiresFlagAnnotationStub: TestFile =
       @Retention(RetentionPolicy.CLASS)
       public @interface RequiresFlag {
           String value();
+      }
+      """
+    )
+    .indented()
+
+private val enableFlagsAnnotationStub: TestFile =
+  java(
+      """
+      package android.platform.test.annotations;
+
+      import java.lang.annotation.ElementType;
+      import java.lang.annotation.Repeatable;
+      import java.lang.annotation.Retention;
+      import java.lang.annotation.RetentionPolicy;
+      import java.lang.annotation.Target;
+
+      @Retention(RetentionPolicy.RUNTIME)
+      @Target({ElementType.METHOD, ElementType.TYPE})
+      @Repeatable(value = EnableFlagSet.class)
+      public @interface EnableFlags {
+          String[] value();
+      }
+      """
+    )
+    .indented()
+
+private val enableFlagSetAnnotationStub: TestFile =
+  java(
+      """
+      package android.platform.test.annotations;
+
+      import java.lang.annotation.ElementType;
+      import java.lang.annotation.Retention;
+      import java.lang.annotation.RetentionPolicy;
+      import java.lang.annotation.Target;
+
+      @Retention(RetentionPolicy.RUNTIME)
+      @Target({ElementType.METHOD, ElementType.TYPE})
+      public @interface EnableFlagSet {
+          EnableFlags[] value();
+      }
+      """
+    )
+    .indented()
+
+private val disableFlagsAnnotationStub: TestFile =
+  java(
+      """
+      package android.platform.test.annotations;
+
+      import java.lang.annotation.ElementType;
+      import java.lang.annotation.Retention;
+      import java.lang.annotation.RetentionPolicy;
+      import java.lang.annotation.Target;
+
+      @Retention(RetentionPolicy.RUNTIME)
+      @Target({ElementType.METHOD, ElementType.TYPE})
+      public @interface DisableFlags {
+          String[] value();
+      }
+      """
+    )
+    .indented()
+
+private val requiresFlagsEnabledAnnotationStub: TestFile =
+  java(
+      """
+      package android.platform.test.annotations;
+
+      import java.lang.annotation.ElementType;
+      import java.lang.annotation.Inherited;
+      import java.lang.annotation.Retention;
+      import java.lang.annotation.RetentionPolicy;
+      import java.lang.annotation.Target;
+
+      @Retention(RetentionPolicy.RUNTIME)
+      @Target({ElementType.METHOD, ElementType.TYPE})
+      @Inherited
+      public @interface RequiresFlagsEnabled {
+          String[] value();
+      }
+      """
+    )
+    .indented()
+
+private val requiresFlagsDisabledAnnotationStub: TestFile =
+  java(
+      """
+      package android.platform.test.annotations;
+
+      import java.lang.annotation.ElementType;
+      import java.lang.annotation.Inherited;
+      import java.lang.annotation.Retention;
+      import java.lang.annotation.RetentionPolicy;
+      import java.lang.annotation.Target;
+
+      @Retention(RetentionPolicy.RUNTIME)
+      @Target({ElementType.METHOD, ElementType.TYPE})
+      @Inherited
+      public @interface RequiresFlagsDisabled {
+          String[] value();
       }
       """
     )
