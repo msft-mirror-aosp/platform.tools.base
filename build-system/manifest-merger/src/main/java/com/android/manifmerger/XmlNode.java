@@ -271,7 +271,7 @@ public abstract class XmlNode {
 
         public static NodeKey fromXml(
                 @NotNull Element element, @NotNull DocumentModel<ManifestModel.NodeTypes> model) {
-            return new OrphanXmlElement(element, model).getId();
+            return NodeKeys.nodeIdOf(element, model);
         }
 
         @NotNull

@@ -47,10 +47,7 @@ public class OrphanXmlElement extends XmlNode {
 
     public OrphanXmlElement(@NotNull Element xml, @NotNull DocumentModel<NodeTypes> model) {
         mXml = Preconditions.checkNotNull(xml);
-        String elementName = mXml.getNodeName();
-        // if there's a namespace prefix, just strip it. The DocumentModel does not look at
-        // namespaces right now.
-        mType = model.fromXmlSimpleName(elementName.substring(elementName.indexOf(':') + 1));
+        mType = NodeKeys.nodeTypeOf(mXml, model);
     }
 
     /**
@@ -133,15 +130,7 @@ public class OrphanXmlElement extends XmlNode {
     @NotNull
     @Override
     public NodeKey getId() {
-        String featureFlagSuffix =
-                Optional.ofNullable(featureFlag())
-                        .map(flag -> "#" + flag.getAttributeValue())
-                        .orElse("");
-        String idPrefix =
-                (getKey() == null || getKey().isEmpty())
-                        ? getName().toString()
-                        : getName() + "#" + getKey();
-        return new NodeKey(idPrefix + featureFlagSuffix);
+        return NodeKeys.nodeIdOf(mXml, mType);
     }
 
     @NotNull
@@ -164,7 +153,7 @@ public class OrphanXmlElement extends XmlNode {
      */
     @Nullable
     public String getKey() {
-        return mType.getNodeKeyResolver().getKey(mXml);
+        return NodeKeys.nodeKeyOf(mXml, mType);
     }
 
     @NotNull
