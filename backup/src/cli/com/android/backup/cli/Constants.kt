@@ -16,6 +16,5 @@
 
 package com.android.backup.cli
 
-// TODO(b/356613310) Replace with actual version when available
-//  Note that this is baked into the binary. We can't update this from StudioFlags.
-internal const val MIN_GMSCORE_VERSION = 0
+// Minimum Google Play services version (25.22.34) supported by the standalone backup/restore CLI.
+internal const val MIN_GMSCORE_VERSION = 252234000
