@@ -16,8 +16,6 @@
 
 package com.android.manifmerger;
 
-import static com.android.manifmerger.MergingReport.Result.ERROR;
-
 import com.android.SdkConstants;
 import com.android.annotations.concurrency.Immutable;
 import com.android.utils.ILogger;
@@ -25,8 +23,6 @@ import com.android.utils.ILogger;
 import com.google.common.base.Optional;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-
-import kotlin.Pair;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -66,16 +62,24 @@ public class ToolsInstructionsCleaner {
 
         Preconditions.checkNotNull(document);
         Preconditions.checkNotNull(logger);
-        MergingReport.Result result =
-                cleanToolsReferences(mergeType, null, document.getRootNode(), logger).getFirst();
-        if (result == MergingReport.Result.SUCCESS) {
+        CleanResult result =
+                cleanToolsReferences(mergeType, null, document.getRootNode(), logger);
+        if (result != CleanResult.ERROR) {
             return Optional.of(document.getXml());
         }
         return Optional.absent();
     }
 
+    /** Outcome of cleaning an element and its descendants. */
+    private enum CleanResult {
+        ERROR,
+        SUCCESS,
+        /** Success, and a kept tools: attribute still requires the xmlns:tools declaration. */
+        SUCCESS_NEEDS_TOOLS_NAMESPACE,
+    }
+
     @NotNull
-    private static Pair<MergingReport.Result, Boolean> cleanToolsReferences(
+    private static CleanResult cleanToolsReferences(
             @NotNull ManifestMerger2.MergeType mergeType,
             @Nullable XmlElement parent,
             @NotNull XmlElement element,
@@ -89,10 +93,10 @@ public class ToolsInstructionsCleaner {
                         String.format(
                                 "tools namespace not allowed on top level %s element",
                                 element.getName().getLocalName()));
-                return new Pair<>(ERROR, false);
+                return CleanResult.ERROR;
             }
             parent.removeChild(element);
-            return new Pair<>(MergingReport.Result.SUCCESS, false);
+            return CleanResult.SUCCESS;
         }
 
         NamedNodeMap namedNodeMap = element.getXml().getAttributes();
@@ -116,7 +120,7 @@ public class ToolsInstructionsCleaner {
                                         "tools:node=\"%1$s\" not allowed on top level %2$s"
                                                 + " element",
                                         operationValue, element.getName().getLocalName()));
-                        return new Pair<>(ERROR, false);
+                        return CleanResult.ERROR;
                     } else {
                         // Remove leading comments
                         for (Node comment : XmlElement.getLeadingComments(element.getXml())) {
@@ -124,7 +128,7 @@ public class ToolsInstructionsCleaner {
                         }
 
                         parent.removeChild(element);
-                        return new Pair<>(MergingReport.Result.SUCCESS, false);
+                        return CleanResult.SUCCESS;
                     }
                 }
             }
@@ -136,12 +140,11 @@ public class ToolsInstructionsCleaner {
         ImmutableList<XmlElement> childElements =
                 ImmutableList.copyOf(element.getMergeableElements());
         for (XmlElement childElement : childElements) {
-            Pair<MergingReport.Result, Boolean> result =
-                    cleanToolsReferences(mergeType, element, childElement, logger);
-            needsToolsNamespace |= result.getSecond();
-            if (result.getFirst() == ERROR) {
-                return new Pair<>(ERROR, needsToolsNamespace);
+            CleanResult result = cleanToolsReferences(mergeType, element, childElement, logger);
+            if (result == CleanResult.ERROR) {
+                return CleanResult.ERROR;
             }
+            needsToolsNamespace |= result == CleanResult.SUCCESS_NEEDS_TOOLS_NAMESPACE;
         }
 
         if (namedNodeMap != null) {
@@ -172,7 +175,9 @@ public class ToolsInstructionsCleaner {
             }
         }
 
-        return new Pair<>(MergingReport.Result.SUCCESS, needsToolsNamespace);
+        return needsToolsNamespace
+                ? CleanResult.SUCCESS_NEEDS_TOOLS_NAMESPACE
+                : CleanResult.SUCCESS;
     }
 
 }
