@@ -27,6 +27,7 @@ import com.android.tools.lint.checks.infrastructure.TestFile
 import com.android.tools.lint.checks.infrastructure.TestFiles
 import com.android.tools.lint.checks.infrastructure.TestFiles.binaryStub
 import com.android.tools.lint.checks.infrastructure.TestFiles.java
+import com.android.tools.lint.checks.infrastructure.TestFiles.kotlin
 import com.android.tools.lint.checks.infrastructure.TestFiles.xml
 import com.android.tools.lint.checks.infrastructure.TestLintTask
 import com.android.tools.lint.checks.infrastructure.TestMode
@@ -2407,6 +2408,155 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
             bad.work(); // ERROR 3
             ~~~~~~~~~~
         3 errors
+        """
+      )
+  }
+
+  fun testUnrelatedEnclosingAnnotation() {
+    lint()
+      .files(
+        java(
+            """
+            package test.pkg;
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Retention;
+            import java.lang.annotation.RetentionPolicy;
+            import java.lang.annotation.Target;
+
+            @Target({ElementType.TYPE, ElementType.FIELD, ElementType.METHOD, ElementType.PACKAGE})
+            @Retention(RetentionPolicy.CLASS)
+            public @interface CustomAnnotation {
+              String value() default "";
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import com.example.foobar.Flags;
+            import test.api.MyApi;
+
+            public class JavaTest {
+              @CustomAnnotation(Flags.FLAG_FOOBAR)
+              public static final boolean FOOBAR_FIELD = new MyApi().foobarApi(); // TODO(b/512841854): Should be an error
+
+              @CustomAnnotation(Flags.FLAG_FOOBAR)
+              public static boolean annotatedMethod(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be an error
+              }
+
+              @CustomAnnotation(Flags.FLAG_FOOBAR)
+              public static class AnnotatedClass {
+                public static boolean useApi(MyApi api) {
+                  return api.foobarApi(); // TODO(b/512841854): Should be an error
+                }
+              }
+
+              @CustomAnnotation(Flags.FLAG_FOOBAR)
+              public static boolean guardedInsideAnnotatedMethod(MyApi api) {
+                return Flags.foobar() && api.foobarApi(); // OK
+              }
+
+              @CustomAnnotation(Flags.FLAG_UNRELATED)
+              public static boolean unrelatedFlagAnnotation(MyApi api) {
+                return api.foobarApi(); // ERROR: references a different flag
+              }
+
+              @CustomAnnotation
+              public static boolean unspecifiedFlagAnnotation(MyApi api) {
+                return api.foobarApi(); // ERROR: annotation does not specify the flag
+              }
+            }
+            """
+          )
+          .indented(),
+        java(
+            "src/test/annotatedpkg/package-info.java",
+            """
+            @CustomAnnotation(Flags.FLAG_FOOBAR)
+            package test.annotatedpkg;
+
+            import com.example.foobar.Flags;
+            import test.pkg.CustomAnnotation;
+            """,
+          )
+          .indented(),
+        java(
+            """
+            package test.annotatedpkg;
+            import test.api.MyApi;
+
+            public class PackageAnnotatedTest {
+              public static boolean useApi(MyApi api) {
+                return api.foobarApi(); // TODO(b/512841854): Should be an error
+              }
+            }
+            """
+          )
+          .indented(),
+        kotlin(
+            """
+            package test.pkg
+
+            import com.example.foobar.Flags
+            import test.api.MyApi
+
+            class KotlinTest {
+              @CustomAnnotation(Flags.FLAG_FOOBAR)
+              fun annotatedMethod(api: MyApi): Boolean {
+                return api.foobarApi() // TODO(b/512841854): Should be an error
+              }
+
+              @CustomAnnotation(Flags.FLAG_FOOBAR)
+              class AnnotatedClass {
+                fun useApi(api: MyApi): Boolean {
+                  return api.foobarApi() // TODO(b/512841854): Should be an error
+                }
+              }
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.api;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.Flags;
+
+            public class MyApi {
+              @RequiresFlag(Flags.FLAG_FOOBAR)
+              public boolean foobarApi() { return true; }
+            }
+            """
+          )
+          .indented(),
+        // Generated
+        java(
+            """
+            package com.example.foobar;
+
+            public class Flags {
+                public static final String FLAG_FOOBAR = "com.example.foobar.foobar";
+                public static final String FLAG_UNRELATED = "com.example.foobar.unrelated";
+                public static boolean foobar() { return true; }
+                public static boolean unrelated() { return true; }
+            }
+            """
+          )
+          .indented(),
+        requiresFlagAnnotationStub,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/JavaTest.java:28: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method unrelatedFlagAnnotation with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: references a different flag
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:33: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method unspecifiedFlagAnnotation with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: annotation does not specify the flag
+                   ~~~~~~~~~~~~~~~
+        2 errors
         """
       )
   }
