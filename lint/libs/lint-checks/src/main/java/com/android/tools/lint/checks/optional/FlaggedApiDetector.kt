@@ -38,18 +38,17 @@ import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.Scope
 import com.android.tools.lint.detector.api.Severity
 import com.android.tools.lint.detector.api.SourceCodeScanner
+import com.android.tools.lint.detector.api.UastLintUtils.Companion.getAnnotationStringValue
 import com.android.tools.lint.detector.api.UastLintUtils.Companion.getAnnotationStringValues
 import com.android.tools.lint.detector.api.getInternalMethodName
 import com.android.tools.lint.detector.api.getMethodName
 import com.android.tools.lint.detector.api.isUnconditionalReturn
 import com.android.utils.SdkUtils.constantNameToCamelCase
-import com.intellij.psi.PsiAnnotation
 import com.intellij.psi.PsiClass
 import com.intellij.psi.PsiClassType
 import com.intellij.psi.PsiCompiledElement
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiField
-import com.intellij.psi.PsiLiteralValue
 import com.intellij.psi.PsiMember
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierListOwner
@@ -74,7 +73,6 @@ import org.jetbrains.uast.UUnaryExpression
 import org.jetbrains.uast.UastBinaryOperator
 import org.jetbrains.uast.UastFacade
 import org.jetbrains.uast.UastPrefixOperator
-import org.jetbrains.uast.evaluateString
 import org.jetbrains.uast.getParentOfType
 import org.jetbrains.uast.skipParenthesizedExprDown
 import org.jetbrains.uast.tryResolve
@@ -156,6 +154,10 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
         evaluator.getAnnotations(owner).any { isFlagAnnotation(it.qualifiedName) }
       }
     }
+
+    // Legacy messages emitted when Flags was absent from the classpath used the last package
+    // segment (or empty string for leading-dot descriptors) before '.' instead of "Flags".
+    private val LEGACY_FLAG_CLASS_REGEX = Regex("""(if \(|@RequiresFlag\()(?:[a-z0-9_][a-zA-Z0-9_]*)?\.""")
   }
 
   override fun applicableAnnotations(): List<String> {
@@ -188,7 +190,10 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     if (issue !== ISSUE && issue !== FLAG_AS_RAW_STRING) return super.sameMessage(issue, new, old)
     if (new == old) return true
     val normalizedNew = new.replace("FlaggedApi", "RequiresFlag")
-    val normalizedOld = old.replace("FlaggedApi", "RequiresFlag")
+    val normalizedOld =
+      old.replace("FlaggedApi", "RequiresFlag").let {
+        if (issue === ISSUE) it.replace(LEGACY_FLAG_CLASS_REGEX, "$1Flags.") else it
+      }
     return stringsEquivalent(normalizedNew, normalizedOld)
   }
 
@@ -215,49 +220,26 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     val compiled = usageInfo.referenced is PsiCompiledElement
     val evaluator = context.evaluator
 
+    val flagString = getFlagString(annotation)
     val flags =
       if (compiled) {
-        val flagString = getFlaggedApiString(annotation)
-        val flag =
-          if (flagString != null) {
-            getFlaggedApiFromString(evaluator, flagString)
-          } else {
-            null
-          }
-        if (flag == null && flagString != null) {
-          if (isFinalized(context, element, annotationInfo.annotated)) {
-            return
-          }
-
-          // Flags class missing from class path. We still want to flag
-          // these as errors, and we don't need to check to see if you've
-          // added explicit flags checks since clearly you haven't -- the
-          // flags class aren't on the class path so a flag check wouldn't
-          // compile.
-          val flagClass = flagString.substringBeforeLast(".")
-          val flagClassName = flagClass.substringAfterLast(".")
-          val flagName = flagString.substringAfterLast(".")
-          val flagMethodName = getFlagMethodName(flagName)
-          reportError(context, element, flagClassName, flagName, flagMethodName)
-          return
-        }
-        flag
+        flagString?.let { getFlaggedApiFromString(evaluator, it) }
       } else {
-        getFlagFieldsFromSource(evaluator, annotation)
+        getFlagFieldsFromSource(evaluator, annotation, flagString)
       }
 
-    val (flag, flag2) = flags ?: return
+    val flagClass = flags?.flag1?.containingClass
+    val flagClass2 = flags?.flag2?.containingClass
+    val flagName = flags?.flag1?.name ?: flagString?.substringAfterLast(".")?.takeIf { it.isNotEmpty() } ?: return
+    val flagMethodName = getFlagMethodName(flagName)
 
-    if (isAlreadyAnnotated(evaluator, element, flag)) {
+    if (isAlreadyAnnotated(evaluator, element, flagString, flags)) {
       return
     }
 
-    val flagClass = flag.containingClass ?: return
-    val flagName = flag.name
-    val flagClass2 = flag2?.containingClass
-    val flagMethodName = getFlagMethodName(flagName)
-
-    val isFlagCheckMethod = { method: PsiMethod -> isFlagMethod(method, flagClass, flagClass2, flagMethodName) }
+    val isFlagCheckMethod = { method: PsiMethod ->
+      flagClass != null && isFlagMethod(method, flagClass, flagClass2, flagMethodName)
+    }
     if (isFlagChecked(element, isFlagCheckMethod)) {
       return
     }
@@ -268,7 +250,11 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
       return
     }
 
-    reportError(context, element, flagClass.name ?: "", flagName, flagMethodName)
+    val flagClassName =
+      flagClass?.name
+        ?: flagString?.substringBeforeLast(".", "")?.substringAfterLast(".")?.takeIf { it.isNotEmpty() && it[0].isUpperCase() }
+        ?: "Flags"
+    reportError(context, element, flagClassName, flagName, flagMethodName)
   }
 
   private fun isFinalized(context: JavaContext, reference: UElement, annotated: PsiElement?): Boolean {
@@ -360,37 +346,48 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     operator fun component1(): PsiField = flag1
 
     operator fun component2(): PsiField? = flag2
+
+    /** Is the given [flag] one of these flag fields? */
+    operator fun contains(flag: PsiField): Boolean = flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)
   }
 
-  /** Given a `@FlaggedApi` or `@RequiresFlag` annotation, returns the resolved field. */
-  private fun getFlagFieldsFromSource(evaluator: JavaEvaluator, annotation: UAnnotation): OneOrTwoFlagFields? {
-    val expression = annotation.attributeValues.firstOrNull()?.expression ?: return null
-    return getFlagFieldsFromExpression(evaluator, expression)
+  /** Given a flag annotation in source or bytecode, returns its constant flag string value, or null if absent or empty. */
+  private fun getFlagString(annotation: UAnnotation): String? {
+    return getAnnotationStringValue(annotation, ATTR_VALUE)?.takeIf { it.isNotEmpty() }
   }
 
-  /** Given a flag constant or string literal expression, returns the resolved flag field(s). */
-  private fun getFlagFieldsFromExpression(evaluator: JavaEvaluator, expression: UExpression): OneOrTwoFlagFields? {
-    val unwrapped = expression.skipParenthesizedExprDown()
-    val flag = unwrapped.tryResolve() as? PsiField
-    if (flag == null) {
-      if (unwrapped is ULiteralExpression) {
-        val value = unwrapped.evaluateString() ?: return null
-        return getFlaggedApiFromString(evaluator, value)
-      }
-      return null
-    }
-    val name = flag.containingClass?.qualifiedName
-    if (name != null) {
-      val fieldName = flag.name
-      val packageName = name.substringBeforeLast(".")
-      if (name.endsWith(".Flags")) {
-        return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "ExportedFlags", fieldName))
-      }
-      if (name.endsWith(".ExportedFlags")) {
-        return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "Flags", fieldName))
+  /** Returns whether [annotation] names the same non-empty flag as [flagString] (or [flags] when no constant initializer is available). */
+  private fun matchesFlag(
+    evaluator: JavaEvaluator,
+    annotation: UAnnotation,
+    flagString: String?,
+    flags: OneOrTwoFlagFields?,
+  ): Boolean {
+    if (flagString == null && flags == null) return false
+    if (annotation.javaPsi is PsiCompiledElement) {
+      val annotationFlagStrings = getAnnotationStringValues(annotation, ATTR_VALUE) ?: return false
+      return annotationFlagStrings.any { annotationFlag ->
+        if (annotationFlag.isEmpty()) return@any false
+        if (flagString != null) {
+          annotationFlag == flagString
+        } else {
+          val (flag1, flag2) = getFlaggedApiFromString(evaluator, annotationFlag) ?: return@any false
+          flag1 in flags!! || flag2 != null && flag2 in flags
+        }
       }
     }
-    return OneOrTwoFlagFields(flag, null)
+    return getFlagExpressions(annotation).any { expression ->
+      val rawExprFlagString = ConstantEvaluator.evaluateString(null, expression, false)
+      if (rawExprFlagString == "") return@any false
+      if (flagString != null && rawExprFlagString != null) {
+        rawExprFlagString == flagString
+      } else if (flags != null) {
+        val (flag1, flag2) = getFlagFieldsFromExpression(evaluator, expression, rawExprFlagString) ?: return@any false
+        flag1 in flags || flag2 != null && flag2 in flags
+      } else {
+        false
+      }
+    }
   }
 
   /** Returns the flag expression(s) specified in [annotation]'s `value` attribute. */
@@ -405,28 +402,34 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     }
   }
 
-  private fun annotationMatchesFlag(evaluator: JavaEvaluator, annotation: UAnnotation, flag: PsiField): Boolean {
-    if (annotation.javaPsi is PsiCompiledElement) {
-      val flagStrings = getAnnotationStringValues(annotation, ATTR_VALUE) ?: return false
-      return flagStrings.any { flagString ->
-        val (flag1, flag2) = getFlaggedApiFromString(evaluator, flagString) ?: return@any false
-        flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)
-      }
-    }
-    return getFlagExpressions(annotation).any { expression ->
-      val (flag1, flag2) = getFlagFieldsFromExpression(evaluator, expression) ?: return@any false
-      flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)
-    }
+  /** Given a `@FlaggedApi` or `@RequiresFlag` annotation in source, returns the resolved flag fields if available. */
+  private fun getFlagFieldsFromSource(evaluator: JavaEvaluator, annotation: UAnnotation, flagString: String?): OneOrTwoFlagFields? {
+    val expression = annotation.findDeclaredAttributeValue(ATTR_VALUE) ?: return flagString?.let { getFlaggedApiFromString(evaluator, it) }
+    return getFlagFieldsFromExpression(evaluator, expression, flagString)
   }
 
-  /** Given a `@FlaggedApi` annotation in bytecode, returns the flag constant value which should be a string */
-  private fun getFlaggedApiString(annotation: UAnnotation): String? {
-    val sourcePsi = annotation.sourcePsi
-    if (sourcePsi is PsiAnnotation) {
-      val value = sourcePsi.findAttributeValue(ATTR_VALUE) as? PsiLiteralValue
-      return value?.value as? String
+  /** Given a flag constant or string literal expression, returns the resolved flag field(s). */
+  private fun getFlagFieldsFromExpression(
+    evaluator: JavaEvaluator,
+    expression: UExpression,
+    flagString: String?,
+  ): OneOrTwoFlagFields? {
+    val flag = expression.skipParenthesizedExprDown().tryResolve() as? PsiField
+    if (flag == null) {
+      return flagString?.let { getFlaggedApiFromString(evaluator, it) }
     }
-    return null
+    val name = flag.containingClass?.qualifiedName
+    if (name != null) {
+      val fieldName = flag.name
+      val packageName = name.substringBeforeLast(".")
+      if (name.endsWith(".Flags")) {
+        return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "ExportedFlags", fieldName))
+      }
+      if (name.endsWith(".ExportedFlags")) {
+        return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "Flags", fieldName))
+      }
+    }
+    return flagString?.let { getFlaggedApiFromString(evaluator, it) } ?: OneOrTwoFlagFields(flag, null)
   }
 
   private fun getFlaggedApiFromString(evaluator: JavaEvaluator, flag: String): OneOrTwoFlagFields? {
@@ -450,21 +453,26 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     return evaluator.findClass("$packageName.$className")?.findFieldByName(fieldName, true)
   }
 
-  /** Is the given [element] within a code block already annotated with the same flagged api as [flag]. */
-  private fun isAlreadyAnnotated(evaluator: JavaEvaluator, element: UElement?, flag: PsiField): Boolean {
+  /** Is the given [element] within a code block already annotated with the same flag as [flagString] / [flags]. */
+  private fun isAlreadyAnnotated(
+    evaluator: JavaEvaluator,
+    element: UElement?,
+    flagString: String?,
+    flags: OneOrTwoFlagFields?,
+  ): Boolean {
     var current = element
     while (current != null) {
       if (current is UAnnotated) {
         //noinspection AndroidLintExternalAnnotations
         for (annotation in current.uAnnotations) {
           if (!isEnclosingFlagGuardAnnotation(annotation.qualifiedName)) continue
-          if (annotationMatchesFlag(evaluator, annotation, flag)) {
+          if (matchesFlag(evaluator, annotation, flagString, flags)) {
             return true
           }
         }
         if (current is UClass && current.uAnnotations.none { it.qualifiedName == REQUIRES_FLAGS_ENABLED_ANNOTATION }) {
           val inherited = findInheritedRequiresFlagsEnabled(evaluator, current.javaPsi)
-          if (inherited != null && annotationMatchesFlag(evaluator, inherited, flag)) {
+          if (inherited != null && matchesFlag(evaluator, inherited, flagString, flags)) {
             return true
           }
         }
@@ -480,7 +488,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
           for (psiAnnotation in pkg.annotations) {
             val annotation = UastFacade.convertElement(psiAnnotation, null) as? UAnnotation ?: continue
             if (!isFlagAnnotation(annotation.qualifiedName)) continue
-            if (annotationMatchesFlag(evaluator, annotation, flag)) {
+            if (matchesFlag(evaluator, annotation, flagString, flags)) {
               return true
             }
           }

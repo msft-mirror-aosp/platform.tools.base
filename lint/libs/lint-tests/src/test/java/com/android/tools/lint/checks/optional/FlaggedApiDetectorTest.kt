@@ -1638,6 +1638,168 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
       .expectClean()
   }
 
+  fun testBaselineLegacyPackageSegmentClassName() {
+    // Verify that existing baselines recorded before falling back to "Flags" (which used the
+    // lowercase package segment or empty prefix when Flags was absent from the classpath) still
+    // match both @RequiresFlag and @FlaggedApi baseline messages.
+    lint()
+      .files(
+        binaryStub(
+          "libs/api.jar",
+          stubSources =
+            listOf(
+              java(
+                  """
+                  package test.api;
+                  import android.annotation.RequiresFlag;
+
+                  public class LibApi {
+                    @RequiresFlag("com.example.foobar.foobar")
+                    public void libMethod1() {}
+
+                    @RequiresFlag("com.example.foobar.foobar")
+                    public void libMethod2() {}
+
+                    @RequiresFlag("dotless_flag")
+                    public void dotlessApi() {}
+
+                    @RequiresFlag(".leading_dot")
+                    public void leadingDotApi() {}
+                  }
+                  """
+                )
+                .indented()
+            ),
+          compileOnly = listOf(requiresFlagAnnotationStub),
+        ),
+        java(
+            """
+            package test.pkg;
+            import test.api.LibApi;
+
+            public class Test {
+              public void test(LibApi api) {
+                api.libMethod1();
+                api.libMethod2();
+                api.dotlessApi();
+                api.leadingDotApi();
+              }
+            }
+            """
+          )
+          .indented(),
+      )
+      .baseline(
+        xml(
+          "lint-baseline.xml",
+          """
+          <issues format="5">
+              <issue
+                  id="FlaggedApi"
+                  message="Method libMethod1() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller)"
+                  errorLine1="    api.libMethod1();"
+                  errorLine2="    ~~~~~~~~~~~~~~~~">
+                  <location
+                      file="src/test/pkg/Test.java"
+                      line="6"/>
+              </issue>
+              <issue
+                  id="FlaggedApi"
+                  message="Method libMethod2() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @FlaggedApi(foobar.foobar) to transfer requirement to caller)"
+                  errorLine1="    api.libMethod2();"
+                  errorLine2="    ~~~~~~~~~~~~~~~~">
+                  <location
+                      file="src/test/pkg/Test.java"
+                      line="7"/>
+              </issue>
+              <issue
+                  id="FlaggedApi"
+                  message="Method dotlessApi() is a flagged API and should be inside an if (dotless_flag.dotlessFlag()) check (or annotate the surrounding method test with @RequiresFlag(dotless_flag.dotless_flag) to transfer requirement to caller)"
+                  errorLine1="    api.dotlessApi();"
+                  errorLine2="    ~~~~~~~~~~~~~~~~">
+                  <location
+                      file="src/test/pkg/Test.java"
+                      line="8"/>
+              </issue>
+              <issue
+                  id="FlaggedApi"
+                  message="Method leadingDotApi() is a flagged API and should be inside an if (.leadingDot()) check (or annotate the surrounding method test with @RequiresFlag(.leading_dot) to transfer requirement to caller)"
+                  errorLine1="    api.leadingDotApi();"
+                  errorLine2="    ~~~~~~~~~~~~~~~~~~~">
+                  <location
+                      file="src/test/pkg/Test.java"
+                      line="9"/>
+              </issue>
+          </issues>
+          """,
+        )
+      )
+      .run()
+      .expectClean()
+  }
+
+  fun testSameMessageLegacyPackageSegment() {
+    val detector = FlaggedApiDetector()
+    val newMessage =
+      "Method `libMethod()` is a flagged API and should be inside an `if (Flags.foobar())` check " +
+        "(or annotate the surrounding method `test` with `@RequiresFlag(Flags.foobar) to transfer requirement to caller`)"
+
+    assertTrue(
+      detector.sameMessage(
+        FlaggedApiDetector.ISSUE,
+        new = newMessage,
+        old =
+          "Method libMethod() is a flagged API and should be inside an if (foobar.foobar()) check " +
+            "(or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller)",
+      )
+    )
+    assertTrue(
+      detector.sameMessage(
+        FlaggedApiDetector.ISSUE,
+        new = newMessage,
+        old =
+          "Method libMethod() is a flagged API and should be inside an if (foobar.foobar()) check " +
+            "(or annotate the surrounding method test with @FlaggedApi(foobar.foobar) to transfer requirement to caller)",
+      )
+    )
+    assertTrue(
+      detector.sameMessage(
+        FlaggedApiDetector.ISSUE,
+        new = newMessage,
+        old =
+          "Method `libMethod()` is a flagged API and should be inside an `if (.foobar())` check " +
+            "(or annotate the surrounding method `test` with `@RequiresFlag(.foobar) to transfer requirement to caller`)",
+      )
+    )
+    assertFalse(
+      detector.sameMessage(
+        FlaggedApiDetector.ISSUE,
+        new = newMessage,
+        old =
+          "Method libMethod() is a flagged API and should be inside an if (foobar.otherFlag()) check " +
+            "(or annotate the surrounding method test with @RequiresFlag(foobar.other_flag) to transfer requirement to caller)",
+      )
+    )
+    assertFalse(
+      detector.sameMessage(
+        FlaggedApiDetector.ISSUE,
+        new = newMessage,
+        old =
+          "Method libMethod() is a flagged API and should be inside an if (ExportedFlags.foobar()) check " +
+            "(or annotate the surrounding method test with @RequiresFlag(ExportedFlags.foobar) to transfer requirement to caller)",
+      )
+    )
+    assertFalse(
+      detector.sameMessage(
+        FlaggedApiDetector.ISSUE,
+        new = newMessage,
+        old =
+          "Method otherMethod() is a flagged API and should be inside an if (foobar.foobar()) check " +
+            "(or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller)",
+      )
+    )
+  }
+
   fun testRequiresFlagAnnotatedSurroundingClass() {
     lint()
       .files(
@@ -2398,13 +2560,13 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
       )
       .expect(
         """
-        src/test/pkg/Caller.java:7: Error: Method libMethod() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+        src/test/pkg/Caller.java:7: Error: Method libMethod() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
             helper.libMethod(); // ERROR 1
             ~~~~~~~~~~~~~~~~~~
-        src/test/pkg/Caller.java:8: Error: Method LibFlaggedClass() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+        src/test/pkg/Caller.java:8: Error: Method LibFlaggedClass() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
             LibFlaggedClass bad = new LibFlaggedClass(); // ERROR 2
                                   ~~~~~~~~~~~~~~~~~~~~~
-        src/test/pkg/Caller.java:9: Error: Method work() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method test with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+        src/test/pkg/Caller.java:9: Error: Method work() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
             bad.work(); // ERROR 3
             ~~~~~~~~~~
         3 errors
@@ -3598,17 +3760,17 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
 
               @RequiresFlag(com.repackaged.foobar.Flags.FLAG_FOOBAR)
               public void testAnnotatedWithRepackagedFlag(MyApi api) {
-                api.foobarApi(); // TODO(b/512841854): Should be OK
+                api.foobarApi(); // OK
               }
 
               public void testAndroidXRawString(AndroidXApi api) {
                 if (AndroidXApi.isMyFlagEnabled()) {
-                  api.myFlagApi(); // TODO(b/512841854): Currently ignored (no Flags class); should stay OK once guarded
+                  api.myFlagApi(); // TODO(b/512841854): Should be OK
                 }
                 if (AndroidXApi.isOtherFlagEnabled()) {
-                  api.myFlagApi(); // TODO(b/512841854): Should be an error
+                  api.myFlagApi(); // ERROR: checks a different flag
                 }
-                api.myFlagApi(); // TODO(b/512841854): Should be an error
+                api.myFlagApi(); // ERROR: not guarded
               }
             }
             """
@@ -3622,19 +3784,492 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
       .run()
       .expect(
         """
-        src/test/pkg/JavaTest.java:10: Error: Method foobarApi() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method testCompiledApi with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+        src/test/pkg/JavaTest.java:10: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method testCompiledApi with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
               api.foobarApi(); // TODO(b/512841854): Should be OK
               ~~~~~~~~~~~~~~~
-        src/test/pkg/JavaTest.java:13: Error: Method foobarApi() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method testCompiledApi with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+        src/test/pkg/JavaTest.java:13: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method testCompiledApi with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
               api.foobarApi(); // ERROR: checks a different flag
               ~~~~~~~~~~~~~~~
-        src/test/pkg/JavaTest.java:16: Error: Method foobarApi() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method testCompiledApi with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
+        src/test/pkg/JavaTest.java:16: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method testCompiledApi with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
               api.foobarApi(); // TODO(b/512841854): Should be OK
               ~~~~~~~~~~~~~~~
-        src/test/pkg/JavaTest.java:22: Error: Method foobarApi() is a flagged API and should be inside an if (foobar.foobar()) check (or annotate the surrounding method testAnnotatedWithRepackagedFlag with @RequiresFlag(foobar.foobar) to transfer requirement to caller) [FlaggedApi]
-            api.foobarApi(); // TODO(b/512841854): Should be OK
+        src/test/pkg/JavaTest.java:27: Error: Method myFlagApi() is a flagged API and should be inside an if (Flags.myFlag()) check (or annotate the surrounding method testAndroidXRawString with @RequiresFlag(Flags.my_flag) to transfer requirement to caller) [FlaggedApi]
+              api.myFlagApi(); // TODO(b/512841854): Should be OK
+              ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:30: Error: Method myFlagApi() is a flagged API and should be inside an if (Flags.myFlag()) check (or annotate the surrounding method testAndroidXRawString with @RequiresFlag(Flags.my_flag) to transfer requirement to caller) [FlaggedApi]
+              api.myFlagApi(); // ERROR: checks a different flag
+              ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:32: Error: Method myFlagApi() is a flagged API and should be inside an if (Flags.myFlag()) check (or annotate the surrounding method testAndroidXRawString with @RequiresFlag(Flags.my_flag) to transfer requirement to caller) [FlaggedApi]
+            api.myFlagApi(); // ERROR: not guarded
             ~~~~~~~~~~~~~~~
-        4 errors
+        6 errors
+        """
+      )
+  }
+
+  fun testSourceConstantAliasAndExportedFlags() {
+    lint()
+      .files(
+        java(
+            """
+            package com.example.foobar;
+            public class Flags {
+              public static final String FLAG_FOOBAR = "com.example.foobar.foobar";
+              public static boolean foobar() { return true; }
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package com.example.foobar;
+            public class ExportedFlags {
+              public static final String FLAG_FOOBAR = "com.example.foobar.foobar";
+              public static boolean foobar() { return true; }
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.ExportedFlags;
+            import com.example.foobar.Flags;
+
+            public class AliasOwner {
+              public static final String MY_ALIAS = Flags.FLAG_FOOBAR;
+
+              @RequiresFlag(MY_ALIAS)
+              public void aliasedApi() {}
+
+              @RequiresFlag(ExportedFlags.FLAG_FOOBAR)
+              public void exportedApi() {}
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.ExportedFlags;
+            import com.example.foobar.Flags;
+
+            public class JavaTest {
+              public void test(AliasOwner api) {
+                if (Flags.foobar()) {
+                  api.aliasedApi(); // OK
+                  api.exportedApi(); // OK
+                }
+                if (ExportedFlags.foobar()) {
+                  api.aliasedApi(); // OK
+                  api.exportedApi(); // OK
+                }
+                api.aliasedApi(); // ERROR 1: suggests Flags.foobar(), not AliasOwner.myAlias()
+                api.exportedApi(); // ERROR 2: suggests ExportedFlags.foobar()
+              }
+
+              @RequiresFlag(Flags.FLAG_FOOBAR)
+              public void testEnclosingFlags(AliasOwner api) {
+                api.aliasedApi(); // OK
+                api.exportedApi(); // OK
+              }
+
+              @RequiresFlag(AliasOwner.MY_ALIAS)
+              public void testEnclosingAlias(AliasOwner api) {
+                api.aliasedApi(); // OK
+                api.exportedApi(); // OK
+              }
+            }
+            """
+          )
+          .indented(),
+        requiresFlagAnnotationStub,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/JavaTest.java:16: Error: Method aliasedApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            api.aliasedApi(); // ERROR 1: suggests Flags.foobar(), not AliasOwner.myAlias()
+            ~~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:17: Error: Method exportedApi() is a flagged API and should be inside an if (ExportedFlags.foobar()) check (or annotate the surrounding method test with @RequiresFlag(ExportedFlags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            api.exportedApi(); // ERROR 2: suggests ExportedFlags.foobar()
+            ~~~~~~~~~~~~~~~~~
+        2 errors
+        """
+      )
+  }
+
+  fun testMissingFlagsEdgeCases() {
+    lint()
+      .files(
+        binaryStub(
+          "libs/api.jar",
+          stubSources =
+            listOf(
+              java(
+                  """
+                  package test.api;
+                  import android.annotation.RequiresFlag;
+
+                  public class EdgeApi {
+                    @RequiresFlag("dotless_flag")
+                    public void dotlessApi() {}
+
+                    @RequiresFlag(".leading_dot")
+                    public void leadingDotApi() {}
+
+                    @RequiresFlag("trailing_dot.")
+                    public void trailingDotApi() {}
+                  }
+                  """
+                )
+                .indented()
+            ),
+          compileOnly = listOf(requiresFlagAnnotationStub),
+        ),
+        java(
+            """
+            package test.pkg;
+            import test.api.EdgeApi;
+
+            public class JavaTest {
+              public void test(EdgeApi api) {
+                api.dotlessApi(); // ERROR: dotless flag string still reported
+                api.leadingDotApi(); // ERROR: leading dot falls back to Flags class name
+                api.trailingDotApi(); // OK: malformed empty flag name ignored
+              }
+            }
+            """
+          )
+          .indented(),
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/JavaTest.java:6: Error: Method dotlessApi() is a flagged API and should be inside an if (Flags.dotlessFlag()) check (or annotate the surrounding method test with @RequiresFlag(Flags.dotless_flag) to transfer requirement to caller) [FlaggedApi]
+            api.dotlessApi(); // ERROR: dotless flag string still reported
+            ~~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:7: Error: Method leadingDotApi() is a flagged API and should be inside an if (Flags.leadingDot()) check (or annotate the surrounding method test with @RequiresFlag(Flags.leading_dot) to transfer requirement to caller) [FlaggedApi]
+            api.leadingDotApi(); // ERROR: leading dot falls back to Flags class name
+            ~~~~~~~~~~~~~~~~~~~
+        2 errors
+        """
+      )
+  }
+
+  fun testFlagStringMatchingPaths() {
+    val compiledFlags =
+      java(
+          """
+          package com.example.foobar;
+
+          public class Flags {
+            public static final String FLAG_FOOBAR = "com.example.foobar.foobar";
+          }
+          """
+        )
+        .indented()
+    lint()
+      .files(
+        binaryStub(
+          "libs/api.jar",
+          stubSources =
+            listOf(
+              java(
+                  """
+                  package test.api;
+                  import android.annotation.RequiresFlag;
+                  import com.example.foobar.Flags;
+
+                  public class MyApi {
+                    @RequiresFlag(Flags.FLAG_FOOBAR)
+                    public void foobarApi() {}
+                  }
+                  """
+                )
+                .indented()
+            ),
+          compileOnly = listOf(compiledFlags, requiresFlagAnnotationStub),
+        ),
+        java(
+            """
+            package com.other.foobar;
+
+            public class Flags {
+              public static final String FLAG_FOOBAR = "com.other.foobar.foobar";
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import android.platform.test.annotations.EnableFlags;
+            import android.platform.test.annotations.RequiresFlagsEnabled;
+            import test.api.MyApi;
+
+            @SuppressWarnings("FlagAsRawString")
+            public class JavaTest {
+              private static final String PREFIX = "com.example.foobar.";
+              private static final String EMPTY = "";
+
+              @RequiresFlag(com.other.foobar.Flags.FLAG_FOOBAR)
+              public void sameFieldNameDifferentValue(MyApi api) {
+                api.foobarApi(); // ERROR: different string value
+              }
+
+              @RequiresFlag("com.example.foobar.foobar")
+              public void matchingRawString(MyApi api) {
+                api.foobarApi(); // OK
+              }
+
+              @RequiresFlag("com.example.foobar.other")
+              public void nonMatchingRawString(MyApi api) {
+                api.foobarApi(); // ERROR: different raw string
+              }
+
+              @EnableFlags("com.example.foobar.foobar")
+              public void matchingEnableFlagsWithoutFlagsClass(MyApi api) {
+                api.foobarApi(); // OK
+              }
+
+              @EnableFlags("com.example.foobar.other")
+              public void nonMatchingEnableFlagsWithoutFlagsClass(MyApi api) {
+                api.foobarApi(); // ERROR: different flag in @EnableFlags
+              }
+
+              @RequiresFlagsEnabled("com.example.foobar.foobar")
+              public void matchingRequiresFlagsEnabledWithoutFlagsClass(MyApi api) {
+                api.foobarApi(); // OK
+              }
+
+              @RequiresFlagsEnabled("com.example.foobar.other")
+              public void nonMatchingRequiresFlagsEnabledWithoutFlagsClass(MyApi api) {
+                api.foobarApi(); // ERROR: different flag in @RequiresFlagsEnabled
+              }
+
+              @RequiresFlag(PREFIX + "foobar")
+              public void matchingConcatenation(MyApi api) {
+                api.foobarApi(); // OK
+              }
+
+              @RequiresFlag("")
+              public void emptyLiteralGuard(MyApi api) {
+                api.foobarApi(); // ERROR: empty literal
+              }
+
+              @RequiresFlag(EMPTY)
+              public void emptyConstantGuard(MyApi api) {
+                api.foobarApi(); // ERROR: empty constant
+              }
+
+              @RequiresFlag("")
+              public void emptyApi() {}
+
+              public void callEmptyApi() {
+                emptyApi(); // OK: malformed empty flag string ignored
+              }
+            }
+            """
+          )
+          .indented(),
+        kotlin(
+            """
+            package test.pkg
+            import android.annotation.RequiresFlag
+            import test.api.MyApi
+
+            const val MATCHING_FLAG = "com.example.foobar.foobar"
+            const val OTHER_FLAG = "com.example.foobar.other"
+
+            class KotlinTest {
+              @RequiresFlag(MATCHING_FLAG)
+              fun matchingConstVal(api: MyApi) {
+                api.foobarApi() // OK
+              }
+
+              @RequiresFlag(OTHER_FLAG)
+              fun nonMatchingConstVal(api: MyApi) {
+                api.foobarApi() // ERROR: different Kotlin const val
+              }
+            }
+            """
+          )
+          .indented(),
+        requiresFlagAnnotationStub,
+        enableFlagsAnnotationStub,
+        requiresFlagsEnabledAnnotationStub,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/JavaTest.java:14: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method sameFieldNameDifferentValue with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi(); // ERROR: different string value
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:24: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method nonMatchingRawString with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi(); // ERROR: different raw string
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:34: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method nonMatchingEnableFlagsWithoutFlagsClass with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi(); // ERROR: different flag in @EnableFlags
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:44: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method nonMatchingRequiresFlagsEnabledWithoutFlagsClass with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi(); // ERROR: different flag in @RequiresFlagsEnabled
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:52: Error: Invalid @RequiresFlag descriptor; should be package.name [FlaggedApi]
+          @RequiresFlag("")
+                        ~~
+        src/test/pkg/JavaTest.java:54: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method emptyLiteralGuard with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi(); // ERROR: empty literal
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:59: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method emptyConstantGuard with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi(); // ERROR: empty constant
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:62: Error: Invalid @RequiresFlag descriptor; should be package.name [FlaggedApi]
+          @RequiresFlag("")
+                        ~~
+        src/test/pkg/KotlinTest.kt:16: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method nonMatchingConstVal with @RequiresFlag(Flags.foobar) to transfer requirement to caller) [FlaggedApi]
+            api.foobarApi() // ERROR: different Kotlin const val
+            ~~~~~~~~~~~~~~~
+        9 errors
+        """
+      )
+  }
+
+  fun testFlagFieldFallbackWithoutInitializer() {
+    val compiledFlags =
+      java(
+          """
+          package com.example.foobar;
+
+          public class Flags {
+            public static final String FLAG_UNINIT = "com.example.foobar.uninit";
+          }
+          """
+        )
+        .indented()
+    lint()
+      .files(
+        binaryStub(
+          "libs/basetest.jar",
+          stubSources =
+            listOf(
+              java(
+                  """
+                  package test.base;
+                  import android.platform.test.annotations.RequiresFlagsEnabled;
+                  import com.example.foobar.Flags;
+
+                  @RequiresFlagsEnabled(Flags.FLAG_UNINIT)
+                  public class CompiledBaseTest {}
+                  """
+                )
+                .indented(),
+              java(
+                  """
+                  package test.api;
+                  import android.annotation.RequiresFlag;
+                  import com.example.foobar.Flags;
+
+                  public class CompiledMyApi {
+                    @RequiresFlag(Flags.FLAG_UNINIT)
+                    public void compiledUninitApi() {}
+                  }
+                  """
+                )
+                .indented(),
+            ),
+          compileOnly = listOf(compiledFlags, requiresFlagAnnotationStub, requiresFlagsEnabledAnnotationStub),
+        ),
+        java(
+            """
+            package com.example.foobar;
+
+            public class Flags {
+              public static final String FLAG_CONST = "com.example.foobar.const_flag";
+              public static final String FLAG_UNINIT = init();
+              public static final String FLAG_OTHER_UNINIT = init();
+              public static final String FLAG_EMPTY = "";
+              private static String init() { return ""; }
+              public static boolean uninit() { return true; }
+              public static boolean empty() { return true; }
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.api;
+            import android.annotation.RequiresFlag;
+            import com.example.foobar.Flags;
+
+            public class MyApi {
+              @RequiresFlag(Flags.FLAG_UNINIT)
+              public void uninitApi() {}
+
+              @RequiresFlag(Flags.FLAG_EMPTY)
+              public void emptyConstApi() {}
+            }
+            """
+          )
+          .indented(),
+        java(
+            """
+            package test.pkg;
+            import android.annotation.RequiresFlag;
+            import android.platform.test.annotations.EnableFlags;
+            import com.example.foobar.Flags;
+            import test.api.CompiledMyApi;
+            import test.api.MyApi;
+            import test.base.CompiledBaseTest;
+
+            public class JavaTest {
+              @RequiresFlag(Flags.FLAG_UNINIT)
+              public void singleFieldFallback(MyApi api) {
+                api.uninitApi(); // OK
+              }
+
+              @EnableFlags({Flags.FLAG_CONST, Flags.FLAG_UNINIT})
+              public void mixedArrayFieldFallback(MyApi api, CompiledMyApi compiledApi) {
+                api.uninitApi(); // OK: falls back per element when FLAG_UNINIT has no constant initializer
+                compiledApi.compiledUninitApi(); // OK: flagString != null still falls back per element for FLAG_UNINIT
+              }
+
+              @RequiresFlag(Flags.FLAG_OTHER_UNINIT)
+              public void differentUninitField(MyApi api) {
+                api.uninitApi(); // ERROR: different field
+              }
+
+              @RequiresFlag(Flags.FLAG_EMPTY)
+              public void emptyConstDoesNotFallbackToField(MyApi api) {
+                api.emptyConstApi(); // ERROR: empty string constant does not match
+              }
+
+              public static class CompiledSubTest extends CompiledBaseTest {
+                public void inheritedCompiledGuard(MyApi api) {
+                  api.uninitApi(); // OK: compiled annotation resolves string to Flags.FLAG_UNINIT
+                }
+              }
+            }
+            """
+          )
+          .indented(),
+        requiresFlagAnnotationStub,
+        enableFlagsAnnotationStub,
+        requiresFlagsEnabledAnnotationStub,
+      )
+      .run()
+      .expect(
+        """
+        src/test/pkg/JavaTest.java:23: Error: Method uninitApi() is a flagged API and should be inside an if (Flags.uninit()) check (or annotate the surrounding method differentUninitField with @RequiresFlag(Flags.FLAG_UNINIT) to transfer requirement to caller) [FlaggedApi]
+            api.uninitApi(); // ERROR: different field
+            ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:28: Error: Method emptyConstApi() is a flagged API and should be inside an if (Flags.empty()) check (or annotate the surrounding method emptyConstDoesNotFallbackToField with @RequiresFlag(Flags.FLAG_EMPTY) to transfer requirement to caller) [FlaggedApi]
+            api.emptyConstApi(); // ERROR: empty string constant does not match
+            ~~~~~~~~~~~~~~~~~~~
+        2 errors
         """
       )
   }
