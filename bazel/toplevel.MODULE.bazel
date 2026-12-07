@@ -83,6 +83,26 @@ crate.spec(
     version = "0.61.1",
 )
 crate.spec(
+    # The features enabled here have implications for Android CLI behavior and security posture,
+    # so please do not change them without consulting Android CLI folks (e.g., gharrma@).
+    # Note, we intentionally omit the "system-proxy" feature because we want our CLI tools to
+    # behave more like curl (consulting HTTP_PROXY env vars only, not OS-provided proxy settings).
+    default_features = False,
+    features = [
+        # Enable HTTP/2 support.
+        "http2",
+        # This enables the aws-lc-rs crypto backend (the same one used in Android platform)
+        # along with rustls-platform-verifier (for delegating TLS trust decisions to the OS).
+        "rustls",
+    ],
+    package = "reqwest",
+    version = "=0.13.5",
+)
+
+# Note: most Rust binaries should prefer using 'reqwest' over 'ureq' for HTTP requests, as
+# it supports HTTP/2, it supports async, and it builds on the 'hyper' HTTP stack widely used
+# by other crates (such as 'tonic' for gRPC). We may remove 'ureq' once all clients are migrated.
+crate.spec(
     default_features = False,
     features = [
         # The gzip dependency is small and it allows for compressed HTTP streams.
@@ -97,6 +117,18 @@ crate.spec(
     ],
     package = "ureq",
     version = "=3.3.0",
+)
+crate.spec(
+    default_features = False,
+    features = [
+        # Minimal runtime features for async reqwest calls (net and time are already
+        # enabled transitively by reqwest).
+        "net",
+        "rt",
+        "time",
+    ],
+    package = "tokio",
+    version = "=1.54.1",
 )
 crate.spec(
     package = "rustls",
