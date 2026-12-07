@@ -2863,6 +2863,167 @@ class InferredThreadDetectorTest : AbstractCheckTest() {
     // This program never converged before the fix
   }
 
+  fun `test recursive lazy passed to virtual call terminates`() {
+    lint()
+      .files(
+        kotlin(
+            """
+            interface Sink { fun post(r: Lazy<Unit>) }
+            fun outer(y: Sink) {
+              fun f(x: Sink) { x.post(lazy { f(y) }) }
+              f(y)
+            }
+            """
+          )
+          .indented()
+      )
+      .run()
+      .expectClean()
+  }
+
+  fun `test recursive lambda bound to local variable keeps its effect`() {
+    lint()
+      .files(
+        kotlin(
+            """
+            import androidx.annotation.UiThread
+            import androidx.annotation.WorkerThread
+
+            @WorkerThread fun work() { }
+            interface Sink { fun post(r: () -> Unit) }
+            class Now : Sink { override fun post(r: () -> Unit) = r() }
+            fun f(a: Sink, b: Sink) {
+              val r = { work(); g(b) }
+              a.post(r)
+            }
+            fun g(c: Sink) { f(c, c) }
+            @UiThread fun main() { g(Now()) }
+            """
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expect(
+        """
+        src/Sink.kt:12: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+        @UiThread fun main() { g(Now()) }
+                               ~~~~~~~~
+        1 error
+        """
+          .trimIndent()
+      )
+  }
+
+  fun `test lambda bound to local variable keeps what it captured`() {
+    lint()
+      .files(
+        kotlin(
+            """
+            import androidx.annotation.UiThread
+            import androidx.annotation.WorkerThread
+
+            @WorkerThread fun work() { }
+            @UiThread fun updateUi() { }
+            fun wrap(f: () -> Unit): () -> Unit = { f() }
+            class Box<T>(val x: T) : Iterable<T> { override fun iterator(): Iterator<T> = TODO() }
+
+            @UiThread fun main() {
+              val r = wrap { work() }
+              val s = wrap { updateUi() }
+              r() // error
+              s() // ok
+              for (f in Box(wrap { work() })) f() // error
+            }
+            """
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expect(
+        """
+        src/Box.kt:12: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+          r() // error
+          ~~~
+        src/Box.kt:14: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+          for (f in Box(wrap { work() })) f() // error
+                                          ~~~
+        2 errors
+        """
+          .trimIndent()
+      )
+  }
+
+  fun `test local variable bound to either of several lambdas keeps their effects`() {
+    lint()
+      .files(
+        kotlin(
+            """
+            import androidx.annotation.UiThread
+            import androidx.annotation.WorkerThread
+
+            @WorkerThread fun work() = 42
+            fun <T> id(x: T): T = x
+
+            @UiThread fun main(c: Boolean) {
+              val a = { work() }
+              val b = { 42 }
+              val r = if (c) a else b
+              val s = id(if (c) a else b)
+              val p = if (c) lazy { work() } else lazy { 42 }
+              val d by id(if (c) lazy { work() } else lazy { 42 })
+              val m: Any = if (c) a else "not a lambda"
+              r() // error
+              s() // error
+              p.value // error
+              d // error
+              m.toString() // ok
+            }
+            """
+          )
+          .indented(),
+        SUPPORT_ANNOTATIONS_JAR,
+      )
+      .run()
+      .expect(
+        """
+        src/test.kt:15: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+          r() // error
+          ~~~
+        src/test.kt:16: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+          s() // error
+          ~~~
+        src/test.kt:17: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+          p.value // error
+          ~~~~~~~
+        src/test.kt:18: Error: Call must be from @WorkerThread, but context is allowing @{Main,Ui}Thread [ThreadConstraint]
+          d // error
+          ~
+        4 errors
+        """
+          .trimIndent()
+      )
+  }
+
+  fun `test local variable bound to recursive call swapping its arguments terminates`() {
+    lint()
+      .files(
+        kotlin(
+            """
+            fun <A, B> f(a: A, b: B, n: Int): A {
+              val x = { }
+              val r = f(if (n > 0) b else x, a, n - 1)
+              return a
+            }
+            """
+          )
+          .indented()
+      )
+      .run()
+      .expectClean()
+  }
+
   fun testInterpreter_bigStep() {
     lint()
       .files(

@@ -432,15 +432,14 @@ internal open class Analysis<FX : Any>(
 
     private fun UExpression.asName(x: String): Result<Type<FX>, R> {
       val t = env.varAt(x)
+      val subst = env.varSubstAt(x)
       val fx =
         when (val delegate = env.varDelegateAt(x)) {
           null -> fxInstantiationLattice.bottom
           else ->
-            emptySubst
-              .invokeWildGuess(rec, delegate, "getValue", listOf(Type.Any, Type.KPropertySome)) { instantiationLattice.bottom }
-              .effect
+            subst.invokeWildGuess(rec, delegate, "getValue", listOf(Type.Any, Type.KPropertySome)) { instantiationLattice.bottom }.effect
         }
-      if (t != null) return Result(t, mode.onInvocationEffect(this, fx))
+      if (t != null) return Result(t, mode.onInvocationEffect(this, fx).binding(substLattice, subst.gc(t)))
       return giveUp(this) { "Don't know what `$x` means in `${target.target.renderAbbrev()}`" }
     }
 
@@ -701,11 +700,16 @@ internal open class Analysis<FX : Any>(
         target is KtLightMethod && target.isAccessor(getter = true) -> callMethod(e, e.receiver, target, listOf())
         e.selector is UCallExpression -> loop(e.selector)
         // HACK `getValue` of `Lazy`
-        target is PsiMethod && target.name == "getValue" && e.receiver is USimpleNameReferenceExpression ->
-          when (val t = env.varAt((e.receiver as USimpleNameReferenceExpression).identifier)) {
-            is Type.Lambda -> Result(getType(e.receiver), mode.onInvocationEffect(e, Instantiation(t.body.effect)))
-            else -> giveUp(e) { "Handle ${e.renderAbbrev()} of `${e::class.java.simpleName}`" }
-          }
+        target is PsiMethod && target.name == "getValue" && e.receiver is USimpleNameReferenceExpression -> {
+          val x = (e.receiver as USimpleNameReferenceExpression).identifier
+          val subst = env.varSubstAt(x)
+          env
+            .varAt(x)
+            ?.let(subst::lambdasAt)
+            ?.joinedOver(fxInstantiationLattice) { subst.instEffect(rec, it.body.effect) }
+            ?.let { Result(getType(e.receiver), mode.onInvocationEffect(e, it)) }
+            ?: giveUp(e) { "Handle ${e.renderAbbrev()} of `${e::class.java.simpleName}`" }
+        }
         // Kotlin property access to a Java getter (`resources.configuration`): apply the getter as a call,
         // mirroring the `KtLightMethod` accessor branch above
         target is PsiMethod && !target.isStatic() && target.parameterList.isEmpty -> callMethod(e, e.receiver, target, listOf())
@@ -786,10 +790,11 @@ internal open class Analysis<FX : Any>(
         }
       val (t, fx) = lambdaMode.eval(rec, env.withVars<FX>(lambdaParams), e.body, returns.add(ReturnRecord(e)))
       val r = Type.Lambda(lambdaParams.map { (_, t) -> t }, Result(t, fx.result), funIntf)
-      val name = Type.Sym.Param("lam", e.staticContext())
-      val subst = fx.subst!!.put(name, r)
-      return Result(name, bottom.binding(substLattice, subst) + fx.errors)
+      return Result(r, bottom.binding(substLattice, fx.subst!!) + fx.errors)
     }
+
+    /** The bindings that explain [this] value, for the environment to keep with it */
+    private fun Result<Type<FX>, R>?.closure(): Subst<FX> = this?.let { it.effect.subst?.gc(it.value) } ?: emptySubst
 
     private fun evalDeclarations(e: UDeclarationsExpression): Result<Type<FX>, R> =
       lastM(
@@ -801,19 +806,14 @@ internal open class Analysis<FX : Any>(
               val delegateExpr = (dec.sourcePsi as? KtProperty)?.delegateExpression?.toUElement() as? UExpression
               val delegate = if (delegateExpr != null) loop(delegateExpr) else null
               val rhsLam =
-                when (val v = rhs?.value) {
-                  is Type.Lambda -> v
-                  is Type.Sym.Name -> rhs.effect.subst?.get(v) as? Type.Lambda
-                  else -> null
-                }
-              val rhsType =
                 // For immutable local bindings, we bypass even the user-declared type to
                 // use the inferred more precise type.
-                if (rhsLam != null && (dec.isImmutable() || decPsi.isEffectivelyFinal())) rhsLam else translate(decPsi.type)
+                rhs?.takeIf { it.effect.subst?.lambdasAt(it.value) != null && (dec.isImmutable() || decPsi.isEffectivelyFinal()) }
+              val closure = substLattice.joinOf(rhsLam.closure(), delegate.closure())!!
               // We update the local environment imperatively instead of accumulating it
               // functionally, because later declarations need to see updates by earlier
               // declarations.
-              env = env.withVar(decPsi.name, rhsType)
+              env = env.withVar(decPsi.name, rhsLam?.value ?: translate(decPsi.type), closure)
               if (delegate != null) env = env.withVarDelegate(decPsi.name, delegate.value)
               when {
                 rhs != null && delegate != null -> rhs.copy(effect = joinOf(rhs.effect, delegate.effect))
@@ -933,12 +933,14 @@ internal open class Analysis<FX : Any>(
       val bodyEnv =
         when (val x = e.parameter?.javaPsi as? PsiParameter) {
           null -> env
-          else ->
+          else -> {
+            fun bind(elem: Type<FX>) = env.withVar(x.name, elem, fx1.subst?.gc(elem) ?: emptySubst)
             when {
-              t1 is Type.Application && t1.args.firstOrNull() != null -> env.withVar(x.name, t1.args.first())
-              t1 is Type.Ellipsis -> env.withVar(x.name, t1.element)
+              t1 is Type.Application && t1.args.isNotEmpty() -> bind(t1.args.first())
+              t1 is Type.Ellipsis -> bind(t1.element)
               else -> env // TODO
             }
+          }
         }
       val (_, fx2) = mode.eval(rec, bodyEnv, e.body, returns)
       return Result(Type.Unit, fx1 join fx2)
@@ -964,6 +966,13 @@ internal open class Analysis<FX : Any>(
     }
 
     private fun loop(e: UExpression): Result<Type<FX>, R> {
+      val result = loopUnnamed(e)
+      val lambda = result.value as? Type.Lambda ?: return result
+      val name = Type.Sym.Param("lam", e.staticContext()) // always name, to avoid unbounded growth
+      return Result(name, result.effect.binding(substLattice, persistentMapOf(name to lambda)))
+    }
+
+    private fun loopUnnamed(e: UExpression): Result<Type<FX>, R> {
       ProgressManager.checkCanceled()
       return when (e) {
         is OpaqueConstant -> pure(e.type)
@@ -1132,23 +1141,32 @@ internal open class Analysis<FX : Any>(
     methodName: String,
     args: List<Type<FX>>,
     notFound: (Module.MethodLookupException) -> InstAns<FX>,
-  ): InstAns<FX> =
-    when (receiver) {
-      // TODO pass class type arguments too
-      is Type.Application ->
-        try {
-          apply(rec, module.findMethodByName(methodName, receiver.constructor, args), listOf(receiver) + args)
-        } catch (e: Module.MethodLookupException) {
-          notFound(e)
-        }
-      is Type.Lambda -> apply(rec, receiver, listOf(receiver) + args)
-      is Type.MethodRef -> apply(rec, receiver, args)
-      is Type.SpecializedMethodRef -> apply(rec, receiver.ref, listOf(receiver.receiver) + args)
-      is Type.Union -> receiver.cases.dispatchedOver { invokeWildGuess(rec, it, methodName, args, notFound) }
-      is Type.Sym,
-      is Type.WildCard -> notFound(Module.MethodLookupException.NotFound(methodName))
-      is Type.Ellipsis -> throw IllegalArgumentException("Unexpected invocation $receiver.$methodName($args)")
-    }
+  ): InstAns<FX> {
+    val seen = hashSetOf<Type.Sym.Name>()
+    fun go(receiver: Type<FX>): InstAns<FX> =
+      when (receiver) {
+        // TODO pass class type arguments too
+        is Type.Application ->
+          try {
+            apply(rec, module.findMethodByName(methodName, receiver.constructor, args), listOf(receiver) + args)
+          } catch (e: Module.MethodLookupException) {
+            notFound(e)
+          }
+        is Type.Lambda ->
+          if (args.size >= receiver.params.size) apply(rec, receiver, listOf(receiver) + args)
+          else notFound(Module.MethodLookupException.NotFound(methodName))
+        is Type.MethodRef -> apply(rec, receiver, args)
+        is Type.SpecializedMethodRef -> apply(rec, receiver.ref, listOf(receiver.receiver) + args)
+        is Type.Union -> receiver.cases.dispatchedOver(::go)
+        is Type.Sym.Name ->
+          this[receiver]?.let { if (seen.add(receiver)) go(it) else instantiationLattice.bottom }
+            ?: notFound(Module.MethodLookupException.NotFound(methodName))
+        is Type.Sym.Invoke,
+        is Type.WildCard -> notFound(Module.MethodLookupException.NotFound(methodName))
+        is Type.Ellipsis -> throw IllegalArgumentException("Unexpected invocation $receiver.$methodName($args)")
+      }
+    return go(receiver)
+  }
 
   /** The most specific declaration of [ref], itself or inherited, with a summary or assumption; [ref] itself if there's none */
   private fun knownMethodRef(ref: Type.MethodRef): Type.MethodRef {
@@ -1843,11 +1861,13 @@ private operator fun <FX, R : EffectResult.Eval<FX>> R.plus(moreErrors: Unbounde
   }
 
 private fun <FX, R : EffectResult.Eval<FX>> R.binding(substLattice: Lattice<Subst<FX>?>, subst: Subst<FX>): R =
-  when (this) {
-    is Inference<*> -> copy(subst = substLattice.joinOf(this.subst!!, subst)) as R
-    is Checking<*> -> copy(subst = substLattice.joinOf(this.subst!!, subst)) as R
-    else -> throw IllegalStateException("Unexpected: ${this::class.java.simpleName}")
-  }
+  if (subst.isEmpty()) this
+  else
+    when (this) {
+      is Inference<*> -> copy(subst = substLattice.joinOf(this.subst, subst)) as R
+      is Checking<*> -> copy(subst = substLattice.joinOf(this.subst, subst)) as R
+      else -> throw IllegalStateException("Unexpected: ${this::class.java.simpleName}")
+    }
 
 private typealias InstAns<FX> = Result<Type<FX>, Instantiation<FX>>
 
@@ -1990,6 +2010,21 @@ private fun <FX> Constraint<FX>.terms(): Array<Type.Sym<FX>> = concreteUpperboun
 
 private fun <FX> Effect<FX>.terms(): Array<Type.Sym<FX>> = (invocations?.toTypedArray() ?: emptyArray()) + constraint.terms()
 
+/** The lambdas that [type] denotes under [this], or null if it may denote anything else, or nothing at all */
+private fun <FX> Subst<FX>.lambdasAt(type: Type<FX>): Collection<Type.Lambda<FX>>? {
+  if (type is Type.Application) return null // common case
+  val lambdas = mutableListOf<Type.Lambda<FX>>()
+  val seen = hashSetOf<Type.Sym.Name>()
+  fun visit(t: Type<FX>): Boolean =
+    when (t) {
+      is Type.Lambda -> lambdas.add(t)
+      is Type.Sym.Name -> !seen.add(t) || this[t]?.let(::visit) == true
+      is Type.Union -> t.cases.all(::visit)
+      else -> false
+    }
+  return lambdas.takeIf { visit(type) && it.isNotEmpty() }
+}
+
 /** Merges [this] union's applications of the same constructor and arity, joining their arguments */
 private fun <FX> Type<FX>.mergedByShape(typeLattice: Lattice<Type<FX>>): Type<FX> {
   if (this !is Type.Union) return this
@@ -2010,7 +2045,7 @@ private fun <FX> Type<FX>.mergedByShape(typeLattice: Lattice<Type<FX>>): Type<FX
  * substitutions.
  */
 private fun <FX> Subst<FX>.gc(roots: Collection<Type<FX>>): Subst<FX> {
-  if (isEmpty()) return emptySubst
+  if (isEmpty() || roots.all(Type<*>::isConstant)) return emptySubst
   val seen = hashSetOf<Type.Sym.Name>()
   // We remove dead variables from the original substitution instead of rebuilding from live ones,
   // to maximize reuse of the original data structure

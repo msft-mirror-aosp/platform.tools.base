@@ -39,6 +39,8 @@ internal data class Env<out FX>(
   val funs: FunEnv,
   val virtualReceivers: PersistentMap<ClassId, Type<FX>>,
   val varDelegates: PersistentMap<String, Type<FX>> = persistentMapOf(),
+  // explain names in the var's type and delegate. Internally, an empty `Subst` is stored as an absence, as it's a common case
+  val varSubsts: PersistentMap<String, Subst<FX>> = persistentMapOf(),
 ) {
 
   val boundParamNames: PersistentMap<String, Type.Sym.Param> by lazy(LazyThreadSafetyMode.NONE, types::paramNames)
@@ -61,6 +63,8 @@ internal data class Env<out FX>(
     }
 
   fun varDelegateAt(name: String): Type<FX>? = varDelegates[name]
+
+  fun varSubstAt(name: String): Subst<FX> = varSubsts[name] ?: emptySubst
 
   fun funAt(name: String, isRightOverloading: (Type.MethodRef) -> Boolean = { true }): Type.MethodRef? =
     funs[name]?.let { overloadings ->
@@ -110,10 +114,10 @@ internal data class Env<out FX>(
     internal fun <FX> Env<FX>.withReceiver(site: ClassId, type: Type<FX>): Env<FX> =
       copy(virtualReceivers = virtualReceivers.put(site, type))
 
-    internal fun <FX> Env<FX>.withVar(name: String, type: Type<FX>): Env<FX> =
+    internal fun <FX> Env<FX>.withVar(name: String, type: Type<FX>, subst: Subst<FX> = emptySubst): Env<FX> =
       when {
         name.isReceiverName() -> throw IllegalArgumentException("call `withReceiver` instead")
-        else -> copy(vars = vars.put(name, type))
+        else -> copy(vars = vars.put(name, type), varSubsts = if (subst.isEmpty()) varSubsts.remove(name) else varSubsts.put(name, subst))
       }
 
     internal fun <FX> Env<FX>.withVarDelegate(name: String, delegate: Type<FX>): Env<FX> =
@@ -122,7 +126,8 @@ internal data class Env<out FX>(
     internal fun <FX> Env<FX>.withFun(name: String, type: Type.MethodRef): Env<FX> =
       copy(funs = funs.put(name, (funs[name] ?: persistentListOf()).add(type)))
 
-    internal fun <FX> Env<FX>.withVars(bindings: Collection<Pair<String, Type<FX>>>): Env<FX> = copy(vars = bindings.assoc(vars) { it })
+    internal fun <FX> Env<FX>.withVars(bindings: Collection<Pair<String, Type<FX>>>): Env<FX> =
+      copy(vars = bindings.assoc(vars) { it }, varSubsts = bindings.fold(varSubsts) { substs, (name, _) -> substs.remove(name) })
 
     internal fun <FX> bindParams(
       typeLattice: Lattice<Type<FX>>,
