@@ -257,7 +257,8 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     val flagClass2 = flag2?.containingClass
     val flagMethodName = getFlagMethodName(flagName)
 
-    if (isFlagChecked(element, flagClass, flagClass2, flagMethodName)) {
+    val isFlagCheckMethod = { method: PsiMethod -> isFlagMethod(method, flagClass, flagClass2, flagMethodName) }
+    if (isFlagChecked(element, isFlagCheckMethod)) {
       return
     }
 
@@ -510,10 +511,10 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
   }
 
   /**
-   * Is the given [element] inside a flag check (where the class is [flagClass1] and [flagMethodName] is the flag checking method name), or
-   * after an early return of the flag not being set?
+   * Is the given [element] inside a flag check (where [isFlagCheckMethod] tells whether calling a method checks the flag), or after an
+   * early return of the flag not being set?
    */
-  private fun isFlagChecked(element: UElement, flagClass1: PsiClass, flagClass2: PsiClass?, flagMethodName: String): Boolean {
+  private fun isFlagChecked(element: UElement, isFlagCheckMethod: (PsiMethod) -> Boolean): Boolean {
     var curr = element.uastParent ?: return false
 
     var prev = element
@@ -523,16 +524,14 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
         if (prev !== condition) {
           val fromThen = prev == curr.thenExpression
           if (fromThen) {
-            if (isFlagExpression(condition, flagClass1, flagClass2, flagMethodName)) {
+            if (isFlagExpression(condition, isFlagCheckMethod)) {
               return true
             }
           } else {
             // Handle "if (!Flags.X) else <CALL>"
             val op = condition.skipParenthesizedExprDown()
             if (
-              op is UUnaryExpression &&
-                op.operator == UastPrefixOperator.LOGICAL_NOT &&
-                isFlagExpression(op.operand, flagClass1, flagClass2, flagMethodName)
+              op is UUnaryExpression && op.operator == UastPrefixOperator.LOGICAL_NOT && isFlagExpression(op.operand, isFlagCheckMethod)
             ) {
               return true
             } else if (
@@ -542,7 +541,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
                   val nested = it.skipParenthesizedExprDown()
                   nested is UUnaryExpression &&
                     nested.operator == UastPrefixOperator.LOGICAL_NOT &&
-                    isFlagExpression(nested.operand, flagClass1, flagClass2, flagMethodName)
+                    isFlagExpression(nested.operand, isFlagCheckMethod)
                 })
             ) {
               return true
@@ -553,7 +552,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
         for (operand in curr.operands) {
           if (operand === prev) {
             break
-          } else if (isFlagExpression(operand, flagClass1, flagClass2, flagMethodName)) {
+          } else if (isFlagExpression(operand, isFlagCheckMethod)) {
             return true
           }
         }
@@ -568,7 +567,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
             if (
               condition is UUnaryExpression &&
                 condition.operator == UastPrefixOperator.LOGICAL_NOT &&
-                isFlagExpression(condition.operand, flagClass1, flagClass2, flagMethodName)
+                isFlagExpression(condition.operand, isFlagCheckMethod)
             ) {
               // It's a flag check; make sure we just return
               val then = first.thenExpression?.skipParenthesizedExprDown()
@@ -587,16 +586,16 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     return false
   }
 
-  /** Is the given [element] a flag expression (e.g. "Flags.set()") ? */
-  private fun isFlagExpression(element: UElement, flagClass1: PsiClass, flagClass2: PsiClass?, flagMethodName: String): Boolean {
+  /**
+   * Is the given [element] a flag expression (e.g. "Flags.set()"), where [isFlagCheckMethod] tells whether calling a method checks the
+   * flag?
+   */
+  private fun isFlagExpression(element: UElement, isFlagCheckMethod: (PsiMethod) -> Boolean): Boolean {
     if (element is UReferenceExpression || element is UCallExpression) {
       val resolved = element.tryResolve()
       if (resolved is PsiMethod) {
-        if (resolved.name == flagMethodName) {
-          val cls = resolved.containingClass
-          if (flagClass1.isEquivalentTo(cls) || flagClass2 != null && flagClass2.isEquivalentTo(cls)) {
-            return true
-          }
+        if (isFlagCheckMethod(resolved)) {
+          return true
         }
       } else if (resolved is PsiField) {
         // Arguably we should look for final fields here, but on the other hand
@@ -604,20 +603,29 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
         // Kotlin's "lateinit". Treat them all as constant.
         val initializer = UastFacade.getInitializerBody(resolved)
         if (initializer != null) {
-          return isFlagExpression(initializer, flagClass1, flagClass2, flagMethodName)
+          return isFlagExpression(initializer, isFlagCheckMethod)
         }
       }
     } else if (element is UParenthesizedExpression) {
-      return isFlagExpression(element.expression, flagClass1, flagClass2, flagMethodName)
+      return isFlagExpression(element.expression, isFlagCheckMethod)
     } else if (element is UPolyadicExpression) {
       if (element.operator == UastBinaryOperator.LOGICAL_AND) {
         for (operand in element.operands) {
-          if (isFlagExpression(operand, flagClass1, flagClass2, flagMethodName)) {
+          if (isFlagExpression(operand, isFlagCheckMethod)) {
             return true
           }
         }
       }
     }
     return false
+  }
+
+  /** Is the given [method] the flag checking method [flagMethodName] of [flagClass1] or [flagClass2] (e.g. "Flags.set()") ? */
+  private fun isFlagMethod(method: PsiMethod, flagClass1: PsiClass, flagClass2: PsiClass?, flagMethodName: String): Boolean {
+    if (method.name != flagMethodName) {
+      return false
+    }
+    val cls = method.containingClass
+    return flagClass1.isEquivalentTo(cls) || flagClass2 != null && flagClass2.isEquivalentTo(cls)
   }
 }
