@@ -58,7 +58,6 @@ sh_binary(
             ":android-mock-dex",
             ":app-launcher-dex",
             "//prebuilts/tools/linux-x86_64/art:art_deps",
-            "//prebuilts/tools/linux-x86_64/art:dex2oat",
         ],
     }),
     visibility = ["//visibility:public"],
