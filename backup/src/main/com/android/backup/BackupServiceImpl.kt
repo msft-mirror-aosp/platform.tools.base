@@ -50,7 +50,10 @@ import kotlinx.coroutines.withContext
 
 private const val CONTENT_URI = "content://com.google.android.gms.fileprovider/backup_testing_flows/"
 
-internal class BackupServiceImpl(private val factory: AdbServicesFactory) : BackupService {
+internal class BackupServiceImpl(
+  private val factory: AdbServicesFactory,
+  private val createTempFile: () -> Path = { Files.createTempFile("", ".backup") },
+) : BackupService {
 
   override suspend fun backup(
     serialNumber: String,
@@ -60,9 +63,10 @@ internal class BackupServiceImpl(private val factory: AdbServicesFactory) : Back
     listener: BackupProgressListener?,
   ): BackupResult {
     val adbServices = factory.createAdbServices(serialNumber, listener, BACKUP_STEPS)
+    var createdTempFile: Path? = null
     return try {
       with(adbServices) {
-        val tempFile = Files.createTempFile("", ".backup")
+        val tempFile = createTempFile().also { createdTempFile = it }
         val user = getCurrentUser()
         val appInfo =
           getAppInfo(applicationId, withPermissions = true, user)
@@ -83,7 +87,7 @@ internal class BackupServiceImpl(private val factory: AdbServicesFactory) : Back
             reportProgress("Fetching backup")
             pullBackup(adbServices, BackupMetadata(applicationId, type), permissions, tempFile)
           } finally {
-            reportProgress("Cleaning up")
+            reportCleanupProgress("Cleaning up")
           }
         }
         reportProgress("Done")
@@ -94,16 +98,22 @@ internal class BackupServiceImpl(private val factory: AdbServicesFactory) : Back
             else ->
               BackupException(BACKUP_NOT_ENABLED, "No data was generated in backup since allowBackup property is false").toBackupResult()
           }
-        if (result is BackupResult.Error) {
-          Files.delete(tempFile)
-        } else {
-          backupFile.parent.createDirectories()
+        if (result !is BackupResult.Error) {
+          backupFile.parent?.createDirectories()
           Files.move(tempFile, backupFile, REPLACE_EXISTING)
+          createdTempFile = null
         }
         result
       }
     } catch (e: Throwable) {
+      // Callers inspect BackupResult.Error.throwable (including CancellationException).
       e.toBackupResult()
+    } finally {
+      createdTempFile?.let {
+        try {
+          Files.deleteIfExists(it)
+        } catch (_: IOException) {}
+      }
     }
   }
 
@@ -148,6 +158,7 @@ internal class BackupServiceImpl(private val factory: AdbServicesFactory) : Back
         Success
       }
     } catch (e: Throwable) {
+      // Callers inspect BackupResult.Error.throwable (including CancellationException).
       e.toBackupResult()
     }
   }

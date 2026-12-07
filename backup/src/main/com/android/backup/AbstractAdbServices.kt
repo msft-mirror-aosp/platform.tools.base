@@ -40,14 +40,19 @@ import com.android.commands.bmgr.outputparser.BmgrOutputParser
 import com.android.tools.environment.Logger
 import com.android.utils.text.dropPrefix
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SELECT_TRANSPORT_COMPONENT_SUCCESS = "Success. Selected transport: "
 private val PACKAGE_VERSION_CODE_REGEX = "^ {4}versionCode=(?<version>\\d+).*$".toRegex()
 private const val SECURE_SETTING_ENABLE_TESTING = "backup_enable_testing_flows"
 private const val SECURE_SETTING_BACKUP_TYPE = "backup_testing_flows_type"
+internal val CLEANUP_PROGRESS_TIMEOUT = 2.seconds
+private val CLEANUP_TIMEOUT = 10.seconds
 
 abstract class AbstractAdbServices(
   protected val serialNumber: String,
@@ -158,18 +163,20 @@ abstract class AbstractAdbServices(
   private suspend fun withBmgr(block: suspend () -> Unit) {
     reportProgress("Checking if BMGR is enabled")
     val bmgrEnabled = isBmgrEnabled()
-    if (!bmgrEnabled) {
-      totalSteps += 2
-      reportProgress("Enabling BMGR")
-      enableBmgr(true)
-    }
-    try {
+    if (bmgrEnabled) {
       block()
-    } finally {
-      if (!bmgrEnabled) {
-        reportProgress("Disabling BMGR")
-        enableBmgr(false)
-      }
+      return
+    }
+    totalSteps += 2
+    reportProgress("Enabling BMGR")
+    runWithCleanup(
+      description = "disable BMGR",
+      progressText = "Disabling BMGR",
+      timeoutErrorCode = CANNOT_ENABLE_BMGR,
+      cleanup = { enableBmgr(false) },
+    ) {
+      enableBmgr(true)
+      block()
     }
   }
 
@@ -267,29 +274,31 @@ abstract class AbstractAdbServices(
   override suspend fun getCurrentUser() = executeCommand("am get-current-user").stdout.trim()
 
   override suspend fun waitForBackupManager(user: String) {
-    try {
-      withTimeout(5.seconds) {
+    val running =
+      withTimeoutOrNull(5.seconds) {
         while (true) {
           val out = executeCommand("dumpsys backup users").stdout.lines()
           if (out.contains("Backup Manager is running for users: $user")) {
-            return@withTimeout
+            return@withTimeoutOrNull true
           }
           delay(1.seconds)
         }
       }
-    } catch (_: TimeoutCancellationException) {
+    if (running == null) {
       throw BackupException(BACKUP_MANAGER_IS_NOT_RUNNING, "Backup manager is not running for user $user")
     }
   }
 
   private suspend fun withTestMode(block: suspend () -> Unit) {
     reportProgress("Enabling test mode")
-    enableTestMode(true)
-    try {
+    runWithCleanup(
+      description = "disable test mode",
+      progressText = "Disabling test mode",
+      timeoutErrorCode = UNEXPECTED_ERROR,
+      cleanup = { enableTestMode(false) },
+    ) {
+      enableTestMode(true)
       block()
-    } finally {
-      reportProgress("Disabling test mode")
-      enableTestMode(false)
     }
   }
 
@@ -301,20 +310,78 @@ abstract class AbstractAdbServices(
       return
     }
     totalSteps++
-    setTransportWithTimeout(transport)
-    try {
+    runWithCleanup(
+      description = "restore backup transport",
+      progressText = "Restoring backup transport",
+      timeoutErrorCode = TRANSPORT_NOT_SELECTED,
+      bestEffort = true,
+      cleanup = { restoreTransport(oldTransport) },
+    ) {
+      setTransportWithTimeout(transport)
       block()
-    } finally {
-      reportProgress("Restoring backup transport")
-      restoreTransport(oldTransport)
     }
   }
+
+  private suspend fun runWithCleanup(
+    description: String,
+    progressText: String,
+    timeoutErrorCode: ErrorCode,
+    bestEffort: Boolean = false,
+    cleanup: suspend () -> Unit,
+    block: suspend () -> Unit,
+  ) {
+    var primaryFailure: Throwable? = null
+    try {
+      block()
+    } catch (t: Throwable) {
+      primaryFailure = t
+      throw t
+    } finally {
+      val cleanupFailure = runCleanup(description, progressText, timeoutErrorCode, cleanup)
+      if (cleanupFailure != null) {
+        if (primaryFailure != null) {
+          if (cleanupFailure !== primaryFailure) {
+            primaryFailure.addSuppressed(cleanupFailure)
+          }
+        } else if (!bestEffort) {
+          throw cleanupFailure
+        }
+      }
+    }
+  }
+
+  private suspend fun runCleanup(
+    description: String,
+    progressText: String,
+    timeoutErrorCode: ErrorCode,
+    block: suspend () -> Unit,
+  ): Exception? =
+    withContext(NonCancellable) {
+      reportCleanupProgress(
+        progressText,
+        onError = { logger.warn("Failed to report progress '$progressText' on $serialNumber", it) },
+        onTimeout = { logger.warn("Timed out reporting progress '$progressText' on $serialNumber") },
+      )
+      try {
+        val completed = withTimeoutOrNull(CLEANUP_TIMEOUT) { block() }
+        if (completed == null) {
+          val timeoutException = BackupException(timeoutErrorCode, "Timed out trying to $description on $serialNumber")
+          logger.warn("Failed to $description on $serialNumber", timeoutException)
+          timeoutException
+        } else {
+          null
+        }
+      } catch (e: Exception) {
+        logger.warn("Failed to $description on $serialNumber", e)
+        e
+      }
+    }
 
   private suspend fun setTransportWithTimeout(transport: BackupTransport) {
     var lastException: BackupException? = null
 
-    try {
-      withTimeout(5.seconds) {
+    val completed =
+      withTimeoutOrNull(5.seconds) {
         while (true) {
           try {
             setTransport(transport)
@@ -326,7 +393,7 @@ abstract class AbstractAdbServices(
           }
         }
       }
-    } catch (_: TimeoutCancellationException) {
+    if (completed == null) {
       throw lastException ?: BackupException(TRANSPORT_NOT_SELECTED, "Timed out when setting transport")
     }
   }
@@ -359,17 +426,11 @@ abstract class AbstractAdbServices(
     }
   }
 
-  // When restoring to a the original transport, we don't want to fail the entire operation so
-  // there's no error checking here.
   private suspend fun restoreTransport(transport: String?) {
     if (transport == null) {
       return
     }
-    try {
-      executeCommand("bmgr transport $transport", TRANSPORT_NOT_SELECTED)
-    } catch (_: Throwable) {
-      // Ignore errors
-    }
+    executeCommand("bmgr transport $transport", TRANSPORT_NOT_SELECTED)
   }
 
   private suspend fun getCurrentTransport(): String? {
@@ -388,6 +449,23 @@ abstract class AbstractAdbServices(
 
   private suspend fun setBackupType(type: BackupType) {
     executeCommand("settings put secure $SECURE_SETTING_BACKUP_TYPE ${type.type}")
+  }
+}
+
+internal suspend fun AdbServices.reportCleanupProgress(text: String, onError: (Exception) -> Unit = {}, onTimeout: () -> Unit = {}) {
+  withContext(NonCancellable) {
+    val reported =
+      withTimeoutOrNull(CLEANUP_PROGRESS_TIMEOUT) {
+        try {
+          reportProgress(text)
+        } catch (e: Exception) {
+          currentCoroutineContext().ensureActive()
+          onError(e)
+        }
+      }
+    if (reported == null) {
+      onTimeout()
+    }
   }
 }
 

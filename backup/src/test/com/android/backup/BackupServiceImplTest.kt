@@ -36,22 +36,37 @@ import com.android.backup.ErrorCode.GMSCORE_NOT_FOUND
 import com.android.backup.ErrorCode.INVALID_BACKUP_FILE
 import com.android.backup.ErrorCode.TRANSPORT_INIT_FAILED
 import com.android.backup.ErrorCode.TRANSPORT_NOT_SELECTED
+import com.android.backup.ErrorCode.UNEXPECTED_ERROR
 import com.android.backup.testing.BackupFileHelper
 import com.android.backup.testing.BackupFileHelper.FileInfo
+import com.android.backup.testing.FakeAdbServices
 import com.android.backup.testing.FakeAdbServices.CommandOverride.Output
 import com.android.backup.testing.FakeAdbServices.CommandOverride.Throw
 import com.android.backup.testing.FakeAdbServicesFactory
 import com.android.backup.testing.asBackupResult
+import com.android.tools.environment.log.NoopLogger
+import com.google.common.jimfs.Configuration
+import com.google.common.jimfs.Jimfs
 import com.google.common.truth.Truth.assertThat
 import com.jetbrains.rd.generator.nova.fail
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.io.path.createFile
 import kotlin.io.path.exists
 import kotlin.io.path.notExists
 import kotlin.io.path.pathString
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -1071,6 +1086,190 @@ class BackupServiceImplTest {
         "dumpsys backup users",
         "dumpsys backup users",
       )
+  }
+
+  @Test
+  fun backup_deletesTempFileOnException(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val tempDir = temporaryFolder.newFolder("temp").toPath()
+    var createdTempFile: Path? = null
+    val adbServicesFactory = FakeAdbServicesFactory("com.app") { it.failReadWriteContent = true }
+    val backupService =
+      BackupServiceImpl(adbServicesFactory) { Files.createTempFile(tempDir, "backup", ".backup").also { createdTempFile = it } }
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+    assertThat(result).isInstanceOf(Error::class.java)
+    assertThat(createdTempFile).isNotNull()
+    assertThat(createdTempFile!!.notExists()).isTrue()
+    assertThat(backupFile.notExists()).isTrue()
+  }
+
+  @Test
+  fun backup_deletesTempFileOnEarlyValidationFailure(): Unit = runBlocking {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val tempDir = temporaryFolder.newFolder("temp-early").toPath()
+    var createdTempFile: Path? = null
+    val adbServicesFactory = FakeAdbServicesFactory("com.app") { it.addCommandOverride(Output("dumpsys package com.app", "")) }
+    val backupService =
+      BackupServiceImpl(adbServicesFactory) { Files.createTempFile(tempDir, "backup", ".backup").also { createdTempFile = it } }
+
+    val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null) as Error
+
+    assertThat(result.errorCode).isEqualTo(APP_NOT_INSTALLED)
+    assertThat(createdTempFile).isNotNull()
+    assertThat(createdTempFile!!.notExists()).isTrue()
+  }
+
+  @Test
+  fun backup_cancellationRunsCleanupsDeletesTempFileAndReturnsError() = runTest {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    val tempDir = temporaryFolder.newFolder("temp-cancel").toPath()
+    var createdTempFile: Path? = null
+    val backupStarted = CompletableDeferred<Unit>()
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") { adb ->
+        adb.bmgrEnabled = false
+        adb.activeTransport = "com.android.localtransport/.LocalTransport"
+        adb.setCommandInterceptor { command ->
+          when {
+            command.startsWith("bmgr backupnow ") -> {
+              backupStarted.complete(Unit)
+              awaitCancellation()
+            }
+            command.startsWith("bmgr transport ") ||
+              command == "settings put secure backup_enable_testing_flows 0" ||
+              command == "bmgr enable false" -> {
+              yield()
+            }
+          }
+        }
+      }
+    val backupService =
+      BackupServiceImpl(adbServicesFactory) { Files.createTempFile(tempDir, "backup", ".backup").also { createdTempFile = it } }
+
+    var result: BackupResult? = null
+    val job = launch { result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null) }
+    backupStarted.await()
+    job.cancel()
+    job.join()
+
+    val error = result as Error
+    assertThat(error.errorCode).isEqualTo(UNEXPECTED_ERROR)
+    assertThat(error.throwable).isInstanceOf(CancellationException::class.java)
+    assertThat(createdTempFile).isNotNull()
+    assertThat(createdTempFile!!.notExists()).isTrue()
+    assertThat(backupFile.notExists()).isTrue()
+    val adbServices = adbServicesFactory.adbServices
+    assertThat(adbServices.activeTransport).isEqualTo("com.android.localtransport/.LocalTransport")
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+  }
+
+  @Test
+  fun restore_cancellationRunsCleanupsAndReturnsError() = runTest {
+    val backupFile = backupFileHelper.createBackupFile("com.app", "11223344556677889900", CLOUD)
+    val restoreStarted = CompletableDeferred<Unit>()
+    val adbServicesFactory =
+      FakeAdbServicesFactory("com.app") { adb ->
+        adb.bmgrEnabled = false
+        adb.activeTransport = "com.android.localtransport/.LocalTransport"
+        adb.setCommandInterceptor { command ->
+          when {
+            command.startsWith("bmgr restore ") -> {
+              restoreStarted.complete(Unit)
+              awaitCancellation()
+            }
+            command.startsWith("bmgr transport ") ||
+              command == "settings put secure backup_enable_testing_flows 0" ||
+              command == "bmgr enable false" -> {
+              yield()
+            }
+          }
+        }
+      }
+    val backupService = BackupServiceImpl(adbServicesFactory)
+
+    var result: BackupResult? = null
+    val job = launch { result = backupService.restore("serial", backupFile, null) }
+    restoreStarted.await()
+    job.cancel()
+    job.join()
+
+    val error = result as Error
+    assertThat(error.errorCode).isEqualTo(UNEXPECTED_ERROR)
+    assertThat(error.throwable).isInstanceOf(CancellationException::class.java)
+    val adbServices = adbServicesFactory.adbServices
+    assertThat(adbServices.activeTransport).isEqualTo("com.android.localtransport/.LocalTransport")
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+  }
+
+  @Test
+  fun backup_targetWithoutParentDirectorySucceeds(): Unit = runBlocking {
+    Jimfs.newFileSystem(Configuration.unix()).use { fs ->
+      val backupFile = fs.getPath("file.backup")
+      assertThat(backupFile.parent).isNull()
+      val adbServicesFactory = FakeAdbServicesFactory("com.app")
+      val backupService = BackupServiceImpl(adbServicesFactory) { Files.createTempFile(fs.getPath("/"), "backup", ".backup") }
+
+      val result = backupService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, null)
+
+      assertThat(result).isEqualTo(Success)
+      assertThat(backupFile.exists()).isTrue()
+    }
+  }
+
+  @Test
+  fun backup_cleaningUpListenerFailureAndTimeoutDoNotMaskPrimaryFailure() = runTest {
+    val backupFile = Path.of(temporaryFolder.root.path, "file.backup")
+    fun listenerForwardingFactory(delegate: FakeAdbServices) = AdbServicesFactory { serialNumber, listener, steps ->
+      delegate.addCommandOverride(
+        Output(
+          "bmgr backupnow @pm@ com.app --non-incremental --monitor-verbose",
+          "=> Event{AGENT / FULL_BACKUP_CANCEL : package = com.app(v1)}\n",
+        )
+      )
+      object : AbstractAdbServices(serialNumber, NoopLogger(), listener, steps, 100) {
+        override val ioContext = EmptyCoroutineContext
+
+        override suspend fun executeCommand(command: String, errorCode: ErrorCode) = delegate.executeCommand(command, errorCode)
+
+        override suspend fun readContent(outputStream: OutputStream, uri: String) = delegate.readContent(outputStream, uri)
+
+        override suspend fun writeContent(inputStream: InputStream, uri: String) = delegate.writeContent(inputStream, uri)
+      }
+    }
+
+    val throwingDelegate = FakeAdbServices("serial", 10)
+    var throwingListenerInvoked = false
+    val throwingListener = BackupProgressListener { step ->
+      if (step.text == "Cleaning up") {
+        throwingListenerInvoked = true
+        throw IllegalStateException("listener failed")
+      }
+    }
+    val throwingService = BackupServiceImpl(listenerForwardingFactory(throwingDelegate))
+    val throwingResult = throwingService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, throwingListener) as Error
+    assertThat(throwingListenerInvoked).isTrue()
+    assertThat(currentTime).isEqualTo(0L)
+    assertThat(throwingResult.errorCode).isEqualTo(BMGR_ERROR_BACKUP)
+    assertThat(throwingDelegate.testMode).isEqualTo(0)
+
+    val hangingDelegate = FakeAdbServices("serial", 10)
+    var hangingListenerInvoked = false
+    val hangingListener = BackupProgressListener { step ->
+      if (step.text == "Cleaning up") {
+        hangingListenerInvoked = true
+        awaitCancellation()
+      }
+    }
+    val hangingService = BackupServiceImpl(listenerForwardingFactory(hangingDelegate))
+    val hangingResult = hangingService.backup("serial", "com.app", DEVICE_TO_DEVICE, backupFile, hangingListener) as Error
+    assertThat(hangingListenerInvoked).isTrue()
+    assertThat(currentTime).isEqualTo(CLEANUP_PROGRESS_TIMEOUT.inWholeMilliseconds)
+    assertThat(hangingResult.errorCode).isEqualTo(BMGR_ERROR_BACKUP)
+    assertThat(hangingDelegate.testMode).isEqualTo(0)
   }
 }
 

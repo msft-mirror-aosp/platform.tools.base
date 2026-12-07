@@ -76,6 +76,7 @@ class FakeAdbServices(
 
   private val commandOverrides = mutableMapOf<String, CommandOverride>()
   private val contentOverrides = mutableMapOf<String, String>()
+  private var commandInterceptor: (suspend (command: String) -> Unit)? = null
 
   var bmgrEnabled = false
   var failReadWriteContent = false
@@ -97,6 +98,7 @@ class FakeAdbServices(
   override suspend fun executeCommand(command: String, errorCode: ErrorCode): AdbOutput {
     val command = command.replace("'", "")
     commands.add(command)
+    commandInterceptor?.invoke(command)
     val result = commandOverrides[command]?.handle(errorCode)
     if (result != null) {
       return result
@@ -151,6 +153,11 @@ class FakeAdbServices(
 
   fun addContentOverride(uri: String, content: String): FakeAdbServices {
     contentOverrides[uri] = content
+    return this
+  }
+
+  fun setCommandInterceptor(interceptor: suspend (command: String) -> Unit): FakeAdbServices {
+    commandInterceptor = interceptor
     return this
   }
 

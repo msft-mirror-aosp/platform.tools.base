@@ -15,14 +15,37 @@
  */
 package com.android.backup
 
+import com.android.backup.ErrorCode.BACKUP_FAILED
+import com.android.backup.ErrorCode.CANNOT_ENABLE_BMGR
 import com.android.backup.ErrorCode.GMSCORE_IS_TOO_OLD
 import com.android.backup.ErrorCode.GMSCORE_NOT_FOUND
 import com.android.backup.ErrorCode.PLAY_STORE_NOT_INSTALLED
+import com.android.backup.ErrorCode.TRANSPORT_NOT_SELECTED
 import com.android.backup.ErrorCode.UNEXPECTED_ERROR
 import com.android.backup.testing.FakeAdbServices
 import com.android.backup.testing.FakeAdbServices.CommandOverride.Output
+import com.android.backup.testing.FakeAdbServices.CommandOverride.Throw
+import com.android.backup.testing.FakeProgressListener
+import com.android.tools.environment.Logger
 import com.google.common.truth.Truth.assertThat
+import java.io.InputStream
+import java.io.OutputStream
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -244,4 +267,614 @@ class AbstractAdbServicesTest {
 
     assertThat(adbServices.isPlayStoreInstalled()).isFalse()
   }
+
+  @Test
+  fun withSetup_cancellationRunsAllCleanups() = runTest {
+    val adbServices =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.android.localtransport/.LocalTransport"
+        setCommandInterceptor { command ->
+          if (
+            command.startsWith("bmgr transport ") ||
+              command == "settings put secure backup_enable_testing_flows 0" ||
+              command == "bmgr enable false"
+          ) {
+            yield()
+          }
+        }
+      }
+    val enteredBlock = CompletableDeferred<Unit>()
+    var caught: Throwable? = null
+
+    val job = launch {
+      try {
+        adbServices.withSetup(BackupTransport.D2D) {
+          enteredBlock.complete(Unit)
+          awaitCancellation()
+        }
+      } catch (e: CancellationException) {
+        caught = e
+        throw e
+      }
+    }
+    enteredBlock.await()
+    job.cancel()
+    job.join()
+
+    assertThat(caught).isInstanceOf(CancellationException::class.java)
+    assertThat(adbServices.activeTransport).isEqualTo("com.android.localtransport/.LocalTransport")
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+    assertThat(adbServices.getCommands().takeLast(3))
+      .containsExactly(
+        "bmgr transport com.android.localtransport/.LocalTransport",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_timeoutCancellationRunsAllCleanups() = runTest {
+    val adbServices =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.google.android.gms/.backup.BackupTransportService"
+        setCommandInterceptor { command ->
+          if (
+            command.startsWith("bmgr transport ") ||
+              command == "settings put secure backup_enable_testing_flows 0" ||
+              command == "bmgr enable false"
+          ) {
+            yield()
+          }
+        }
+      }
+
+    var caught: Throwable? = null
+    try {
+      withTimeout(1.seconds) { adbServices.withSetup(BackupTransport.D2D) { delay(5.minutes) } }
+    } catch (e: TimeoutCancellationException) {
+      caught = e
+    }
+
+    assertThat(caught).isInstanceOf(TimeoutCancellationException::class.java)
+    assertThat(adbServices.activeTransport).isEqualTo("com.google.android.gms/.backup.BackupTransportService")
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+    assertThat(adbServices.getCommands().takeLast(3))
+      .containsExactly(
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_cancellationDuringEnableBmgrDisablesBmgr() = runTest {
+    val enteredEnableBmgr = CompletableDeferred<Unit>()
+    val adbServices =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        setCommandInterceptor { command ->
+          when (command) {
+            "bmgr enable true" -> {
+              bmgrEnabled = true
+              enteredEnableBmgr.complete(Unit)
+              awaitCancellation()
+            }
+            "bmgr enable false" -> yield()
+          }
+        }
+      }
+
+    val job = launch { adbServices.withSetup(BackupTransport.D2D) {} }
+    enteredEnableBmgr.await()
+    job.cancel()
+    job.join()
+
+    assertThat(adbServices.bmgrEnabled).isFalse()
+    assertThat(adbServices.getCommands().takeLast(2)).containsExactly("bmgr enable true", "bmgr enable false").inOrder()
+  }
+
+  @Test
+  fun withSetup_cancellationDuringEnableTestModeDisablesTestModeAndBmgr() = runTest {
+    val enteredEnableTestMode = CompletableDeferred<Unit>()
+    val adbServices =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        setCommandInterceptor { command ->
+          when (command) {
+            "settings put secure backup_enable_testing_flows 1" -> {
+              testMode = 1
+              enteredEnableTestMode.complete(Unit)
+              awaitCancellation()
+            }
+            "settings put secure backup_enable_testing_flows 0",
+            "bmgr enable false" -> yield()
+          }
+        }
+      }
+
+    val job = launch { adbServices.withSetup(BackupTransport.D2D) {} }
+    enteredEnableTestMode.await()
+    job.cancel()
+    job.join()
+
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+    assertThat(adbServices.getCommands().takeLast(3))
+      .containsExactly(
+        "settings put secure backup_enable_testing_flows 1",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_cancellationDuringSetTransportRestoresOriginalTransport() = runTest {
+    val enteredVerify = CompletableDeferred<Unit>()
+    var listCalls = 0
+    val adbServices =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.google.android.gms/.backup.BackupTransportService"
+        setCommandInterceptor { command ->
+          if (command == "bmgr list transports") {
+            listCalls++
+            if (listCalls == 2) {
+              enteredVerify.complete(Unit)
+              awaitCancellation()
+            }
+          } else if (
+            command.startsWith("bmgr transport ") ||
+              command == "settings put secure backup_enable_testing_flows 0" ||
+              command == "bmgr enable false"
+          ) {
+            yield()
+          }
+        }
+      }
+
+    val job = launch { adbServices.withSetup(BackupTransport.D2D) {} }
+    enteredVerify.await()
+    job.cancel()
+    job.join()
+
+    assertThat(adbServices.activeTransport).isEqualTo("com.google.android.gms/.backup.BackupTransportService")
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+  }
+
+  @Test
+  fun withSetup_callerTimeoutDuringSetTransportPropagatesCancellation() = runTest {
+    val adbServices =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.google.android.gms/.backup.BackupTransportService"
+        addCommandOverride(Throw("bmgr transport -c com.google.android.gms/.backup.component.D2dTransportService"))
+        setCommandInterceptor { command ->
+          if (
+            command.startsWith("bmgr transport ") ||
+              command == "settings put secure backup_enable_testing_flows 0" ||
+              command == "bmgr enable false"
+          ) {
+            yield()
+          }
+        }
+      }
+
+    var caught: Throwable? = null
+    try {
+      withTimeout(1500.milliseconds) { adbServices.withSetup(BackupTransport.D2D) {} }
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertThat(caught).isInstanceOf(TimeoutCancellationException::class.java)
+    assertThat(adbServices.activeTransport).isEqualTo("com.google.android.gms/.backup.BackupTransportService")
+    assertThat(adbServices.testMode).isEqualTo(0)
+    assertThat(adbServices.bmgrEnabled).isFalse()
+    assertThat(adbServices.getCommands().takeLast(3))
+      .containsExactly(
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun withSetup_cleanupTimeoutIsBoundedAndPreservesPrimaryError() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.google.android.gms/.backup.BackupTransportService"
+        setCommandInterceptor { command ->
+          if (command == "bmgr transport com.google.android.gms/.backup.BackupTransportService") {
+            awaitCancellation()
+          }
+        }
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+    val primary = BackupException(BACKUP_FAILED, "primary failure")
+
+    var caught: Throwable? = null
+    try {
+      adbServices.withSetup(BackupTransport.D2D) { throw primary }
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertSame(primary, caught)
+    assertThat(currentTime).isEqualTo(10_000L)
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(delegate.getCommands().takeLast(3))
+      .containsExactly(
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+    assertThat(primary.suppressed).hasLength(1)
+    val suppressed = primary.suppressed.single() as BackupException
+    assertThat(suppressed.errorCode).isEqualTo(TRANSPORT_NOT_SELECTED)
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to restore backup transport on serial")
+    assertSame(suppressed, logger.warnings.single().second)
+  }
+
+  @Test
+  fun withSetup_cleanupFailurePreservesPrimaryErrorAndAttachesSuppressed() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        addCommandOverride(Throw("settings put secure backup_enable_testing_flows 0"))
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+    val primary = BackupException(BACKUP_FAILED, "primary failure")
+
+    var caught: Throwable? = null
+    try {
+      adbServices.withSetup(BackupTransport.D2D) { throw primary }
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertSame(primary, caught)
+    assertThat(delegate.activeTransport).isEqualTo("com.google.android.gms/.backup.BackupTransportService")
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(delegate.getCommands().takeLast(3))
+      .containsExactly(
+        "bmgr transport com.google.android.gms/.backup.BackupTransportService",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+    assertThat(primary.suppressed).hasLength(1)
+    assertThat(primary.suppressed.single()).isInstanceOf(BackupException::class.java)
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to disable test mode on serial")
+    assertSame(primary.suppressed.single(), logger.warnings.single().second)
+  }
+
+  @Test
+  fun withSetup_cleanupTimeoutAfterCancellationPreservesCancellationAndAttachesSuppressed() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        setCommandInterceptor { command ->
+          if (command == "settings put secure backup_enable_testing_flows 0") {
+            awaitCancellation()
+          }
+        }
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+    val enteredBlock = CompletableDeferred<Unit>()
+    var caught: Throwable? = null
+
+    val job = launch {
+      try {
+        adbServices.withSetup(BackupTransport.D2D) {
+          enteredBlock.complete(Unit)
+          awaitCancellation()
+        }
+      } catch (e: CancellationException) {
+        caught = e
+        throw e
+      }
+    }
+    enteredBlock.await()
+    job.cancel()
+    job.join()
+
+    assertThat(caught).isInstanceOf(CancellationException::class.java)
+    assertThat(caught!!.suppressed).hasLength(1)
+    val suppressed = caught!!.suppressed.single() as BackupException
+    assertThat(suppressed.errorCode).isEqualTo(UNEXPECTED_ERROR)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to disable test mode on serial")
+  }
+
+  @Test
+  fun withSetup_testModeCleanupFailureAfterSuccessFailsOperation() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        addCommandOverride(Throw("settings put secure backup_enable_testing_flows 0"))
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    var caught: Throwable? = null
+    try {
+      adbServices.withSetup(BackupTransport.D2D) {}
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertThat(caught).isInstanceOf(BackupException::class.java)
+    assertThat((caught as BackupException).errorCode).isEqualTo(UNEXPECTED_ERROR)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to disable test mode on serial")
+  }
+
+  @Test
+  fun withSetup_bmgrCleanupFailureAfterSuccessFailsOperation() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        addCommandOverride(Throw("bmgr enable false"))
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    var caught: Throwable? = null
+    try {
+      adbServices.withSetup(BackupTransport.D2D) {}
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertThat(caught).isInstanceOf(BackupException::class.java)
+    assertThat((caught as BackupException).errorCode).isEqualTo(CANNOT_ENABLE_BMGR)
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to disable BMGR on serial")
+  }
+
+  @Test
+  fun withSetup_cleanupTimeoutAfterSuccessThrowsBackupException() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        setCommandInterceptor { command ->
+          if (command == "settings put secure backup_enable_testing_flows 0") {
+            awaitCancellation()
+          }
+        }
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    var caught: Throwable? = null
+    try {
+      adbServices.withSetup(BackupTransport.D2D) {}
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertThat(caught).isInstanceOf(BackupException::class.java)
+    assertThat((caught as BackupException).errorCode).isEqualTo(UNEXPECTED_ERROR)
+    assertThat(currentTime).isEqualTo(10_000L)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to disable test mode on serial")
+  }
+
+  @Test
+  fun withSetup_restoreTransportFailureAfterSuccessIsBestEffort() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.android.localtransport/.LocalTransport"
+        addCommandOverride(Throw("bmgr transport com.android.localtransport/.LocalTransport"))
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to restore backup transport on serial")
+    assertThat(logger.warnings.single().second).isInstanceOf(BackupException::class.java)
+  }
+
+  @Test
+  fun withSetup_restoreTransportTimeoutAfterSuccessIsBestEffort() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.android.localtransport/.LocalTransport"
+        setCommandInterceptor { command ->
+          if (command == "bmgr transport com.android.localtransport/.LocalTransport") {
+            awaitCancellation()
+          }
+        }
+      }
+    val logger = RecordingLogger()
+    val adbServices = DelegatingAdbServices(delegate, logger)
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(currentTime).isEqualTo(10_000L)
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings.map { it.first }).containsExactly("Failed to restore backup transport on serial")
+    val logged = logger.warnings.single().second as BackupException
+    assertThat(logged.errorCode).isEqualTo(TRANSPORT_NOT_SELECTED)
+  }
+
+  @Test
+  fun withSetup_cleanupProgressFailureDoesNotSkipDeviceCleanup() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.android.localtransport/.LocalTransport"
+      }
+    val logger = RecordingLogger()
+    val failingListener = BackupProgressListener { step ->
+      if (step.text in setOf("Restoring backup transport", "Disabling test mode", "Disabling BMGR")) {
+        throw CancellationException("progress reporter cancelled")
+      }
+    }
+    val adbServices = DelegatingAdbServices(delegate, logger, failingListener)
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(delegate.activeTransport).isEqualTo("com.android.localtransport/.LocalTransport")
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings).hasSize(3)
+  }
+
+  @Test
+  fun withSetup_cleanupProgressOwnTimeoutDoesNotSkipDeviceCleanup() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.android.localtransport/.LocalTransport"
+      }
+    val logger = RecordingLogger()
+    val slowListener = BackupProgressListener { step ->
+      if (step.text in setOf("Restoring backup transport", "Disabling test mode", "Disabling BMGR")) {
+        withTimeout(100.milliseconds) { delay(1.seconds) }
+      }
+    }
+    val adbServices = DelegatingAdbServices(delegate, logger, slowListener)
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(delegate.activeTransport).isEqualTo("com.android.localtransport/.LocalTransport")
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(logger.warnings).hasSize(3)
+    assertThat(logger.warnings.all { it.second is TimeoutCancellationException }).isTrue()
+  }
+
+  @Test
+  fun withSetup_hangingCleanupProgressTimesOutAndPreservesFullCleanupTimeout() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        activeTransport = "com.android.localtransport/.LocalTransport"
+        setCommandInterceptor { command ->
+          if (command == "settings put secure backup_enable_testing_flows 0") {
+            delay(9.seconds)
+          }
+        }
+      }
+    val logger = RecordingLogger()
+    val hangingListener = BackupProgressListener { step ->
+      if (step.text in setOf("Restoring backup transport", "Disabling test mode", "Disabling BMGR")) {
+        awaitCancellation()
+      }
+    }
+    val adbServices = DelegatingAdbServices(delegate, logger, hangingListener)
+
+    adbServices.withSetup(BackupTransport.D2D) {}
+
+    assertThat(currentTime).isEqualTo(3 * CLEANUP_PROGRESS_TIMEOUT.inWholeMilliseconds + 9_000L)
+    assertThat(delegate.activeTransport).isEqualTo("com.android.localtransport/.LocalTransport")
+    assertThat(delegate.testMode).isEqualTo(0)
+    assertThat(delegate.bmgrEnabled).isFalse()
+    assertThat(delegate.getCommands().takeLast(3))
+      .containsExactly(
+        "bmgr transport com.android.localtransport/.LocalTransport",
+        "settings put secure backup_enable_testing_flows 0",
+        "bmgr enable false",
+      )
+      .inOrder()
+    assertThat(logger.warnings.map { it.first })
+      .containsExactly(
+        "Timed out reporting progress 'Restoring backup transport' on serial",
+        "Timed out reporting progress 'Disabling test mode' on serial",
+        "Timed out reporting progress 'Disabling BMGR' on serial",
+      )
+      .inOrder()
+    assertThat(logger.warnings.all { it.second == null }).isTrue()
+  }
+
+  @Test
+  fun withSetup_cleanupErrorIsNotSwallowed() = runTest {
+    val delegate =
+      FakeAdbServices("serial", 10).apply {
+        bmgrEnabled = false
+        setCommandInterceptor { command ->
+          if (command == "bmgr transport com.google.android.gms/.backup.BackupTransportService") {
+            throw NotImplementedError("unexpected error")
+          }
+        }
+      }
+    val adbServices = DelegatingAdbServices(delegate, RecordingLogger())
+
+    var caught: Throwable? = null
+    try {
+      adbServices.withSetup(BackupTransport.D2D) {}
+    } catch (e: Throwable) {
+      caught = e
+    }
+
+    assertThat(caught).isInstanceOf(NotImplementedError::class.java)
+  }
+
+  @Test
+  fun waitForBackupManager_propagatesOuterTimeout() = runTest {
+    val adbServices = FakeAdbServices("serial", 10)
+    adbServices.addCommandOverride(Output("dumpsys backup users", "Backup Manager is running for users: 10"))
+
+    var timedOut = false
+    try {
+      withTimeout(100.milliseconds) { adbServices.waitForBackupManager("0") }
+    } catch (_: TimeoutCancellationException) {
+      timedOut = true
+    }
+
+    assertThat(timedOut).isTrue()
+  }
+}
+
+private class RecordingLogger : Logger {
+  val warnings = mutableListOf<Pair<String, Throwable?>>()
+
+  override fun warn(message: String, throwable: Throwable?) {
+    warnings.add(message to throwable)
+  }
+
+  override fun error(message: String, throwable: Throwable?) {}
+
+  override fun info(message: String, throwable: Throwable?) {}
+
+  override fun debug(message: String, throwable: Throwable?) {}
+
+  override val isDebugEnabled: Boolean = false
+}
+
+private class DelegatingAdbServices(
+  private val delegate: FakeAdbServices,
+  logger: Logger,
+  progressListener: BackupProgressListener? = FakeProgressListener(),
+) : AbstractAdbServices("serial", logger, progressListener, 10, 100) {
+  override val ioContext = EmptyCoroutineContext
+
+  override suspend fun executeCommand(command: String, errorCode: ErrorCode): AdbServices.AdbOutput =
+    delegate.executeCommand(command, errorCode)
+
+  override suspend fun readContent(outputStream: OutputStream, uri: String) = delegate.readContent(outputStream, uri)
+
+  override suspend fun writeContent(inputStream: InputStream, uri: String) = delegate.writeContent(inputStream, uri)
 }
