@@ -407,6 +407,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
       if (current is UAnnotated) {
         //noinspection AndroidLintExternalAnnotations
         for (annotation in current.uAnnotations) {
+          if (!isFlagAnnotation(annotation.qualifiedName)) continue
           val (flag1, flag2) = getFlagFieldsFromSource(evaluator, annotation) ?: continue
           if (flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)) {
             return true
@@ -423,6 +424,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
         if (pkg != null) {
           for (psiAnnotation in pkg.annotations) {
             val annotation = UastFacade.convertElement(psiAnnotation, null) as? UAnnotation ?: continue
+            if (!isFlagAnnotation(annotation.qualifiedName)) continue
             val (flag1, flag2) = getFlagFieldsFromSource(evaluator, annotation) ?: continue
             if (flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)) {
               return true

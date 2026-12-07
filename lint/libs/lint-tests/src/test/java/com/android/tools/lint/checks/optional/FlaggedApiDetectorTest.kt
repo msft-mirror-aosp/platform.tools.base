@@ -2439,17 +2439,17 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
 
             public class JavaTest {
               @CustomAnnotation(Flags.FLAG_FOOBAR)
-              public static final boolean FOOBAR_FIELD = new MyApi().foobarApi(); // TODO(b/512841854): Should be an error
+              public static final boolean FOOBAR_FIELD = new MyApi().foobarApi(); // ERROR: does not guard the declaration
 
               @CustomAnnotation(Flags.FLAG_FOOBAR)
               public static boolean annotatedMethod(MyApi api) {
-                return api.foobarApi(); // TODO(b/512841854): Should be an error
+                return api.foobarApi(); // ERROR: does not guard the declaration
               }
 
               @CustomAnnotation(Flags.FLAG_FOOBAR)
               public static class AnnotatedClass {
                 public static boolean useApi(MyApi api) {
-                  return api.foobarApi(); // TODO(b/512841854): Should be an error
+                  return api.foobarApi(); // ERROR: does not guard the declaration
                 }
               }
 
@@ -2489,7 +2489,7 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
 
             public class PackageAnnotatedTest {
               public static boolean useApi(MyApi api) {
-                return api.foobarApi(); // TODO(b/512841854): Should be an error
+                return api.foobarApi(); // ERROR: does not guard the declaration
               }
             }
             """
@@ -2505,13 +2505,13 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
             class KotlinTest {
               @CustomAnnotation(Flags.FLAG_FOOBAR)
               fun annotatedMethod(api: MyApi): Boolean {
-                return api.foobarApi() // TODO(b/512841854): Should be an error
+                return api.foobarApi() // ERROR: does not guard the declaration
               }
 
               @CustomAnnotation(Flags.FLAG_FOOBAR)
               class AnnotatedClass {
                 fun useApi(api: MyApi): Boolean {
-                  return api.foobarApi() // TODO(b/512841854): Should be an error
+                  return api.foobarApi() // ERROR: does not guard the declaration
                 }
               }
             }
@@ -2550,13 +2550,31 @@ class FlaggedApiDetectorTest : LintDetectorTest() {
       .run()
       .expect(
         """
+        src/test/pkg/JavaTest.java:7: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method ? with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+          public static final boolean FOOBAR_FIELD = new MyApi().foobarApi(); // ERROR: does not guard the declaration
+                                                     ~~~~~~~~~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:11: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method annotatedMethod with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: does not guard the declaration
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/JavaTest.java:17: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+              return api.foobarApi(); // ERROR: does not guard the declaration
+                     ~~~~~~~~~~~~~~~
         src/test/pkg/JavaTest.java:28: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method unrelatedFlagAnnotation with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
             return api.foobarApi(); // ERROR: references a different flag
                    ~~~~~~~~~~~~~~~
         src/test/pkg/JavaTest.java:33: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method unspecifiedFlagAnnotation with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
             return api.foobarApi(); // ERROR: annotation does not specify the flag
                    ~~~~~~~~~~~~~~~
-        2 errors
+        src/test/pkg/KotlinTest.kt:9: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method annotatedMethod with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi() // ERROR: does not guard the declaration
+                   ~~~~~~~~~~~~~~~
+        src/test/pkg/KotlinTest.kt:15: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+              return api.foobarApi() // ERROR: does not guard the declaration
+                     ~~~~~~~~~~~~~~~
+        src/test/annotatedpkg/PackageAnnotatedTest.java:6: Error: Method foobarApi() is a flagged API and should be inside an if (Flags.foobar()) check (or annotate the surrounding method useApi with @RequiresFlag(Flags.FLAG_FOOBAR) to transfer requirement to caller) [FlaggedApi]
+            return api.foobarApi(); // ERROR: does not guard the declaration
+                   ~~~~~~~~~~~~~~~
+        8 errors
         """
       )
   }
