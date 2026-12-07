@@ -16,9 +16,11 @@
 
 package com.android.tools.screenshot.renderer
 
+import com.android.tools.render.RenderConfiguration
 import com.android.tools.render.common.PreviewScreenshot
 import com.android.tools.render.common.PreviewScreenshotResult
 import com.android.tools.screenshot.PreviewScreenshotTestEngineInput.RendererInput
+import com.android.tools.screenshot.blame.rethrowIfFatalOrInterrupted
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -27,6 +29,7 @@ import java.io.ObjectInputStream
 import java.io.ObjectOutputStream
 import java.io.ObjectStreamClass
 import java.io.Serializable
+import java.lang.reflect.InvocationTargetException
 import java.net.URL
 import java.net.URLClassLoader
 import java.util.Enumeration
@@ -43,57 +46,66 @@ import java.util.Enumeration
  * Communication with the isolated renderer is handled by serializing and deserializing data objects (like [PreviewScreenshot]) across the
  * class loader boundary.
  */
-class Renderer : Closeable {
+class Renderer
+internal constructor(
+  private val isolatedClassLoaderForRendering: ClassLoader,
+  private val rendererInstance: Closeable,
+) : Closeable {
 
-  private val isolatedClassLoaderForRendering: ClassLoader
-  private val rendererInstance: Closeable
+  private var closed = false
 
-  init {
-    val fontsPath = RendererInput.fontsPath.absolutePath.ifBlank { null }
-    val resourceApkPath = RendererInput.resourceApkPath.absolutePath.ifBlank { null }
-    val namespace = RendererInput.namespace
-    val classPath = (RendererInput.mainAllClassPath + RendererInput.screenshotAllClassPath)
-    val projectClassPath = (RendererInput.mainProjectClassPath + RendererInput.screenshotProjectClassPath)
-    val layoutLibClassPath = RendererInput.layoutlibClassPath
-    val layoutlibDataDir = RendererInput.layoutlibDataDir
+  constructor() : this(createIsolatedEnvironment())
 
-    val platformClassLoader = ClassLoader.getPlatformClassLoader()
+  private constructor(env: Pair<ClassLoader, Closeable>) : this(env.first, env.second)
 
-    isolatedClassLoaderForRendering =
-      ResourceEnhancedClassLoader(
-        layoutLibClassPath.map { it.toURI().toURL() }.toTypedArray(),
-        platformClassLoader,
-      )
+  companion object {
+    private fun createIsolatedEnvironment(): Pair<ClassLoader, Closeable> {
+      val fontsPath = RendererInput.fontsPath.absolutePath.ifBlank { null }
+      val resourceApkPath = RendererInput.resourceApkPath.absolutePath.ifBlank { null }
+      val namespace = RendererInput.namespace
+      val classPath = (RendererInput.mainAllClassPath + RendererInput.screenshotAllClassPath)
+      val projectClassPath = (RendererInput.mainProjectClassPath + RendererInput.screenshotProjectClassPath)
+      val layoutLibClassPath = RendererInput.layoutlibClassPath
+      val layoutlibDataDir = RendererInput.layoutlibDataDir
 
-    val bootstrapperClass =
-      isolatedClassLoaderForRendering.loadClass(com.android.tools.render.RenderEnvironmentBootstrapper::class.java.name)
+      val platformClassLoader = ClassLoader.getPlatformClassLoader()
 
-    val constructor =
-      bootstrapperClass.getConstructor(
-        String::class.java, // fontsPath
-        String::class.java, // resourceApkPath
-        String::class.java, // namespace
-        List::class.java, // classPath
-        List::class.java, // projectClassPath
-        String::class.java, // layoutlibPath
-        List::class.java, // resourceDirs
-        List::class.java, // rClassJars
-      )
+      val isolatedClassLoader =
+        ResourceEnhancedClassLoader(
+          layoutLibClassPath.map { it.toURI().toURL() }.toTypedArray(),
+          platformClassLoader,
+        )
 
-    // Create an instance of the bootstrapper by invoking the constructor.
-    val bootstrapperInstance =
-      constructor.newInstance(
-        fontsPath,
-        resourceApkPath,
-        namespace,
-        classPath.map { it.absolutePath },
-        projectClassPath.map { it.absolutePath },
-        layoutlibDataDir.absolutePath,
-        RendererInput.testRuntimeResourceDirs.map { it.absolutePath },
-        RendererInput.testRuntimeRClassJars.map { it.absolutePath },
-      )
-    val bootstrapMethod = bootstrapperClass.getMethod("bootstrap")
-    rendererInstance = bootstrapMethod.invoke(bootstrapperInstance) as Closeable
+      val bootstrapperClass = isolatedClassLoader.loadClass(com.android.tools.render.RenderEnvironmentBootstrapper::class.java.name)
+
+      val constructor =
+        bootstrapperClass.getConstructor(
+          String::class.java, // fontsPath
+          String::class.java, // resourceApkPath
+          String::class.java, // namespace
+          List::class.java, // classPath
+          List::class.java, // projectClassPath
+          String::class.java, // layoutlibPath
+          List::class.java, // resourceDirs
+          List::class.java, // rClassJars
+        )
+
+      // Create an instance of the bootstrapper by invoking the constructor.
+      val bootstrapperInstance =
+        constructor.newInstance(
+          fontsPath,
+          resourceApkPath,
+          namespace,
+          classPath.map { it.absolutePath },
+          projectClassPath.map { it.absolutePath },
+          layoutlibDataDir.absolutePath,
+          RendererInput.testRuntimeResourceDirs.map { it.absolutePath },
+          RendererInput.testRuntimeRClassJars.map { it.absolutePath },
+        )
+      val bootstrapMethod = bootstrapperClass.getMethod("bootstrap")
+      val instance = bootstrapMethod.invoke(bootstrapperInstance) as Closeable
+      return isolatedClassLoader to instance
+    }
   }
 
   /**
@@ -103,14 +115,23 @@ class Renderer : Closeable {
    * it to the isolated class loader, and invokes the underlying renderer. The resulting [PreviewScreenshotResult] is then serialized back
    * into the context of the current class loader before being returned.
    *
+   * Synchronized to honor `standalone-render`'s single-caller-thread contract.
+   *
    * @param screenshot The preview information to be rendered.
    * @param outputFolderPath The path to the directory where the rendered image will be saved.
+   * @param configuration Output and inspection options. When equal to the default [RenderConfiguration], invokes the 2-argument renderer
+   *   overload with zero extra serialization overhead. When non-default, invokes the 3-argument overload strictly and propagates reflection
+   *   or cross-classloader serialization errors to the caller.
    * @return A list of [PreviewScreenshotResult] objects, each detailing the outcome for a rendered preview.
    */
+  @JvmOverloads
+  @Synchronized
   fun render(
     screenshot: PreviewScreenshot,
     outputFolderPath: String,
+    configuration: RenderConfiguration = RenderConfiguration(),
   ): List<PreviewScreenshotResult> {
+    check(!closed) { "Renderer has already been closed" }
     // 1. Copy the PreviewScreenshot object to the isolated class loader's context.
     // This is necessary because the rendererInstance exists within that isolated class loader,
     // and it expects types defined within its own context, not the application's class loader.
@@ -120,11 +141,36 @@ class Renderer : Closeable {
     // We need to load the parameter class type from the isolated class loader to find the
     // correct method signature.
     val previewScreenshotClass = isolatedClassLoaderForRendering.loadClass(PreviewScreenshot::class.java.name)
-    val renderMethod = rendererInstance.javaClass.getMethod("render", previewScreenshotClass, String::class.java)
-
-    // 3. Invoke the 'render' method. The result will be a List<PreviewScreenshotResult>
-    // but its class definition will be from the isolated class loader.
-    val resultFromIsolatedLoader = renderMethod.invoke(rendererInstance, copiedScreenshot, outputFolderPath) as Serializable
+    val useDefaultConfiguration = configuration == RenderConfiguration()
+    val resultFromIsolatedLoader: Serializable =
+      if (useDefaultConfiguration) {
+        val renderMethod = rendererInstance.javaClass.getMethod("render", previewScreenshotClass, String::class.java)
+        try {
+          // 3. Invoke the 2-arg 'render' method (zero extra serialization overhead on normal runs).
+          renderMethod.invoke(rendererInstance, copiedScreenshot, outputFolderPath) as Serializable
+        } catch (e: InvocationTargetException) {
+          val target = e.targetException ?: e
+          rethrowIfFatalOrInterrupted(target)
+          throw target
+        }
+      } else {
+        val copiedConfiguration = copyObject(configuration, isolatedClassLoaderForRendering)
+        val renderConfigurationClass = isolatedClassLoaderForRendering.loadClass(RenderConfiguration::class.java.name)
+        val renderMethod =
+          rendererInstance.javaClass.getMethod(
+            "render",
+            previewScreenshotClass,
+            String::class.java,
+            renderConfigurationClass,
+          )
+        try {
+          renderMethod.invoke(rendererInstance, copiedScreenshot, outputFolderPath, copiedConfiguration) as Serializable
+        } catch (e: InvocationTargetException) {
+          val target = e.targetException ?: e
+          rethrowIfFatalOrInterrupted(target)
+          throw target
+        }
+      }
 
     // 4. Copy the result back from the isolated class loader's context to the current
     // class loader's context. This allows us to cast it to the expected return type.
@@ -166,8 +212,14 @@ class Renderer : Closeable {
     return objectIn.use { it.readObject() as Serializable }
   }
 
+  @Synchronized
   override fun close() {
-    rendererInstance.close()
+    if (closed) return
+    try {
+      rendererInstance.close()
+    } finally {
+      closed = true
+    }
   }
 
   /**
