@@ -38,6 +38,7 @@ import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.Scope
 import com.android.tools.lint.detector.api.Severity
 import com.android.tools.lint.detector.api.SourceCodeScanner
+import com.android.tools.lint.detector.api.UastLintUtils.Companion.getAnnotationStringValues
 import com.android.tools.lint.detector.api.getInternalMethodName
 import com.android.tools.lint.detector.api.getMethodName
 import com.android.tools.lint.detector.api.isUnconditionalReturn
@@ -58,8 +59,10 @@ import org.jetbrains.uast.UAnnotated
 import org.jetbrains.uast.UAnnotation
 import org.jetbrains.uast.UBlockExpression
 import org.jetbrains.uast.UCallExpression
+import org.jetbrains.uast.UClass
 import org.jetbrains.uast.UClassLiteralExpression
 import org.jetbrains.uast.UElement
+import org.jetbrains.uast.UExpression
 import org.jetbrains.uast.UFile
 import org.jetbrains.uast.UIfExpression
 import org.jetbrains.uast.ULiteralExpression
@@ -75,6 +78,7 @@ import org.jetbrains.uast.evaluateString
 import org.jetbrains.uast.getParentOfType
 import org.jetbrains.uast.skipParenthesizedExprDown
 import org.jetbrains.uast.tryResolve
+import org.jetbrains.uast.util.isArrayInitializer
 
 /**
  * Enforced flag checking in the Android platform; see go/android-flagged-apis.
@@ -126,9 +130,17 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
 
     private val FLAGGED_API_ANNOTATION = AndroidxName("android.annotation.FlaggedApi", "androidx.annotation.FlaggedApi")
     private val REQUIRES_FLAG_ANNOTATION = AndroidxName("android.annotation.RequiresFlag", "androidx.annotation.RequiresFlag")
+    private const val ENABLE_FLAGS_ANNOTATION = "android.platform.test.annotations.EnableFlags"
+    private const val REQUIRES_FLAGS_ENABLED_ANNOTATION = "android.platform.test.annotations.RequiresFlagsEnabled"
 
     private fun isFlagAnnotation(qualifiedName: String?): Boolean {
       return FLAGGED_API_ANNOTATION.isEquals(qualifiedName) || REQUIRES_FLAG_ANNOTATION.isEquals(qualifiedName)
+    }
+
+    private fun isEnclosingFlagGuardAnnotation(qualifiedName: String?): Boolean {
+      return isFlagAnnotation(qualifiedName) ||
+        qualifiedName == ENABLE_FLAGS_ANNOTATION ||
+        qualifiedName == REQUIRES_FLAGS_ENABLED_ANNOTATION
     }
 
     /** Is the given [resolved] class/method/field annotated with a `@FlaggedApi` or `@RequiresFlag` annotation? */
@@ -351,22 +363,59 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
 
   /** Given a `@FlaggedApi` or `@RequiresFlag` annotation, returns the resolved field. */
   private fun getFlagFieldsFromSource(evaluator: JavaEvaluator, annotation: UAnnotation): OneOrTwoFlagFields? {
-    val expression = annotation.attributeValues.firstOrNull()?.expression
-    val flag = expression?.tryResolve() as? PsiField
+    val expression = annotation.attributeValues.firstOrNull()?.expression ?: return null
+    return getFlagFieldsFromExpression(evaluator, expression)
+  }
+
+  /** Given a flag constant or string literal expression, returns the resolved flag field(s). */
+  private fun getFlagFieldsFromExpression(evaluator: JavaEvaluator, expression: UExpression): OneOrTwoFlagFields? {
+    val unwrapped = expression.skipParenthesizedExprDown()
+    val flag = unwrapped.tryResolve() as? PsiField
     if (flag == null) {
-      if (expression is ULiteralExpression) {
-        val value = expression.evaluateString() ?: return null
+      if (unwrapped is ULiteralExpression) {
+        val value = unwrapped.evaluateString() ?: return null
         return getFlaggedApiFromString(evaluator, value)
       }
       return null
     }
     val name = flag.containingClass?.qualifiedName
-    if (name != null && name.endsWith(".Flags")) {
+    if (name != null) {
       val fieldName = flag.name
       val packageName = name.substringBeforeLast(".")
-      return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "ExportedFlags", fieldName))
+      if (name.endsWith(".Flags")) {
+        return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "ExportedFlags", fieldName))
+      }
+      if (name.endsWith(".ExportedFlags")) {
+        return OneOrTwoFlagFields(flag, findFlagField(evaluator, packageName, "Flags", fieldName))
+      }
     }
     return OneOrTwoFlagFields(flag, null)
+  }
+
+  /** Returns the flag expression(s) specified in [annotation]'s `value` attribute. */
+  private fun getFlagExpressions(annotation: UAnnotation): List<UExpression> {
+    val expression =
+      (annotation.findDeclaredAttributeValue(ATTR_VALUE) ?: annotation.attributeValues.firstOrNull()?.expression)
+        ?.skipParenthesizedExprDown() ?: return emptyList()
+    return if (expression.isArrayInitializer()) {
+      (expression as UCallExpression).valueArguments
+    } else {
+      listOf(expression)
+    }
+  }
+
+  private fun annotationMatchesFlag(evaluator: JavaEvaluator, annotation: UAnnotation, flag: PsiField): Boolean {
+    if (annotation.javaPsi is PsiCompiledElement) {
+      val flagStrings = getAnnotationStringValues(annotation, ATTR_VALUE) ?: return false
+      return flagStrings.any { flagString ->
+        val (flag1, flag2) = getFlaggedApiFromString(evaluator, flagString) ?: return@any false
+        flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)
+      }
+    }
+    return getFlagExpressions(annotation).any { expression ->
+      val (flag1, flag2) = getFlagFieldsFromExpression(evaluator, expression) ?: return@any false
+      flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)
+    }
   }
 
   /** Given a `@FlaggedApi` annotation in bytecode, returns the flag constant value which should be a string */
@@ -407,9 +456,14 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
       if (current is UAnnotated) {
         //noinspection AndroidLintExternalAnnotations
         for (annotation in current.uAnnotations) {
-          if (!isFlagAnnotation(annotation.qualifiedName)) continue
-          val (flag1, flag2) = getFlagFieldsFromSource(evaluator, annotation) ?: continue
-          if (flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)) {
+          if (!isEnclosingFlagGuardAnnotation(annotation.qualifiedName)) continue
+          if (annotationMatchesFlag(evaluator, annotation, flag)) {
+            return true
+          }
+        }
+        if (current is UClass && current.uAnnotations.none { it.qualifiedName == REQUIRES_FLAGS_ENABLED_ANNOTATION }) {
+          val inherited = findInheritedRequiresFlagsEnabled(evaluator, current.javaPsi)
+          if (inherited != null && annotationMatchesFlag(evaluator, inherited, flag)) {
             return true
           }
         }
@@ -425,8 +479,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
           for (psiAnnotation in pkg.annotations) {
             val annotation = UastFacade.convertElement(psiAnnotation, null) as? UAnnotation ?: continue
             if (!isFlagAnnotation(annotation.qualifiedName)) continue
-            val (flag1, flag2) = getFlagFieldsFromSource(evaluator, annotation) ?: continue
-            if (flag1.isEquivalentTo(flag) || flag2 != null && flag2.isEquivalentTo(flag)) {
+            if (annotationMatchesFlag(evaluator, annotation, flag)) {
               return true
             }
           }
@@ -438,6 +491,22 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     }
 
     return false
+  }
+
+  /**
+   * Returns the nearest `@RequiresFlagsEnabled` annotation inherited from a superclass of [psiClass], matching Java `@Inherited` semantics
+   * (superclasses only, shadowed by the closest declaring class).
+   */
+  private fun findInheritedRequiresFlagsEnabled(evaluator: JavaEvaluator, psiClass: PsiClass): UAnnotation? {
+    val visited = HashSet<PsiClass>()
+    var superClass = psiClass.superClass
+    while (superClass != null && visited.add(superClass)) {
+      evaluator.getAnnotation(superClass, REQUIRES_FLAGS_ENABLED_ANNOTATION)?.let {
+        return it
+      }
+      superClass = superClass.superClass
+    }
+    return null
   }
 
   /**
