@@ -87,6 +87,8 @@ open class FlatSourceDirectoriesImpl(_name: String, protected val variantService
 
   internal fun getVariantSources(): List<DirectoryEntry> = variantSources.get()
 
+  override fun getStaticSourceDirectories(): Provider<List<Directory>> = variantSources.flatMap { entries -> staticDirectoriesOf(entries) }
+
   internal fun addStaticOrGeneratedSources(sourceDirectories: Iterable<DirectoryEntry>) {
     sourceDirectories.forEach { directoryEntry ->
       if (directoryEntry.isGenerated) {

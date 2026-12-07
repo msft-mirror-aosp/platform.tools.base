@@ -25,8 +25,7 @@ import com.android.build.api.variant.InternalLibrarySources
 import com.android.build.api.variant.InternalSources
 import com.android.build.api.variant.ResValue
 import com.android.build.api.variant.ScopedArtifacts
-import com.android.build.api.variant.impl.FlatSourceDirectoriesImpl
-import com.android.build.api.variant.impl.LayeredSourceDirectoriesImpl
+import com.android.build.api.variant.impl.SourceDirectoriesImpl
 import com.android.build.gradle.internal.component.ApkCreationConfig
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.ConsumableCreationConfig
@@ -1068,7 +1067,6 @@ abstract class VariantInputs : UsesLibraryDependencyCacheBuildService {
           .initialize(
             variantCreationConfig.sources,
             lintMode,
-            projectDir = variantCreationConfig.services.provider { variantCreationConfig.services.projectInfo.projectDirectory },
             additionalKotlinSourceDirectories = getKmpAndroidCommonSourceDirectories(task, variantCreationConfig),
           )
       )
@@ -1092,7 +1090,6 @@ abstract class VariantInputs : UsesLibraryDependencyCacheBuildService {
           .initialize(
             it.sources,
             lintMode,
-            projectDir = variantCreationConfig.services.provider { variantCreationConfig.services.projectInfo.projectDirectory },
             unitTestOnly = true,
             additionalKotlinSourceDirectories = getKmpAndroidCommonSourceDirectories(task, it),
           )
@@ -1106,7 +1103,6 @@ abstract class VariantInputs : UsesLibraryDependencyCacheBuildService {
           .initialize(
             it.sources,
             lintMode,
-            projectDir = variantCreationConfig.services.provider { variantCreationConfig.services.projectInfo.projectDirectory },
             instrumentationTestOnly = true,
             additionalKotlinSourceDirectories = getKmpAndroidCommonSourceDirectories(task, it),
           )
@@ -1120,7 +1116,6 @@ abstract class VariantInputs : UsesLibraryDependencyCacheBuildService {
           .initialize(
             it.sources,
             lintMode,
-            projectDir = variantCreationConfig.services.provider { variantCreationConfig.services.projectInfo.projectDirectory },
             testFixtureOnly = true,
             additionalKotlinSourceDirectories = getKmpAndroidCommonSourceDirectories(task, it),
           )
@@ -1517,7 +1512,6 @@ abstract class SourceProviderInput {
   internal fun initialize(
     sources: InternalSources,
     lintMode: LintMode,
-    projectDir: Provider<Directory>,
     unitTestOnly: Boolean = false,
     instrumentationTestOnly: Boolean = false,
     testFixtureOnly: Boolean = false,
@@ -1527,34 +1521,30 @@ abstract class SourceProviderInput {
     this.manifestFilePath.disallowChanges()
     this.manifestOverlayFilePaths.setDisallowChanges(sources.manifestOverlayFiles)
 
-    fun FlatSourceDirectoriesImpl.getFilteredSourceProviders(into: ConfigurableFileCollection) {
-      return getVariantSources().filter { dir -> !dir.isGenerated }.forEach { it.addTo(projectDir.get(), into) }
+    // Source directories must be wired lazily so that all lint tasks for this component observe the same directory list (and thus the
+    // same source directory indices), regardless of when each task was configured.
+    fun SourceDirectoriesImpl.addStaticSourceDirectoriesTo(into: ConfigurableFileCollection) {
+      into.from(getStaticSourceDirectories())
     }
 
-    fun LayeredSourceDirectoriesImpl.getFilteredSourceProviders(into: ConfigurableFileCollection) {
-      return getVariantSources().forEach { dirs ->
-        dirs.directoryEntries.filter { dir -> !dir.isGenerated }.forEach { it.addTo(projectDir.get(), into) }
-      }
-    }
-
-    sources.java?.getFilteredSourceProviders(javaDirectories)
-    sources.kotlin?.getFilteredSourceProviders(javaDirectories)
+    sources.java?.addStaticSourceDirectoriesTo(javaDirectories)
+    sources.kotlin?.addStaticSourceDirectoriesTo(javaDirectories)
     // For KMP projects using an Android target (com.android.application/library + kotlin { androidTarget() }), the AGP sources model above
     // only contains the androidMain source set. Add the common (and intermediate) Kotlin source sets so lint also analyzes commonMain.
     additionalKotlinSourceDirectories?.let { javaDirectories.from(it) }
     javaDirectories.disallowChanges()
 
-    sources.res?.getFilteredSourceProviders(this.resDirectories)
+    sources.res?.addStaticSourceDirectoriesTo(this.resDirectories)
     resDirectories.disallowChanges()
 
-    sources.assets?.getFilteredSourceProviders(assetsDirectories)
+    sources.assets?.addStaticSourceDirectoriesTo(assetsDirectories)
     assetsDirectories.disallowChanges()
 
-    sources.keepRules?.getFilteredSourceProviders(keepRulesDirectories)
+    sources.keepRules?.addStaticSourceDirectoriesTo(keepRulesDirectories)
     keepRulesDirectories.disallowChanges()
 
     if (sources is InternalLibrarySources) {
-      sources.aarKeepRules?.getFilteredSourceProviders(aarKeepRulesDirectories)
+      sources.aarKeepRules?.addStaticSourceDirectoriesTo(aarKeepRulesDirectories)
     }
     aarKeepRulesDirectories.disallowChanges()
 

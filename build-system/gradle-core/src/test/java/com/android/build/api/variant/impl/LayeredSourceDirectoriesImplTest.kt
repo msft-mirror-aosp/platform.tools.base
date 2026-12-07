@@ -171,6 +171,32 @@ internal class LayeredSourceDirectoriesImplTest {
     Truth.assertThat(allFiles).containsExactly(dir1, dir2)
   }
 
+  @Test
+  fun testGetStaticSourceDirectoriesIsLazyAndFiltersGenerated() {
+    val testTarget = LayeredSourceDirectoriesImpl("_for_test", variantServices, null)
+    val dir1 = temporaryFolder.newFolder("static1")
+    val dir2 = temporaryFolder.newFolder("static2")
+    val generatedDir = temporaryFolder.newFolder("generated")
+
+    testTarget.addStaticSources(DirectoryEntries("layer1", mutableListOf(FileBasedDirectoryEntryImpl("static1", dir1))))
+    testTarget.addSource(
+      TaskProviderBasedDirectoryEntryImpl(
+        "generated",
+        project.provider { project.layout.projectDirectory.dir(generatedDir.absolutePath) },
+        isGenerated = true,
+      )
+    )
+
+    // Obtain the lazy provider BEFORE adding dir2.
+    val staticDirsProvider = testTarget.getStaticSourceDirectories()
+
+    testTarget.addStaticSources(DirectoryEntries("layer2", mutableListOf(FileBasedDirectoryEntryImpl("static2", dir2))))
+
+    // Both initial and repeated evaluations should include dir1 and dir2 in order, without generatedDir.
+    Truth.assertThat(staticDirsProvider.get().map { it.asFile }).containsExactly(dir1, dir2).inOrder()
+    Truth.assertThat(staticDirsProvider.get().map { it.asFile }).containsExactly(dir1, dir2).inOrder()
+  }
+
   private fun createTestTarget(): LayeredSourceDirectoriesImpl {
 
     val testTarget = LayeredSourceDirectoriesImpl("_for_test", variantServices, null)

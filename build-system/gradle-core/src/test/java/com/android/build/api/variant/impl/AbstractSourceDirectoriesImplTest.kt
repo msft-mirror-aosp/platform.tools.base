@@ -24,6 +24,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.OutputFiles
 import org.gradle.api.tasks.util.PatternFilterable
 import org.gradle.testfixtures.ProjectBuilder
@@ -140,6 +141,8 @@ internal class AbstractSourceDirectoriesImplTest {
       override fun forAllSources(action: (DirectoryEntry) -> Unit) {
         listOfSources.forEach(action::invoke)
       }
+
+      override fun getStaticSourceDirectories(): Provider<List<Directory>> = throw UnsupportedOperationException("Not used by these tests")
     }
   }
 }

@@ -104,4 +104,24 @@ abstract class SourceDirectoriesImpl(
   internal abstract fun addStaticSource(directoryEntry: DirectoryEntry)
 
   internal abstract fun variantSourcesForModel(filter: (DirectoryEntry) -> Boolean): Collection<File>
+
+  /**
+   * Returns a lazy provider of all non-generated source directories, in order.
+   *
+   * The underlying source entries are only resolved when the provider is queried, so all consumers (e.g. the lint model and lint analysis
+   * tasks) observe the same, final list regardless of when they were configured. This matters because lint encodes source file locations
+   * using the index of the containing source directory.
+   *
+   * Generated directories are excluded, so the returned provider does not need to carry task dependencies.
+   */
+  internal abstract fun getStaticSourceDirectories(): Provider<List<Directory>>
+
+  /** Returns a new provider with the directories of all non-generated [entries], in order. */
+  protected fun staticDirectoriesOf(entries: Iterable<DirectoryEntry>): Provider<List<Directory>> {
+    // A new property is created on each evaluation so repeated queries don't accumulate entries.
+    val result = variantServices.newListPropertyForInternalUse(Directory::class.java)
+    val projectDirectory = variantServices.projectInfo.projectDirectory
+    entries.filter { !it.isGenerated }.forEach { it.addTo(projectDirectory, result) }
+    return result
+  }
 }

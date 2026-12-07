@@ -109,6 +109,10 @@ open class LayeredSourceDirectoriesImpl(
    */
   fun getVariantSources(): List<DirectoryEntries> = variantSources.get()
 
+  override fun getStaticSourceDirectories(): Provider<List<Directory>> = variantSources.flatMap { allEntries ->
+    staticDirectoriesOf(allEntries.flatMap { it.directoryEntries })
+  }
+
   override fun forAllSources(action: (DirectoryEntry) -> Unit) {
     getVariantSources().forEach { directoryEntries ->
       directoryEntries.directoryEntries.forEach { directoryEntry -> action(directoryEntry) }

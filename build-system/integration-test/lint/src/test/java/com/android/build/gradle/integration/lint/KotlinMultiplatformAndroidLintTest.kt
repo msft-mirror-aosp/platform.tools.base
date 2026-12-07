@@ -136,6 +136,66 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   }
 
   @Test
+  fun `test lint resolves kmp test source path variables when lint model task is realized early`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    val kmpFirstLib = project.getSubproject("kmpFirstLib")
+    TestFileUtils.appendToFile(
+      kmpFirstLib.ktsBuildFile,
+      """
+      lint {
+          checkTestSources = true
+          enable += "StopShip"
+          htmlReport = true
+          sarifReport = true
+      }
+
+      afterEvaluate {
+          // Realize generateAndroidHostTestLintModel before commonTest and extra test source
+          // directories are wired into androidHostTest, simulating the non-deterministic task
+          // realization order under Gradle Isolated Projects.
+          tasks.named("generateAndroidHostTestLintModel").get()
+          kotlin.sourceSets.getByName("androidHostTest").kotlin.srcDir("src/extraTest0/kotlin")
+          kotlin.sourceSets.getByName("androidHostTest").kotlin.srcDir("src/extraTest1/kotlin")
+      }
+      """
+        .trimIndent(),
+    )
+
+    val testFile = FileUtils.join(kmpFirstLib.projectDir, "src", "commonTest", "kotlin", "com", "example", "kmpfirstlib", "AccountTest.kt")
+    testFile.parentFile.mkdirs()
+    testFile.writeText(
+      """
+      package com.example.kmpfirstlib
+
+      class AccountTest {
+          // STOPSHIP: verify lint path variable expansion on KMP test sources
+          fun testAccount() {}
+      }
+      """
+        .trimIndent()
+    )
+
+    val result = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
+    result.assertTask(":kmpFirstLib:lintAnalyzeAndroidHostTest").didWork()
+    result.assertTask(":kmpFirstLib:generateAndroidHostTestLintModel").didWork()
+
+    val txtReport = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.txt")
+    val htmlReport = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.html")
+    val sarifReport = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.sarif")
+
+    val expectedRelativePath = FileUtils.join("src", "commonTest", "kotlin", "com", "example", "kmpfirstlib", "AccountTest.kt")
+    PathSubject.assertThat(txtReport).exists()
+    PathSubject.assertThat(txtReport).contains(expectedRelativePath)
+    PathSubject.assertThat(txtReport).doesNotContain("testSourceProvider*")
+
+    PathSubject.assertThat(htmlReport).exists()
+    PathSubject.assertThat(htmlReport).doesNotContain("testSourceProvider*")
+
+    PathSubject.assertThat(sarifReport).exists()
+    PathSubject.assertThat(sarifReport).doesNotContain("testSourceProvider*")
+  }
+
+  @Test
   fun `test app checkDependencies works`() {
     TestFileUtils.appendToFile(
       project.getSubproject("app").ktsBuildFile,

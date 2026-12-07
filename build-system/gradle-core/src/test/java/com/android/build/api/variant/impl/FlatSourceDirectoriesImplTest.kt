@@ -23,6 +23,7 @@ import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Provider
+import org.gradle.testfixtures.ProjectBuilder
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -30,6 +31,7 @@ import org.mockito.Mockito
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.mockito.quality.Strictness
 
 class FlatSourceDirectoriesImplTest {
@@ -57,5 +59,42 @@ class FlatSourceDirectoriesImplTest {
       return
     }
     fail("Expected Exception not generated")
+  }
+
+  @Test
+  fun testGetStaticSourceDirectoriesIsLazyAndFiltersGenerated() {
+    val project = ProjectBuilder.builder().withProjectDir(temporaryFolder.newFolder()).build()
+    val projectInfo: ProjectInfo = mock()
+    whenever(variantServices.projectInfo).thenReturn(projectInfo)
+    whenever(projectInfo.projectDirectory).thenReturn(project.layout.projectDirectory)
+    whenever(variantServices.newListPropertyForInternalUse(DirectoryEntry::class.java)).thenAnswer {
+      project.objects.listProperty(DirectoryEntry::class.java)
+    }
+    whenever(variantServices.newListPropertyForInternalUse(Directory::class.java)).thenAnswer {
+      project.objects.listProperty(Directory::class.java)
+    }
+
+    val testTarget = FlatSourceDirectoriesImpl("_for_test", variantServices, null)
+    val dir1 = temporaryFolder.newFolder("dir1")
+    val dir2 = temporaryFolder.newFolder("dir2")
+    val generatedDir = temporaryFolder.newFolder("generated")
+
+    testTarget.addStaticSource(FileBasedDirectoryEntryImpl("dir1", dir1))
+    testTarget.addSource(
+      TaskProviderBasedDirectoryEntryImpl(
+        "generated",
+        project.provider { project.layout.projectDirectory.dir(generatedDir.absolutePath) },
+        isGenerated = true,
+      )
+    )
+
+    // Obtain the lazy provider BEFORE adding dir2.
+    val staticDirsProvider = testTarget.getStaticSourceDirectories()
+
+    testTarget.addStaticSource(FileBasedDirectoryEntryImpl("dir2", dir2))
+
+    // Both initial and repeated evaluations should include dir1 and dir2 in order, without generatedDir.
+    Truth.assertThat(staticDirsProvider.get().map { it.asFile }).containsExactly(dir1, dir2).inOrder()
+    Truth.assertThat(staticDirsProvider.get().map { it.asFile }).containsExactly(dir1, dir2).inOrder()
   }
 }
