@@ -96,7 +96,8 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
         explanation =
           """
           This lint check looks for accesses of APIs marked with `@FlaggedApi(X)` or \
-          `@RequiresFlag(X)` without a guarding `if (Flags.X)` check. \
+          `@RequiresFlag(X)` without a guarding `if (Flags.X)` check. Calling a method \
+          annotated with `@ChecksFlag(X)` also counts as a check. \
           See go/android-flagged-apis.
           """,
         briefDescription = "FlaggedApi access without check",
@@ -128,6 +129,7 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
 
     private val FLAGGED_API_ANNOTATION = AndroidxName("android.annotation.FlaggedApi", "androidx.annotation.FlaggedApi")
     private val REQUIRES_FLAG_ANNOTATION = AndroidxName("android.annotation.RequiresFlag", "androidx.annotation.RequiresFlag")
+    private val CHECKS_FLAG_ANNOTATION = AndroidxName("android.annotation.ChecksFlag", "androidx.annotation.ChecksFlag")
     private const val ENABLE_FLAGS_ANNOTATION = "android.platform.test.annotations.EnableFlags"
     private const val REQUIRES_FLAGS_ENABLED_ANNOTATION = "android.platform.test.annotations.RequiresFlagsEnabled"
 
@@ -238,7 +240,8 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     }
 
     val isFlagCheckMethod = { method: PsiMethod ->
-      flagClass != null && isFlagMethod(method, flagClass, flagClass2, flagMethodName)
+      (flagClass != null && isFlagMethod(method, flagClass, flagClass2, flagMethodName)) ||
+        isAnnotatedWithChecksFlag(evaluator, method, flagString, flags)
     }
     if (isFlagChecked(element, isFlagCheckMethod)) {
       return
@@ -635,5 +638,17 @@ class FlaggedApiDetector : Detector(), SourceCodeScanner {
     }
     val cls = method.containingClass
     return flagClass1.isEquivalentTo(cls) || flagClass2 != null && flagClass2.isEquivalentTo(cls)
+  }
+
+  /** Is the given [method] (or an overridden method in its hierarchy) annotated with `@ChecksFlag` for the given flag? */
+  private fun isAnnotatedWithChecksFlag(
+    evaluator: JavaEvaluator,
+    method: PsiMethod,
+    flagString: String?,
+    flags: OneOrTwoFlagFields?,
+  ): Boolean {
+    val annotation =
+      evaluator.getAnnotationInHierarchy(method, CHECKS_FLAG_ANNOTATION.oldName(), CHECKS_FLAG_ANNOTATION.newName()) ?: return false
+    return matchesFlag(evaluator, annotation, flagString, flags)
   }
 }
