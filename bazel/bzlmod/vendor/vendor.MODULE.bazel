@@ -23,3 +23,9 @@ local_path_override(
     module_name = "aemu",
     path = "hardware/google/aemu",
 )
+
+bazel_dep(name = "apksim")
+local_path_override(
+    module_name = "apksim",
+    path = "tools/vendor/google/apksim",
+)
