@@ -577,10 +577,10 @@ package com.android.build.api.dsl {
   }
 
   public interface ApplicationAndroidResources extends com.android.build.api.dsl.AndroidResources {
-    method @InaccessibleFromKotlin @org.gradle.api.Incubating public boolean getGenerateLocaleConfig();
+    method @InaccessibleFromKotlin public boolean getGenerateLocaleConfig();
     method @InaccessibleFromKotlin @org.gradle.api.Incubating public java.util.Set<java.lang.String> getLocaleFilters();
-    method @InaccessibleFromKotlin @org.gradle.api.Incubating public void setGenerateLocaleConfig(boolean);
-    property @org.gradle.api.Incubating public abstract boolean generateLocaleConfig;
+    method @InaccessibleFromKotlin public void setGenerateLocaleConfig(boolean);
+    property public abstract boolean generateLocaleConfig;
     property @org.gradle.api.Incubating public abstract java.util.Set<java.lang.String> localeFilters;
   }
 
@@ -2776,7 +2776,7 @@ package com.android.build.api.variant {
     property public abstract boolean viewBinding;
   }
 
-  @org.gradle.api.Incubating public interface AndroidResourcesBuilder {
+  public interface AndroidResourcesBuilder {
   }
 
   public interface AndroidTest extends com.android.build.api.variant.GeneratesTestApk com.android.build.api.variant.DeviceTest com.android.build.api.variant.HasAndroidResources {
@@ -2833,21 +2833,21 @@ package com.android.build.api.variant {
   public interface ApplicationAndroidComponentsExtension extends com.android.build.api.variant.AndroidComponentsExtension<com.android.build.api.dsl.ApplicationExtension,com.android.build.api.variant.ApplicationVariantBuilder,com.android.build.api.variant.ApplicationVariant> {
   }
 
-  @org.gradle.api.Incubating public interface ApplicationAndroidResources extends com.android.build.api.variant.AndroidResources {
-    method @InaccessibleFromKotlin @org.gradle.api.Incubating public boolean getGenerateLocaleConfig();
+  public interface ApplicationAndroidResources extends com.android.build.api.variant.AndroidResources {
+    method @InaccessibleFromKotlin public boolean getGenerateLocaleConfig();
     method @InaccessibleFromKotlin @org.gradle.api.Incubating public org.gradle.api.provider.SetProperty<java.lang.String> getLocaleFilters();
-    property @org.gradle.api.Incubating public abstract boolean generateLocaleConfig;
+    property public abstract boolean generateLocaleConfig;
     property @org.gradle.api.Incubating public abstract org.gradle.api.provider.SetProperty<java.lang.String> localeFilters;
   }
 
-  @org.gradle.api.Incubating public interface ApplicationAndroidResourcesBuilder extends com.android.build.api.variant.AndroidResourcesBuilder {
-    method @InaccessibleFromKotlin @org.gradle.api.Incubating public boolean getGenerateLocaleConfig();
-    method @InaccessibleFromKotlin @org.gradle.api.Incubating public void setGenerateLocaleConfig(boolean);
-    property @org.gradle.api.Incubating public abstract boolean generateLocaleConfig;
+  public interface ApplicationAndroidResourcesBuilder extends com.android.build.api.variant.AndroidResourcesBuilder {
+    method @InaccessibleFromKotlin public boolean getGenerateLocaleConfig();
+    method @InaccessibleFromKotlin public void setGenerateLocaleConfig(boolean);
+    property public abstract boolean generateLocaleConfig;
   }
 
   public interface ApplicationVariant extends com.android.build.api.variant.GeneratesApk com.android.build.api.variant.CanMinifyAndroidResources com.android.build.api.variant.CanMinifyCode com.android.build.api.variant.HasAndroidTest com.android.build.api.variant.HasDeviceTests com.android.build.api.variant.HasHostTests com.android.build.api.variant.HasTestFixtures com.android.build.api.variant.HasTestSuites com.android.build.api.variant.HasUnitTest com.android.build.api.variant.Variant {
-    method @InaccessibleFromKotlin @org.gradle.api.Incubating public com.android.build.api.variant.ApplicationAndroidResources getAndroidResources();
+    method @InaccessibleFromKotlin public com.android.build.api.variant.ApplicationAndroidResources getAndroidResources();
     method @InaccessibleFromKotlin public org.gradle.api.provider.Property<java.lang.String> getApplicationId();
     method @InaccessibleFromKotlin @org.gradle.api.Incubating public com.android.build.api.variant.BundleConfig getBundleConfig();
     method @InaccessibleFromKotlin public com.android.build.api.variant.DependenciesInfo getDependenciesInfo();
@@ -2855,7 +2855,7 @@ package com.android.build.api.variant {
     method @InaccessibleFromKotlin public java.util.List<com.android.build.api.variant.VariantOutput> getOutputs();
     method @InaccessibleFromKotlin public com.android.build.api.variant.TestedApkPackaging getPackaging();
     method @InaccessibleFromKotlin public com.android.build.api.variant.SigningConfig getSigningConfig();
-    property @org.gradle.api.Incubating public abstract com.android.build.api.variant.ApplicationAndroidResources androidResources;
+    property public abstract com.android.build.api.variant.ApplicationAndroidResources androidResources;
     property public abstract org.gradle.api.provider.Property<java.lang.String> applicationId;
     property @org.gradle.api.Incubating public abstract com.android.build.api.variant.BundleConfig bundleConfig;
     property public abstract com.android.build.api.variant.DependenciesInfo dependenciesInfo;

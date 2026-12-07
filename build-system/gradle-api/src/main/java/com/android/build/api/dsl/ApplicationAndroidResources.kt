@@ -25,7 +25,7 @@ import org.gradle.api.Incubating
  */
 interface ApplicationAndroidResources : AndroidResources {
   /** Property that automatically generates locale config when enabled. */
-  @get:Incubating @set:Incubating var generateLocaleConfig: Boolean
+  var generateLocaleConfig: Boolean
 
   /**
    * Specifies a list of locales that resources will be kept for.

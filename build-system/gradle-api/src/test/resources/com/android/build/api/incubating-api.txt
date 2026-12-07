@@ -124,8 +124,6 @@ https://issuetracker.google.com/328748603
   * com.android.build.api.dsl.KeepRules.ignoreExternalDependencies: void (java.lang.String[])
   * com.android.build.api.dsl.KeepRules.ignoreFromAllExternalDependencies: void (boolean)
 https://issuetracker.google.com/328748652
-  * com.android.build.api.dsl.ApplicationAndroidResources.getGenerateLocaleConfig: boolean ()
-  * com.android.build.api.dsl.ApplicationAndroidResources.setGenerateLocaleConfig: void (boolean)
   * com.android.build.api.dsl.ApplicationInstallation.getEnableBaselineProfile: boolean ()
   * com.android.build.api.dsl.ApplicationInstallation.setEnableBaselineProfile: void (boolean)
 https://issuetracker.google.com/328748653
@@ -143,7 +141,6 @@ https://issuetracker.google.com/328748686
   * com.android.build.api.dsl.Bundle.getIntegrityConfigDir: org.gradle.api.file.DirectoryProperty ()
 https://issuetracker.google.com/328748688
   * com.android.build.api.variant.AndroidResources.getNoCompress: org.gradle.api.provider.ListProperty<java.lang.String> ()
-  * com.android.build.api.variant.AndroidResourcesBuilder
 https://issuetracker.google.com/328748711
   * com.android.build.api.dsl.BundleDensity.getEnableSplit: java.lang.Boolean ()
   * com.android.build.api.dsl.BundleDensity.setEnableSplit: void (java.lang.Boolean)
@@ -187,10 +184,6 @@ https://issuetracker.google.com/328748820
 https://issuetracker.google.com/328748823
   * com.android.build.api.variant.CodeTransparency
   * com.android.build.api.variant.CodeTransparency.setSigningConfig: void (com.android.build.api.dsl.SigningConfig)
-https://issuetracker.google.com/328748839
-  * com.android.build.api.variant.ApplicationAndroidResources implements com.android.build.api.variant.AndroidResources
-  * com.android.build.api.variant.ApplicationAndroidResources.getGenerateLocaleConfig: boolean ()
-  * com.android.build.api.variant.ApplicationVariant.getAndroidResources: com.android.build.api.variant.ApplicationAndroidResources ()
 https://issuetracker.google.com/328748857
   * com.android.build.api.dsl.MultiDexConfig
   * com.android.build.api.dsl.MultiDexConfig.getEnable: boolean ()
@@ -350,10 +343,6 @@ https://issuetracker.google.com/328749100
   * com.android.build.api.variant.PropertyAccessNotAllowedException.<init>: com.android.build.api.variant.PropertyAccessNotAllowedException (java.lang.String, java.lang.String)
   * com.android.build.api.variant.PropertyAccessNotAllowedException.getLocation: java.lang.String ()
   * com.android.build.api.variant.PropertyAccessNotAllowedException.getPropertyName: java.lang.String ()
-https://issuetracker.google.com/328749195
-  * com.android.build.api.variant.ApplicationAndroidResourcesBuilder implements com.android.build.api.variant.AndroidResourcesBuilder
-  * com.android.build.api.variant.ApplicationAndroidResourcesBuilder.getGenerateLocaleConfig: boolean ()
-  * com.android.build.api.variant.ApplicationAndroidResourcesBuilder.setGenerateLocaleConfig: void (boolean)
 https://issuetracker.google.com/328749235
   * com.android.build.api.dsl.VcsInfo.getInclude: java.lang.Boolean ()
   * com.android.build.api.dsl.VcsInfo.setInclude: void (java.lang.Boolean)

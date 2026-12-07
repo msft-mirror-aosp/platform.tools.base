@@ -766,4 +766,49 @@ class LocaleConfigGenerationTest {
 
     validateLocalesInLocaleConfigAndApk(listOf("en-US", "en-GB"), isRelease = true)
   }
+
+  @Test
+  fun `Test generateLocaleConfig variant API`() {
+    buildDsl(generateLocaleConfig = false)
+
+    project
+      .getSubproject("app")
+      .buildFile
+      .appendText(
+        """
+        androidComponents {
+            beforeVariants(selector().withName("debug")) { variantBuilder ->
+                if (variantBuilder.androidResources.generateLocaleConfig) {
+                    throw new RuntimeException("Expected DSL default generateLocaleConfig=false for debug")
+                }
+                variantBuilder.androidResources.generateLocaleConfig = true
+            }
+            onVariants(selector().withName("debug")) { variant ->
+                println("onVariants debug generateLocaleConfig=" + variant.androidResources.generateLocaleConfig)
+            }
+            onVariants(selector().withName("release")) { variant ->
+                println("onVariants release generateLocaleConfig=" + variant.androidResources.generateLocaleConfig)
+            }
+        }
+        """
+          .trimIndent()
+      )
+
+    val result =
+      project
+        .withLocales(appLocales = listOf(DEFAULT, ES), lib1Locales = listOf(RU), lib2Locales = listOf())
+        .executor()
+        .run("assembleDebug", "assembleRelease")
+
+    ScannerSubject.assertThat(result.stdout).contains("onVariants debug generateLocaleConfig=true")
+    ScannerSubject.assertThat(result.stdout).contains("onVariants release generateLocaleConfig=false")
+    Truth.assertThat(result.didWorkTasks).contains(":app:generateDebugLocaleConfig")
+    Truth.assertThat(result.tasks).doesNotContain(":app:generateReleaseLocaleConfig")
+    assertLocaleConfig("debug").isEqualTo(listOf("en-US", "es-ES", "ru-RU"))
+    PathSubject.assertThat(project.getSubproject("app").file("$localeConfigPath/release")).doesNotExist()
+    PathSubject.assertThat(project.getSubproject("app").file("$mergedManifestPath/debug/processDebugMainManifest/AndroidManifest.xml"))
+      .contains("""android:localeConfig="@xml/$LOCALE_CONFIG_FILE_NAME"""")
+    PathSubject.assertThat(project.getSubproject("app").file("$mergedManifestPath/release/processReleaseMainManifest/AndroidManifest.xml"))
+      .doesNotContain("android:localeConfig")
+  }
 }

@@ -25,14 +25,13 @@ import org.gradle.api.provider.SetProperty
  *
  * This is accessed via [GeneratesApk.androidResources]
  */
-@Incubating
 interface ApplicationAndroidResources : AndroidResources {
   /**
    * Read-only property that automatically generates locale config when enabled.
    *
    * To set it, use [ApplicationAndroidResourcesBuilder.generateLocaleConfig] in a [AndroidComponentsExtension.beforeVariants] callback.
    */
-  @get:Incubating val generateLocaleConfig: Boolean
+  val generateLocaleConfig: Boolean
 
   /**
    * Specifies a list of locales that resources will be kept for.

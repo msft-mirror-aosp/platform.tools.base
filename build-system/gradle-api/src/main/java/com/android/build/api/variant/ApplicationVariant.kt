@@ -87,7 +87,7 @@ interface ApplicationVariant :
   @get:Incubating val dynamicFeatureClasses: FileCollection
 
   /** Variant's android resources processing configuration, initialized by the corresponding global DSL element. */
-  @get:Incubating override val androidResources: ApplicationAndroidResources
+  override val androidResources: ApplicationAndroidResources
 
   /** Variant's packagingOptions, initialized by the corresponding global DSL element. */
   override val packaging: TestedApkPackaging
