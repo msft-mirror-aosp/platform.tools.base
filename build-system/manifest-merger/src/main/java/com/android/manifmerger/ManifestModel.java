@@ -663,8 +663,7 @@ public class ManifestModel implements DocumentModel<ManifestModel.NodeTypes> {
                 MergeType.MERGE,
                 new TwoAttributesBasedKeyResolver(
                         new AttributeBasedNodeKeyResolver(ANDROID_URI, SdkConstants.ATTR_NAME),
-                        new AttributeBasedNodeKeyResolver(ANDROID_URI, "versionMajor")),
-                AttributeModel.newModel(SdkConstants.ATTR_NAME).setIsPackageDependent()),
+                        new AttributeBasedNodeKeyResolver(ANDROID_URI, "versionMajor"))),
 
         /**
          * Service (contained in application) <br>
@@ -876,10 +875,7 @@ public class ManifestModel implements DocumentModel<ManifestModel.NodeTypes> {
          * href=http://developer.android.com/guide/topics/manifest/uses-sdk-library-element.html>
          * Uses-sdk-library Xml documentation</a>}
          */
-        USES_SDK_LIBRARY(
-                MergeType.MERGE,
-                DEFAULT_NAME_ATTRIBUTE_RESOLVER,
-                AttributeModel.newModel(SdkConstants.ATTR_NAME).setIsPackageDependent()),
+        USES_SDK_LIBRARY(MergeType.MERGE, DEFAULT_NAME_ATTRIBUTE_RESOLVER),
 
         /** attribution (contained in manifest) */
         ATTRIBUTION(MergeType.MERGE, new AttributeBasedNodeKeyResolver(ANDROID_URI, ATTR_TAG)),

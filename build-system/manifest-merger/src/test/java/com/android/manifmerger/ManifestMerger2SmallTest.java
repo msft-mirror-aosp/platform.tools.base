@@ -3030,6 +3030,79 @@ public class ManifestMerger2SmallTest {
     }
 
     @Test
+    public void testSdkLibraryTagsNotExpandedOrShortened() throws Exception {
+        String input =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application>\n"
+                        + "        <sdk-library\n"
+                        + "            android:name=\"com.example.app.sdk\"\n"
+                        + "            android:versionMajor=\"1\" />\n"
+                        + "        <sdk-library\n"
+                        + "            android:name=\"SIMPLE_SDK\"\n"
+                        + "            android:versionMajor=\"1\" />\n"
+                        + "        <uses-sdk-library\n"
+                        + "            android:name=\"com.example.app.usedsdk\"\n"
+                        + "            android:versionMajor=\"1\" />\n"
+                        + "        <uses-sdk-library\n"
+                        + "            android:name=\"SIMPLE_USED_SDK\"\n"
+                        + "            android:versionMajor=\"1\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        File inputFile = TestUtils.inputAsFile("testSdkLibraryTags", input);
+
+        try {
+            MockLog mockLog = new MockLog();
+            MergingReport mergingReport =
+                    ManifestMerger2.newMerger(
+                                    inputFile, mockLog, ManifestMerger2.MergeType.APPLICATION)
+                            .withFeatures(ManifestMerger2.Invoker.Feature.EXTRACT_FQCNS)
+                            .merge();
+
+            assertTrue(mergingReport.getResult().isSuccess());
+            Document xmlDocument =
+                    parse(mergingReport.getMergedDocument(MergedManifestKind.MERGED));
+
+            NodeList sdkLibraries = xmlDocument.getElementsByTagName("sdk-library");
+            assertThat(sdkLibraries.getLength()).isEqualTo(2);
+            assertEquals(
+                    "com.example.app.sdk",
+                    sdkLibraries
+                            .item(0)
+                            .getAttributes()
+                            .getNamedItemNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME)
+                            .getNodeValue());
+            assertEquals(
+                    "SIMPLE_SDK",
+                    sdkLibraries
+                            .item(1)
+                            .getAttributes()
+                            .getNamedItemNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME)
+                            .getNodeValue());
+
+            NodeList usesSdkLibraries = xmlDocument.getElementsByTagName("uses-sdk-library");
+            assertThat(usesSdkLibraries.getLength()).isEqualTo(2);
+            assertEquals(
+                    "com.example.app.usedsdk",
+                    usesSdkLibraries
+                            .item(0)
+                            .getAttributes()
+                            .getNamedItemNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME)
+                            .getNodeValue());
+            assertEquals(
+                    "SIMPLE_USED_SDK",
+                    usesSdkLibraries
+                            .item(1)
+                            .getAttributes()
+                            .getNamedItemNS(SdkConstants.ANDROID_URI, SdkConstants.ATTR_NAME)
+                            .getNodeValue());
+        } finally {
+            assertThat(inputFile.delete()).isTrue();
+        }
+    }
+
+    @Test
     public void testDifferentIntentMerging() throws Exception {
         String appInput =
                 "<manifest\n"
