@@ -675,7 +675,7 @@ class LintTomlParserTest {
           "# INVALID: This table conflicts with the previous array of tables\n" +
           "[fruits.varieties]",
         "test.toml: 8:0: Warning: You cannot define a table (`fruits.varieties`) more than once\n" +
-          "test.toml: 2:0: Warning: Table `fruits` already specified as a value",
+          "test.toml: 8:18: Warning: Table `fruits` already specified as a value",
       ),
       Case(
         "# Invalid TOML DOC\n" + "[floats]\n" + "flt3 = 2.718\n" + "]",
@@ -1261,6 +1261,144 @@ class LintTomlParserTest {
         .trimIndent()
     val expected = mapOf("libraries" to mapOf("androidx.core" to mapOf("module" to "androidx.core:core", "version" to "1.13.1")))
     doTest(toml, expected)
+  }
+
+  @Test
+  fun testTableRanges() {
+    // Regression test: a table's end offset used to be the end of its *first* entry, and the
+    // last table in the document was stretched to cover everything from offset 0 to EOF.
+    val toml =
+      """
+      [versions]
+      a = "1"
+      b = "2"
+
+      [libraries]
+      x = "g:x:1"
+      y = "g:y:2"
+
+      # trailing comment
+      """
+        .trimIndent()
+    for (validate in listOf(false, true)) {
+      val root = parseToml(File("test.toml"), toml, validate).document.getRoot()
+      assertEquals("[versions]\na = \"1\"\nb = \"2\"", root["versions"]!!.getText())
+      assertEquals("[libraries]\nx = \"g:x:1\"\ny = \"g:y:2\"", root["libraries"]!!.getText())
+      assertEquals(0, root.getStartOffset())
+      assertEquals(toml.length, root.getEndOffset())
+    }
+  }
+
+  @Test
+  fun testImplicitTableRange() {
+    // An implicit table created by dotted keys must cover all of its entries; for example,
+    // quick fixes insert new libraries after the end of the last entry in [libraries].
+    val toml =
+      """
+      [libraries]
+      junit.module = "junit:junit"
+      junit.version = "4.13"
+      """
+        .trimIndent()
+    val libraries = parseToml(File("test.toml"), toml, false).document.getRoot()["libraries"] as LintTomlMapValue
+    val junit = libraries["junit"]!!
+    assertEquals("junit.module = \"junit:junit\"\njunit.version = \"4.13\"", junit.getText())
+    assertEquals(toml.length, libraries.last()!!.getEndOffset())
+    assertEquals(toml, libraries.getText())
+  }
+
+  @Test
+  fun testNestedImplicitTableRanges() {
+    // All implicit tables created for keys with three or more parts must cover their entries, as
+    // must the enclosing [table]; otherwise quick fixes that append after the last library would
+    // insert right after the [libraries] header.
+    val libraries =
+      """
+      [libraries]
+      androidx.core.ktx = { module = "androidx.core:core-ktx", version = "1.13.1" }
+      androidx.core.splashscreen = { module = "androidx.core:core-splashscreen", version = "1.0.1" }
+      """
+        .trimIndent()
+    val toml =
+      libraries +
+        "\n\n" +
+        """
+        [plugins]
+        android-application = { id = "com.android.application", version = "8.5.0" }
+        """
+          .trimIndent()
+    for (validate in listOf(false, true)) {
+      val root = parseToml(File("test.toml"), toml, validate).document.getRoot()
+      val librariesTable = root["libraries"] as LintTomlMapValue
+      assertEquals(libraries, librariesTable.getText())
+      assertEquals(libraries.length, librariesTable.last()!!.getEndOffset())
+      val core = librariesTable["androidx.core"]!!
+      assertEquals(libraries.substringAfter("[libraries]\n"), core.getText())
+      assertEquals("android-application", (root["plugins"] as LintTomlMapValue).first()!!.getKey())
+    }
+  }
+
+  @Test
+  fun testSubTableRanges() {
+    // A table covers its sub-tables, and implicit tables created by a dotted header (`plugins` for
+    // `[plugins.android]`) get a valid range.
+    val a = "[a]\nx = 1\n\n[a.b]\ny = 2"
+    val plugins = "[plugins.android]\napplication = { id = \"com.android.application\" }"
+    val toml = "$a\n\n[libraries]\nfoo = \"a:b:1\"\n\n$plugins\n"
+    for (validate in listOf(false, true)) {
+      val root = parseToml(File("test.toml"), toml, validate).document.getRoot()
+      val tableA = root["a"] as LintTomlMapValue
+      assertEquals(a, tableA.getText())
+      assertEquals("[a.b]\ny = 2", tableA["b"]!!.getText())
+      assertEquals(plugins, root["plugins"]!!.getText())
+      assertEquals(plugins, (root["plugins"] as LintTomlMapValue)["android"]!!.getText())
+      assertEquals("[libraries]\nfoo = \"a:b:1\"", root["libraries"]!!.getText())
+    }
+  }
+
+  @Test
+  fun testArrayOfTablesRanges() {
+    // Tables containing an array of tables cover all of its elements, including implicit tables
+    // created by a dotted `[[...]]` header.
+    val a = "[a]\nk = 0\n\n[[a.b]]\nx = 1\n\n[[a.b]]\nx = 2"
+    val c = "[[c.d.e]]\ny = 1"
+    val toml = "$a\n\n$c\n"
+    for (validate in listOf(false, true)) {
+      val root = parseToml(File("test.toml"), toml, validate).document.getRoot()
+      val tableA = root["a"] as LintTomlMapValue
+      assertEquals(a, tableA.getText())
+      assertEquals(a.length, tableA["b"]!!.getEndOffset())
+      assertEquals(c, root["c"]!!.getText())
+      assertEquals(c, (root["c"] as LintTomlMapValue)["d"]!!.getText())
+    }
+  }
+
+  @Test
+  fun testTableHeaderAfterSubTable() {
+    // `[a]` declared after `[a.b]` (which created `a` implicitly) gets its key range and covers
+    // its own header and entries.
+    for (toml in listOf("[a.b]\nx = 1\n\n[a]\ny = 2", "[a.b]\nx = 1\n\n[a]")) {
+      for (validate in listOf(false, true)) {
+        val root = parseToml(File("test.toml"), toml, validate).document.getRoot()
+        val a = root["a"]!!
+        assertEquals(toml, a.getText())
+        val keyLocation = a.getKeyLocation()!!
+        assertEquals(toml.indexOf("[a]") + 1, keyLocation.start!!.offset)
+        assertEquals(toml.indexOf("[a]") + 2, keyLocation.end!!.offset)
+      }
+    }
+  }
+
+  @Test
+  fun testValueUsedAsTableWarningInTable() {
+    // The warning is reported on the line with the conflicting key, also inside a [table] whose
+    // end is the previous entry at that point.
+    val toml = "[section]\nfruit.apple = 1\nfruit.apple.smooth = true\n\n[other]\nx = 1"
+    val problems = parseToml(File("test.toml"), toml, true).problems
+    assertEquals("Table `fruit` already specified as a value", problems.joinToString { it.third })
+    val start = problems.single().second.start!!
+    assertEquals(2, start.line)
+    assertEquals("fruit.apple.smooth = true".length, start.column)
   }
 
   // ------------------------------------------------

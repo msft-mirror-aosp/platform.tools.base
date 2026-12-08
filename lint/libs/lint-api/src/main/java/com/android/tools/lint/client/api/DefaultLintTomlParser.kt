@@ -94,11 +94,26 @@ internal class DefaultLintTomlParser(
 
           target = parent.ensure(currentArray, validate)
           if (target.getStartOffset() == -1) {
-            target.setStartOffset(start)
-            if (target.getKey() != null) {
-              target.setKeyRange(keyStart, keyEnd)
+            // The table starts at its header. Its end grows as entries are added (see
+            // updateOffsets); start from the end of the header rather than inheriting the
+            // parent's end offset.
+            target.setValueRange(start, offset)
+          } else {
+            // The table already exists implicitly, for example from an earlier `[a.b]` before this
+            // `[a]`; make sure it also covers this header.
+            if (start < target.getStartOffset()) {
+              target.setStartOffset(start)
+            }
+            if (offset > target.getEndOffset()) {
+              target.setEndOffset(offset)
             }
           }
+          if (target.getKeyStartOffset() == -1 && target.getKey() != null) {
+            target.setKeyRange(keyStart, keyEnd)
+          }
+          // Tables that contain this one, such as `a` for `[a.b]` (whether declared with their own
+          // header or only implicitly), must cover it too.
+          extendAncestors(target, parent)
         }
         "[[" -> {
           // Array of tables -- https://toml.io/en/v1.0.0#array-of-tables
@@ -144,6 +159,9 @@ internal class DefaultLintTomlParser(
             target = TomlMapValue(arrayValue, arrayStart, offset)
             arrayValue.add(target)
           }
+          // The array and the tables containing it, such as `a` for `[[a.b]]`, must cover the new
+          // element too.
+          extendAncestors(target, parent)
         }
         "}" -> {
           // Escape out of parsing inline table
@@ -201,14 +219,37 @@ internal class DefaultLintTomlParser(
           }
           value.setKeyRange(keyStart, keyEnd)
           into.put(key, value)
+          // The implicit tables created for a dotted key (for example `androidx` and `core` for
+          // `androidx.core.ktx = ...`), and the tables containing the current [table], must cover
+          // the new entry too.
+          extendAncestors(into, parent)
           lastValue = value
         }
       }
     }
 
-    target.setValueRange(mapStart, offset)
-    return target
+    // Only the map being parsed (the document root, or an inline table) spans the whole parsed
+    // range. When parsing the root, [target] may be the last [table] seen; its range was set from
+    // its header and entries, so don't stretch it to cover the whole document.
+    parent.setValueRange(mapStart, offset)
+    return parent
   }
+
+  /**
+   * Extends the range of each value from [value]'s parent up to and including [top] to cover [value]. The values in between are
+   * tables, or arrays of tables (`[[x]]`).
+   */
+  private fun extendAncestors(value: TomlValue, top: TomlMapValue) {
+    var child = value
+    while (child !== top) {
+      val parentValue = child.parent ?: break
+      parentValue.updateOffsets(child)
+      child = parentValue
+    }
+  }
+
+  /** Returns the end of the line the parser is currently on. */
+  private fun currentLineEnd(): Int = source.indexOf('\n', offset).let { if (it == -1) length else it }
 
   private fun sameLine(offset1: Int, offset2: Int): Boolean {
     for (i in offset1 until offset2) {
@@ -656,15 +697,22 @@ internal class DefaultLintTomlParser(
       }
     }
 
-    protected fun updateOffsets(newChild: TomlValue) {
+    /** Extends this value's range to include [newChild]. A key/value entry starts at its key. */
+    fun updateOffsets(newChild: TomlValue) {
+      val childStart =
+        if (newChild.keyStartOffset != -1 && newChild.keyStartOffset < newChild.startOffset) {
+          newChild.keyStartOffset
+        } else {
+          newChild.startOffset
+        }
       if (startOffset == -1) {
-        startOffset = newChild.startOffset
+        startOffset = childStart
         endOffset = newChild.endOffset
       } else {
-        if (newChild.startOffset < startOffset) {
-          startOffset = newChild.startOffset
+        if (childStart < startOffset) {
+          startOffset = childStart
         }
-        if (newChild.endOffset < endOffset) {
+        if (newChild.endOffset > endOffset) {
           endOffset = newChild.endOffset
         }
       }
@@ -752,10 +800,10 @@ internal class DefaultLintTomlParser(
     }
 
     fun ensure(path: List<String>, validate: Boolean): TomlMapValue {
-      return ensure(path, 0, validate, this)
+      return ensure(path, 0, validate)
     }
 
-    private fun ensure(path: List<String>, index: Int, validate: Boolean, top: TomlMapValue): TomlMapValue {
+    private fun ensure(path: List<String>, index: Int, validate: Boolean): TomlMapValue {
       if (path.isEmpty()) {
         return this
       }
@@ -770,8 +818,9 @@ internal class DefaultLintTomlParser(
           // No match, or there is already one of a different type; replace it (this would be
           // invalid TOML, but we allow in-progress editing of invalid sources)
           if (validate && match != null) {
-            // Reported for the first key of the path, at the end of the table being filled.
-            warn("Table `${path[0]}` already specified as a value", top.getEndOffset())
+            // Reported for the first key of the path, at the end of the line being parsed (the
+            // key or table header that conflicts with the existing value).
+            warn("Table `${path[0]}` already specified as a value", currentLineEnd())
           }
           TomlMapValue(this, key = key).also { _map[key] = it }
         }
@@ -779,7 +828,7 @@ internal class DefaultLintTomlParser(
       return if (index == path.size - 1) {
         map
       } else {
-        map.ensure(path, index + 1, validate, top)
+        map.ensure(path, index + 1, validate)
       }
     }
 

@@ -635,12 +635,23 @@ private fun createInsertLibraryFix(
     .build()
 }
 
-private fun spaceAroundEquals(versionsMap: LintTomlMapValue?): Boolean {
+/** Whether the existing entries in [versionsMap] put spaces around `=`, judging by the first entry. */
+@VisibleForTesting
+fun spaceAroundEquals(versionsMap: LintTomlMapValue?): Boolean {
   versionsMap ?: return true
-  val first = versionsMap.first()
+  var first = versionsMap.first()
+  // For a dotted key (`androidx.compose = "1.6.0"`) the first entry is an implicit table without a
+  // key range of its own, and for a `[versions.sub]` header the key comes after the `[`; look at
+  // the first key/value entry inside instead. (Inline tables, `guava = { ... }`, start after their
+  // key, so they are measured directly.)
+  while (first is LintTomlMapValue && (first.getKeyStartOffset() == -1 || first.getStartOffset() < first.getKeyStartOffset())) {
+    first = first.first()
+  }
   val keyStart = first?.getKeyStartOffset() ?: return true
   val valueStart = first.getStartOffset()
-  val indexOf = first.getDocument().getSource().indexOf(" =", keyStart)
+  // Search after the key, which could itself contain " =" if quoted.
+  val searchFrom = first.getKeyEndOffset().takeIf { it != -1 } ?: keyStart
+  val indexOf = first.getDocument().getSource().indexOf(" =", searchFrom)
   return indexOf != -1 && indexOf < valueStart
 }
 

@@ -16,7 +16,10 @@
 package com.android.tools.lint.checks
 
 import com.android.ide.common.gradle.Dependency
+import com.android.tools.lint.client.api.LintTomlMapValue
+import com.android.tools.lint.client.api.LintTomlParser
 import com.android.tools.lint.client.api.LintTomlValue
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.mockito.Mockito
@@ -29,6 +32,29 @@ import org.mockito.Mockito
  * See [com.android.ide.common.repository.VersionCatalogNamingUtilTest].
  */
 class TomlUtilitiesTest {
+  @Test
+  fun testSpaceAroundEquals() {
+    fun spaces(toml: String): Boolean {
+      val document = LintTomlParser().parse(File("libs.versions.toml"), toml.trimIndent())
+      return spaceAroundEquals(document.getRoot()["versions"] as? LintTomlMapValue)
+    }
+    assertEquals(true, spaces("[versions]\nkotlin = \"2.0.0\""))
+    assertEquals(false, spaces("[versions]\nkotlin=\"2.0.0\""))
+    assertEquals(true, spaces("[versions]\nguava = { strictly = \"33.0\" }"))
+    // Dotted keys: the first entry is an implicit table, so look at its first key/value entry.
+    // The " =" elsewhere in the document must not be used either.
+    assertEquals(true, spaces("[versions]\nandroidx.compose = \"1.6.0\""))
+    assertEquals(false, spaces("[libraries]\nfoo = \"a:b:1\"\n[versions]\nandroidx.compose=\"1.6.0\""))
+    // A [versions.sub] header: look at the entries inside it.
+    assertEquals(true, spaces("[versions]\n[versions.sub]\nbar = \"1.0\""))
+    assertEquals(false, spaces("[versions]\n[versions.sub]\nbar=\"1.0\""))
+    // A quoted key containing " =" doesn't count.
+    assertEquals(false, spaces("[versions]\n'a = b'=\"1.0\""))
+    assertEquals(true, spaces("[versions]\n'a = b' = \"1.0\""))
+    // A quoted key containing "=" without spaces doesn't count either.
+    assertEquals(false, spaces("[versions]\n'a=b'=\"1.0\""))
+    assertEquals(true, spaces("[versions]\n'a=b' = \"1.0\""))
+  }
 
   @Test
   fun testPickLibraryName() {
