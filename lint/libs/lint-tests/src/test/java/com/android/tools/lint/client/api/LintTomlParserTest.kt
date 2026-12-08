@@ -1147,6 +1147,122 @@ class LintTomlParserTest {
     doTest(toml, expected)
   }
 
+  @Test
+  fun testDottedKeysWithSharedPrefix() {
+    // Regression test: keys with three or more parts used to replace the intermediate tables
+    // created by earlier keys with the same prefix, dropping their entries.
+    val toml =
+      """
+      [libraries]
+      androidx.core.ktx = { module = "androidx.core:core-ktx", version = "1.13.1" }
+      androidx.core.splashscreen = { module = "androidx.core:core-splashscreen", version = "1.0.1" }
+      androidx.compose.ui = { module = "androidx.compose.ui:ui", version = "1.6.0" }
+      """
+        .trimIndent()
+    val expected =
+      mapOf(
+        "libraries" to
+          mapOf(
+            "androidx" to
+              mapOf(
+                "core" to
+                  mapOf(
+                    "ktx" to mapOf("module" to "androidx.core:core-ktx", "version" to "1.13.1"),
+                    "splashscreen" to mapOf("module" to "androidx.core:core-splashscreen", "version" to "1.0.1"),
+                  ),
+                "compose" to mapOf("ui" to mapOf("module" to "androidx.compose.ui:ui", "version" to "1.6.0")),
+              )
+          )
+      )
+    doTest(toml, expected)
+
+    assertEquals("", parseToml(File("test.toml"), toml, true).problems.joinToString { it.third })
+    val document = parseToml(File("test.toml"), toml, false).document
+    for (key in listOf("libraries.androidx.core.ktx", "libraries.androidx.core.splashscreen", "libraries.androidx.compose.ui")) {
+      assertEquals(key, document.getValue(key)!!.getFullKey())
+    }
+  }
+
+  @Test
+  fun testDottedKeysWithSharedPrefixAtTopLevel() {
+    val toml =
+      """
+      a.b.c = 1
+      a.b.d = 2
+      a.e = 3
+      """
+        .trimIndent()
+    val expected = mapOf("a" to mapOf("b" to mapOf("c" to 1, "d" to 2), "e" to 3))
+    doTest(toml, expected)
+    assertEquals("", parseToml(File("test.toml"), toml, true).problems.joinToString { it.third })
+  }
+
+  @Test
+  fun testTableHeadersWithSharedPrefix() {
+    val toml =
+      """
+      [a.b.c]
+      x = 1
+      [a.b.d]
+      y = 2
+      """
+        .trimIndent()
+    val expected = mapOf("a" to mapOf("b" to mapOf("c" to mapOf("x" to 1), "d" to mapOf("y" to 2))))
+    doTest(toml, expected)
+
+    assertEquals("", parseToml(File("test.toml"), toml, true).problems.joinToString { it.third })
+    val document = parseToml(File("test.toml"), toml, false).document
+    assertEquals("a.b.c.x", document.getValue("a.b.c.x")!!.getFullKey())
+    assertEquals("a.b.d.y", document.getValue("a.b.d.y")!!.getFullKey())
+  }
+
+  @Test
+  fun testDottedKeysAndSubTable() {
+    // Example from https://toml.io/en/v1.0.0#table
+    val toml =
+      """
+      [fruit]
+      apple.color = "red"
+      apple.taste.sweet = true
+
+      [fruit.apple.texture]  # you can add sub-tables
+      smooth = true
+      """
+        .trimIndent()
+    val expected =
+      mapOf(
+        "fruit" to
+          mapOf("apple" to mapOf("color" to "red", "taste" to mapOf("sweet" to true), "texture" to mapOf("smooth" to true)))
+      )
+    doTest(toml, expected)
+    assertEquals("", parseToml(File("test.toml"), toml, true).problems.joinToString { it.third })
+  }
+
+  @Test
+  fun testDottedKeysInInlineTable() {
+    val toml =
+      """
+      a = { b.c = 1, b.d = 2 }
+      """
+        .trimIndent()
+    val expected = mapOf("a" to mapOf("b" to mapOf("c" to 1, "d" to 2)))
+    doTest(toml, expected)
+    assertEquals("", parseToml(File("test.toml"), toml, true).problems.joinToString { it.third })
+  }
+
+  @Test
+  fun testQuotedDottedKeyWithInlineTable() {
+    // A quoted key containing dots is a single key, also when its value is an inline table.
+    val toml =
+      """
+      [libraries]
+      "androidx.core" = { module = "androidx.core:core", version = "1.13.1" }
+      """
+        .trimIndent()
+    val expected = mapOf("libraries" to mapOf("androidx.core" to mapOf("module" to "androidx.core:core", "version" to "1.13.1")))
+    doTest(toml, expected)
+  }
+
   // ------------------------------------------------
   // Test fixtures only below
   // ------------------------------------------------

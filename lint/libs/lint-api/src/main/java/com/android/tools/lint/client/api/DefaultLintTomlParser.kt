@@ -260,7 +260,9 @@ internal class DefaultLintTomlParser(
       if (validate && parent.find(key) != null) {
         warn("Inline tables cannot be used to add keys or sub-tables to an already-defined table", valueStart)
       }
-      val target = parent.ensure(key)
+      // [key] is a single, already unquoted key segment (such as "a.b" from `"a.b" = { ... }`), so
+      // don't split it on dots.
+      val target = parent.ensure(listOf(key), false)
       return parseMapElements(target, inInlineTable = true)
     } else if (token == "[") {
       val arrayStart = skipToNextToken(false)
@@ -750,41 +752,35 @@ internal class DefaultLintTomlParser(
     }
 
     fun ensure(path: List<String>, validate: Boolean): TomlMapValue {
-      return ensure(path, 0, this, validate)
+      return ensure(path, 0, validate, this)
     }
 
-    private fun ensure(path: List<String>, index: Int, parent: TomlValue?, validate: Boolean): TomlMapValue {
+    private fun ensure(path: List<String>, index: Int, validate: Boolean, top: TomlMapValue): TomlMapValue {
       if (path.isEmpty()) {
         return this
       }
       val key = path[index]
       val match = _map[key]
-      if (index == path.size - 1 && match is TomlMapValue) {
-        return match
-      }
-
-      // No match, or there is already one of a different type; replace it (this would be invalid
-      // TOML,
-      // but we allow in-progress editing of invalid sources)
-      if (validate && match != null) {
-        warn("Table `$key` already specified as a value", parent?.getEndOffset() ?: 0)
-      }
-
-      val map = TomlMapValue(parent, key = key)
-      _map[key] = map
+      val map =
+        if (match is TomlMapValue) {
+          // Reuse existing tables at every level of the path; for example, `a.b.d = 2` must add
+          // to the `a.b` table created by an earlier `a.b.c = 1`.
+          match
+        } else {
+          // No match, or there is already one of a different type; replace it (this would be
+          // invalid TOML, but we allow in-progress editing of invalid sources)
+          if (validate && match != null) {
+            // Reported for the first key of the path, at the end of the table being filled.
+            warn("Table `${path[0]}` already specified as a value", top.getEndOffset())
+          }
+          TomlMapValue(this, key = key).also { _map[key] = it }
+        }
 
       return if (index == path.size - 1) {
         map
       } else {
-        map.ensure(path, index + 1, this, validate)
+        map.ensure(path, index + 1, validate, top)
       }
-    }
-
-    fun ensure(path: String): TomlMapValue {
-      if (path.isEmpty()) {
-        return this
-      }
-      return ensure(path.split('.'), false)
     }
 
     /** Returns the [TomlValue] found by traversing down the list of map values named by the keys in this path string. */
