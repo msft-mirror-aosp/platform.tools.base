@@ -18,14 +18,22 @@ package com.android.build.gradle.integration.lint
 import com.android.build.gradle.integration.common.fixture.DESUGAR_DEPENDENCY_VERSION
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.GradleBuildDefinition
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject
 import java.io.File
 import org.gradle.api.JavaVersion
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /** Integration test for lint analyzing library desugaring from Gradle. */
-class LintDesugaringTest {
+@RunWith(Parameterized::class)
+class LintDesugaringTest(private val lintReportAggregation: Boolean) {
+
+  companion object {
+    @Parameterized.Parameters(name = "lintReportAggregation={0}") @JvmStatic fun params() = listOf(true, false)
+  }
 
   @get:Rule
   val rule =
@@ -95,11 +103,24 @@ class LintDesugaringTest {
   fun checkFindErrors() {
     val build = rule.build
 
-    build.executor.run(":app:clean", ":app:lintDebug", ":library:lintDebug")
+    val tasks = mutableListOf(":app:clean", ":app:lintDebug", ":library:lintDebug")
+    if (lintReportAggregation) {
+      tasks.add(":app:lintAggregatedDebug")
+    }
+    build.executor
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, lintReportAggregation)
+      .run(tasks)
 
-    val appReport = build.androidApplication(":app").buildDir.resolve("reports/lint-results-debug.txt")
+    val reportName = if (lintReportAggregation) "local-lint-results-debug.txt" else "lint-results-debug.txt"
+
+    val appReport = build.androidApplication(":app").buildDir.resolve("reports/$reportName")
     PathSubject.assertThat(appReport).contains("No issues found.")
-    val libReport = build.androidLibrary(":library").buildDir.resolve("reports/lint-results-debug.txt")
+    val libReport = build.androidLibrary(":library").buildDir.resolve("reports/$reportName")
     PathSubject.assertThat(libReport).contains("No issues found.")
+
+    if (lintReportAggregation) {
+      val aggregatedReport = build.androidApplication(":app").buildDir.resolve("reports/aggregated-lint-results-debug.txt")
+      PathSubject.assertThat(aggregatedReport).contains("No issues found.")
+    }
   }
 }
