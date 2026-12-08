@@ -78,7 +78,11 @@ object AndroidTestConfigurationKeys {
   /** Whether test coverage is enabled. */
   const val IS_TEST_COVERAGE_ENABLED = "android-test.is-test-coverage-enabled"
 
-  /** Path to the code coverage directory on host. */
+  /**
+   * Path to the code coverage directory on host, for all devices or, with a `[<serial>]` suffix, for one device. The coverage data of a
+   * device is pulled into the `coverage_data` subdirectory, or into `<device id>/coverage_data` when another device of the run is
+   * configured with the same directory.
+   */
   const val COVERAGE_DIR_ON_HOST = "android-test.coverage-dir-on-host"
 
   /** Path to the single code coverage file on device. */

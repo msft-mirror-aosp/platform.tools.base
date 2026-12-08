@@ -225,9 +225,7 @@ class AndroidDeviceDescriptor(
           null
         }
 
-    val deviceSpecificCoverageDirOnHost = config.getCoverageDirOnHost(deviceSerial)
-    val baseCoverageDirOnHost = config.getCoverageDirOnHost()
-    val coverageDirOnHost = deviceSpecificCoverageDirOnHost ?: baseCoverageDirOnHost
+    val coverageDirOnHost = resolveCoverageDirOnHost(config)
 
     val agentFilesystemInfo = CoverageAgentFilesystemInfo()
 
@@ -372,6 +370,26 @@ class AndroidDeviceDescriptor(
         "AndroidTestRunner-$deviceSerial",
       )
       .start()
+  }
+
+  /**
+   * Returns the host directory that the coverage data of this device is pulled into, or null if none is configured.
+   *
+   * [AndroidTestCoverageCollector] empties its directory before a run and pulls files with fixed names into it, so the devices of a run
+   * can't share one. A device uses the `coverage_data` subdirectory of the directory that is configured for it. If another device of the
+   * run is configured with the same directory, as when a test task passes one directory for all its devices or shards, each of them uses
+   * `<device id>/coverage_data` instead.
+   */
+  internal fun resolveCoverageDirOnHost(config: AndroidTestConfiguration): File? {
+    val configuredDir = config.getCoverageDirOnHost(deviceSerial) ?: return null
+    // The paths are only normalized to compare them: the collector refuses a directory that isn't normalized (b/509645146).
+    val normalizedDir = configuredDir.absoluteFile.normalize()
+    val isShared =
+      config.deviceSerials.any { it != deviceSerial && config.getCoverageDirOnHost(it)?.absoluteFile?.normalize() == normalizedDir }
+    // Only devices that share a directory get a subdirectory each, where the results and additional test output directories in
+    // startRunner get one even for a single device. Doing the same here would move the coverage data of the runs that have no conflict,
+    // and wouldn't separate the shards that the managed device test runner configures with the same device directory.
+    return File(if (isShared) File(configuredDir, deviceId) else configuredDir, "coverage_data")
   }
 
   override fun execute(context: AndroidTestExecutionContext, dynamicTestExecutor: Node.DynamicTestExecutor): AndroidTestExecutionContext {

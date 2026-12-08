@@ -234,8 +234,12 @@ class AndroidTestConfiguration(request: ExecutionRequest) {
     ON_THE_FLY,
   }
 
+  /**
+   * Returns the coverage directory that is configured for the device [deviceSerial], or else for all devices. A device pulls its coverage
+   * data into a subdirectory of it, see [AndroidTestConfigurationKeys.COVERAGE_DIR_ON_HOST].
+   */
   fun getCoverageDirOnHost(deviceSerial: String? = null): File? =
-    get(AndroidTestConfigurationKeys.COVERAGE_DIR_ON_HOST, AgpTestSuiteInput.COVERAGE_DIR, deviceSerial)?.let { File(it, "coverage_data") }
+    get(AndroidTestConfigurationKeys.COVERAGE_DIR_ON_HOST, AgpTestSuiteInput.COVERAGE_DIR, deviceSerial)?.let { File(it) }
 
   val coverageFileOnDevice: String? = get(AndroidTestConfigurationKeys.COVERAGE_FILE_ON_DEVICE)
   val coverageDirOnDevice: String? = get(AndroidTestConfigurationKeys.COVERAGE_DIR_ON_DEVICE)

@@ -18,9 +18,12 @@ package com.android.tools.androidtest.testengine.descriptor
 
 import com.android.tools.androidtest.testengine.AndroidTestExecutionContext
 import com.android.tools.androidtest.testengine.adb.AdbApkInstaller
+import com.android.tools.androidtest.testengine.adb.AdbController
 import com.android.tools.androidtest.testengine.adb.EmulatorGrpcInfo
 import com.android.tools.androidtest.testengine.collector.AndroidAdditionalTestOutputCollector
+import com.android.tools.androidtest.testengine.collector.AndroidTestCoverageCollector
 import com.android.tools.androidtest.testengine.collector.BenchmarkOutput
+import com.android.tools.androidtest.testengine.config.AndroidTestConfiguration
 import com.android.tools.androidtest.testengine.config.AndroidTestConfigurationKeys
 import com.android.tools.androidtest.testengine.instrument.AmInstrumentationParser
 import com.android.tools.androidtest.testengine.instrument.AmInstrumentationRunner
@@ -45,8 +48,10 @@ import org.mockito.Mock
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -575,5 +580,109 @@ class AndroidDeviceDescriptorTest {
     assertThat(capturedArgs).isNotNull()
     assertThat(capturedArgs!!["coverage"]).isEqualTo("true")
     assertThat(capturedArgs!!["coverageFilePath"]).isEqualTo("/custom/coverage_dir/")
+  }
+
+  @Test
+  fun `resolveCoverageDirOnHost keeps the configured directory of a single device`() {
+    val dir = tempFolder.newFolder("coverage")
+
+    assertThat(coverageDirOnHost(coverageConfig("s1", null to dir), "s1")).isEqualTo(File(dir, "coverage_data"))
+    // A test task with managed devices also passes its directory for each device.
+    assertThat(coverageDirOnHost(coverageConfig("s1", null to dir, "s1" to dir), "s1")).isEqualTo(File(dir, "coverage_data"))
+  }
+
+  @Test
+  fun `resolveCoverageDirOnHost gives the devices that share a directory a subdirectory each`() {
+    val dir = tempFolder.newFolder("coverage")
+    fun assertOwnSubdirectories(config: AndroidTestConfiguration) {
+      assertThat(coverageDirOnHost(config, "s1")).isEqualTo(File(dir, "id-s1/coverage_data"))
+      assertThat(coverageDirOnHost(config, "s2")).isEqualTo(File(dir, "id-s2/coverage_data"))
+    }
+
+    // A test task passes its directory for all devices and, when it has managed devices, for each device too.
+    assertOwnSubdirectories(coverageConfig("s1,s2", null to dir))
+    assertOwnSubdirectories(coverageConfig("s1,s2", null to dir, "s2" to dir))
+    assertOwnSubdirectories(coverageConfig("s1,s2", null to dir, "s1" to dir, "s2" to dir))
+  }
+
+  @Test
+  fun `resolveCoverageDirOnHost gives the shards that share a device directory a subdirectory each`() {
+    val dir = tempFolder.newFolder("coverage")
+    // The managed device test runner passes the directory of the device for each shard, and none for all devices.
+    val config = coverageConfig("s1,s2", "s1" to dir, "s2" to File(dir, "shards/.."))
+
+    assertThat(coverageDirOnHost(config, "s1")).isEqualTo(File(dir, "id-s1/coverage_data"))
+    // The path stays as configured, for the collector to refuse one that isn't normalized.
+    val unnormalizedDir = coverageDirOnHost(config, "s2")
+    assertThat(unnormalizedDir).isEqualTo(File(dir, "shards/../id-s2/coverage_data"))
+    assertThrows(IllegalArgumentException::class.java) { coverageCollector("s2", unnormalizedDir).prepare() }
+  }
+
+  @Test
+  fun `resolveCoverageDirOnHost keeps the directories of devices that don't share one`() {
+    val dir1 = tempFolder.newFolder("device1")
+    val dir2 = tempFolder.newFolder("device2")
+
+    // The connected device test runner passes a directory for each device.
+    val ownDirs = coverageConfig("s1,s2", "s1" to dir1, "s2" to dir2)
+    assertThat(coverageDirOnHost(ownDirs, "s1")).isEqualTo(File(dir1, "coverage_data"))
+    assertThat(coverageDirOnHost(ownDirs, "s2")).isEqualTo(File(dir2, "coverage_data"))
+
+    val ownAndCommonDirs = coverageConfig("s1,s3", "s1" to dir1, null to dir2)
+    assertThat(coverageDirOnHost(ownAndCommonDirs, "s1")).isEqualTo(File(dir1, "coverage_data"))
+    assertThat(coverageDirOnHost(ownAndCommonDirs, "s3")).isEqualTo(File(dir2, "coverage_data"))
+  }
+
+  @Test
+  fun `resolveCoverageDirOnHost returns null without a coverage directory`() {
+    assertThat(coverageDirOnHost(coverageConfig("s1,s2"), "s1")).isNull()
+  }
+
+  @Test
+  fun `devices that share a coverage directory keep their own coverage data`() {
+    val dir = tempFolder.newFolder("coverage")
+    val config = coverageConfig("s1,s2", null to dir)
+    // Pulls the header of a JaCoCo execution data file, which the collector checks.
+    doAnswer { it.getArgument<File>(1).writeBytes(byteArrayOf(0x01, 0xC0.toByte(), 0xC0.toByte(), 0x10, 0x07)) }
+      .whenever(additionalTestOutputCollector)
+      .pullFile(any(), any())
+    val collectors = listOf("s1", "s2").map { serial -> coverageCollector(serial, coverageDirOnHost(config, serial)) }
+
+    // The devices run at the same time: each one empties its directory before its tests, and pulls its coverage file into it after them.
+    collectors.forEach { it.prepare() }
+    collectors.forEach { it.collect() }
+
+    assertThat(File(dir, "id-s1/coverage_data/coverage.ec").isFile).isTrue()
+    assertThat(File(dir, "id-s2/coverage_data/coverage.ec").isFile).isTrue()
+  }
+
+  /** Returns the configuration of the devices [serials] with the coverage [dirs] of a device serial, or of all devices for null. */
+  private fun coverageConfig(serials: String, vararg dirs: Pair<String?, File>): AndroidTestConfiguration {
+    whenever(configurationParameters.get(AndroidTestConfigurationKeys.DEVICE_SERIALS)).thenReturn(java.util.Optional.of(serials))
+    for ((serial, dir) in dirs) {
+      val key = AndroidTestConfigurationKeys.COVERAGE_DIR_ON_HOST + if (serial == null) "" else "[$serial]"
+      whenever(configurationParameters.get(key)).thenReturn(java.util.Optional.of(dir.path))
+    }
+    return AndroidTestConfiguration(executionRequest)
+  }
+
+  /** Returns the host coverage directory of the device [serial], whose id is `id-<serial>`, in a run with [config]. */
+  private fun coverageDirOnHost(config: AndroidTestConfiguration, serial: String): File? =
+    AndroidDeviceDescriptor(UniqueId.forEngine("android-test-engine").append("device", serial), serial, "id-$serial")
+      .resolveCoverageDirOnHost(config)
+
+  /** Returns a collector that pulls the JaCoCo execution data file of the device [serial] into [coverageDirOnHost]. */
+  private fun coverageCollector(serial: String, coverageDirOnHost: File?): AndroidTestCoverageCollector {
+    val adbController = mock<AdbController>()
+    whenever(adbController.runAdbShellCommand(any(), any(), anyOrNull())).thenReturn(AdbController.CommandResult(1, "", ""))
+    return AndroidTestCoverageCollector(
+      adbController = adbController,
+      deviceSerial = serial,
+      coverageDirOnHost = coverageDirOnHost,
+      coverageFileOnDevice = "/data/data/pkg/coverage.ec",
+      coverageDirOnDevice = null,
+      useTestStorageService = false,
+      additionalTestOutputCollector = additionalTestOutputCollector,
+    )
   }
 }
