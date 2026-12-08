@@ -48,6 +48,7 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
     abstract val lintMode: Property<LintMode>
     abstract val hasBaseline: Property<Boolean>
     abstract val useK2Uast: Property<Boolean>
+    abstract val topLevelLintDsl: Property<Boolean>
   }
 
   override fun execute() {
@@ -78,6 +79,7 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
       parameters.lintMode.get(),
       abbreviatedLintOutput = null,
       parameters.hasBaseline.get(),
+      parameters.topLevelLintDsl.getOrElse(!parameters.android.get()),
     )
   }
 
@@ -218,6 +220,7 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
     }
 
     @JvmStatic
+    @JvmOverloads
     fun maybeThrowException(
       execResult: Int,
       android: Boolean,
@@ -225,11 +228,12 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
       lintMode: LintMode,
       abbreviatedLintOutput: String?,
       hasBaseline: Boolean,
+      topLevelLintDsl: Boolean = !android,
     ) {
       when (execResult) {
         ERRNO_SUCCESS -> {}
         ERRNO_ERRORS -> {
-          throw RuntimeException(getErrorMessage(android, fatalOnly, abbreviatedLintOutput, hasBaseline))
+          throw RuntimeException(getErrorMessage(android, fatalOnly, abbreviatedLintOutput, hasBaseline, topLevelLintDsl))
         }
         ERRNO_USAGE -> throw IllegalStateException("Internal Error: Unexpected lint usage")
         ERRNO_EXISTS -> throw RuntimeException("Unable to write lint output")
@@ -246,7 +250,13 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
       }
     }
 
-    private fun getErrorMessage(android: Boolean, fatalOnly: Boolean, abbreviatedLintOutput: String?, hasBaseline: Boolean): String {
+    private fun getErrorMessage(
+      android: Boolean,
+      fatalOnly: Boolean,
+      abbreviatedLintOutput: String?,
+      hasBaseline: Boolean,
+      topLevelLintDsl: Boolean = !android,
+    ): String {
       val prefix =
         if (fatalOnly && android) {
           "Lint found fatal errors while assembling a release target."
@@ -256,15 +266,13 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
       val suggestion =
         when {
           hasBaseline -> "Fix the issues identified by lint, or add the issues to the lint baseline via `gradlew updateLintBaseline`."
-          android ->
+          topLevelLintDsl ->
             """
             Fix the issues identified by lint, or create a baseline to see only new errors.
             To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
             ```
-            android {
-                lint {
-                    baseline = file("lint-baseline.xml")
-                }
+            lint {
+                baseline = file("lint-baseline.xml")
             }
             ```
             """
@@ -274,8 +282,10 @@ abstract class AndroidLintWorkAction : WorkAction<AndroidLintWorkAction.LintWork
             Fix the issues identified by lint, or create a baseline to see only new errors.
             To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
             ```
-            lint {
-                baseline = file("lint-baseline.xml")
+            android {
+                lint {
+                    baseline = file("lint-baseline.xml")
+                }
             }
             ```
             """

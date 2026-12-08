@@ -279,6 +279,7 @@ abstract class LintTool {
     hasBaseline: Boolean,
     useK2Uast: Boolean,
     returnValueOutputFile: File? = null,
+    topLevelLintDsl: Boolean = !android,
   ) {
     val workQueue =
       if (runInProcess.get()) {
@@ -311,6 +312,7 @@ abstract class LintTool {
       parameters.classpath.from(classpath)
       parameters.versionKey.set(versionKey)
       parameters.android.set(android)
+      parameters.topLevelLintDsl.set(topLevelLintDsl)
       parameters.fatalOnly.set(fatalOnly)
       parameters.runInProcess.set(runInProcess.get())
       parameters.returnValueOutputFile.set(returnValueOutputFile)

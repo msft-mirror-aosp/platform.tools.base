@@ -29,6 +29,7 @@ import com.android.build.api.variant.HasTestFixtures
 import com.android.build.api.variant.HasUnitTest
 import com.android.build.gradle.internal.SdkComponentsBuildService
 import com.android.build.gradle.internal.component.ComponentCreationConfig
+import com.android.build.gradle.internal.component.KmpComponentCreationConfig
 import com.android.build.gradle.internal.component.KmpCreationConfig
 import com.android.build.gradle.internal.component.VariantCreationConfig
 import com.android.build.gradle.internal.dependency.VariantDependencies
@@ -121,6 +122,8 @@ abstract class AndroidLintTask : NonIncrementalTask() {
 
   @get:Input abstract val android: Property<Boolean>
 
+  @get:Input abstract val topLevelLintDsl: Property<Boolean>
+
   @get:Input abstract val fatalOnly: Property<Boolean>
 
   @get:Input abstract val autoFix: Property<Boolean>
@@ -203,7 +206,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     if (lintMode.get() == LintMode.UPDATE_BASELINE) {
       // Warn and return early if no baseline file is specified.
       if (baselineFile == null) {
-        logger.warn(getUpdateBaselineWarning(android.get()))
+        logger.warn(getUpdateBaselineWarning(topLevelLintDsl.getOrElse(!android.get())))
         return
       }
       if (baselineFile.isFile) {
@@ -227,6 +230,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
       parameters.arguments.set(generateCommandLineArguments())
       parameters.lintTool.set(lintTool)
       parameters.android.set(android)
+      parameters.topLevelLintDsl.set(topLevelLintDsl.getOrElse(!android.get()))
       parameters.fatalOnly.set(fatalOnly)
       parameters.lintFixBuildService.set(lintFixBuildService)
       parameters.returnValueOutputFile.set(returnValueOutputFile)
@@ -259,6 +263,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
       @get:Nested abstract val lintTool: Property<LintTool>
       abstract val arguments: ListProperty<String>
       abstract val android: Property<Boolean>
+      abstract val topLevelLintDsl: Property<Boolean>
       abstract val fatalOnly: Property<Boolean>
       // Build service to prevent multiple lint fix runs from happening concurrently.
       abstract val lintFixBuildService: Property<LintFixBuildService>
@@ -285,6 +290,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
           hasBaseline = parameters.hasBaseline.get(),
           useK2Uast = parameters.useK2Uast.get(),
           returnValueOutputFile = parameters.returnValueOutputFile.orNull?.asFile,
+          topLevelLintDsl = parameters.topLevelLintDsl.get(),
         )
     }
   }
@@ -634,6 +640,7 @@ abstract class AndroidLintTask : NonIncrementalTask() {
         lintMode,
         creationConfig.global.lintOptions,
         creationConfig.global.compileOptions.targetCompatibility,
+        topLevelLintDsl = creationConfig is KmpComponentCreationConfig,
       )
       task.lintRuleJars.from(creationConfig.global.localCustomLintChecks)
       task.lintRuleJars.from(
@@ -944,10 +951,12 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     lintMode: LintMode,
     lintOptions: Lint? = null,
     projectTargetCompatibility: JavaVersion? = null,
+    topLevelLintDsl: Boolean = !isAndroid,
   ) {
     val buildServiceRegistry = project.gradle.sharedServices
     this.androidGradlePluginVersion.setDisallowChanges(Version.ANDROID_GRADLE_PLUGIN_VERSION)
     this.android.setDisallowChanges(isAndroid)
+    this.topLevelLintDsl.setDisallowChanges(topLevelLintDsl)
     if (isAndroid) {
       val sdkComponentsBuildService = getBuildService(buildServiceRegistry, SdkComponentsBuildService::class.java)
       this.androidSdkHome.set(sdkComponentsBuildService.flatMap { it.sdkDirectoryProvider }.map { it.asFile.absolutePath })
@@ -1126,15 +1135,13 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     private const val LINT_FIX_UP_TO_DATE_MESSAGE = "Lint fix task potentially modifies sources so cannot be up-to-date"
 
     @VisibleForTesting
-    internal fun getUpdateBaselineWarning(android: Boolean): String {
+    internal fun getUpdateBaselineWarning(topLevelLintDsl: Boolean): String {
       val example =
-        if (android) {
+        if (topLevelLintDsl) {
           """
           ```
-          android {
-              lint {
-                  baseline = file("lint-baseline.xml")
-              }
+          lint {
+              baseline = file("lint-baseline.xml")
           }
           ```
           """
@@ -1142,8 +1149,10 @@ abstract class AndroidLintTask : NonIncrementalTask() {
         } else {
           """
           ```
-          lint {
-              baseline = file("lint-baseline.xml")
+          android {
+              lint {
+                  baseline = file("lint-baseline.xml")
+              }
           }
           ```
           """

@@ -1880,6 +1880,50 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     )
   }
 
+  @Test
+  fun `test kmp android lint error and updateLintBaseline hints recommend top-level lint block`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    val updateResult = getExecutor().run(":kmpFirstLib:updateLintBaselineAndroidMain")
+    updateResult.assertOutputContains(
+      """
+      No baseline file is specified, so no baseline file will be created.
+
+      Please specify a baseline file in the build.gradle file like so:
+
+      ```
+      lint {
+          baseline = file("lint-baseline.xml")
+      }
+      ```
+      """
+        .trimIndent()
+    )
+
+    TestFileUtils.searchAndReplace(
+      project.getSubproject("kmpFirstLib").ktsBuildFile,
+      "abortOnError = false",
+      "abortOnError = true",
+    )
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+
+    val failureResult = getExecutor().expectFailure().run(":kmpFirstLib:lintAndroidMain")
+    failureResult.assertErrorContains(
+      """
+      Lint found errors in the project; aborting build.
+
+      Fix the issues identified by lint, or create a baseline to see only new errors.
+      To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+      ```
+      lint {
+          baseline = file("lint-baseline.xml")
+      }
+      ```
+      For more details, see https://developer.android.com/studio/write/lint#snapshot
+      """
+        .trimIndent()
+    )
+  }
+
   private fun removeLintPluginFromKmpFirstLib() {
     val buildFile = project.getSubproject("kmpFirstLib").ktsBuildFile
     replaceRegex(buildFile, Regex("""[ \t]*id\("com\.android\.lint"\)\r?\n?"""), "")

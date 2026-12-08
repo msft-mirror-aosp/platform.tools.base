@@ -692,6 +692,8 @@ class AndroidLintInputsTest {
       uastReferenceKotlinCompileTaskName = "compileKotlin",
     )
 
+    assertThat(task.android.get()).isFalse()
+    assertThat(task.topLevelLintDsl.get()).isTrue()
     assertThat(project.configurations.names.filter { it.endsWith("LintChecksClasspath") }).isEmpty()
     assertThrows(IllegalStateException::class.java) { task.mainDependencyLintModels.from(project.files()) }
     assertThrows(IllegalStateException::class.java) { task.dependencyPartialResults.from(project.files()) }

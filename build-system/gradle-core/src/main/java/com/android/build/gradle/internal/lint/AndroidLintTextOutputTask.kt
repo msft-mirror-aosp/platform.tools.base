@@ -19,6 +19,7 @@ package com.android.build.gradle.internal.lint
 import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.dsl.Lint
 import com.android.build.gradle.internal.component.ComponentCreationConfig
+import com.android.build.gradle.internal.component.KmpComponentCreationConfig
 import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.ERRNO_CREATED_BASELINE
 import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.ERRNO_ERRORS
 import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.maybeThrowException
@@ -70,6 +71,8 @@ abstract class AndroidLintTextOutputTask : NonIncrementalTask() {
 
   @get:Input abstract val android: Property<Boolean>
 
+  @get:Input abstract val topLevelLintDsl: Property<Boolean>
+
   @get:Input abstract val abortOnError: Property<Boolean>
 
   @get:Input abstract val hasBaseline: Property<Boolean>
@@ -117,6 +120,7 @@ abstract class AndroidLintTextOutputTask : NonIncrementalTask() {
           lintMode = LintMode.REPORTING,
           abbreviatedLintOutput,
           hasBaseline.get(),
+          topLevelLintDsl.getOrElse(!android.get()),
         )
       }
     }
@@ -218,6 +222,7 @@ abstract class AndroidLintTextOutputTask : NonIncrementalTask() {
       task.group = JavaBasePlugin.VERIFICATION_GROUP
       task.description = "Print text output from the corresponding lint report task"
       task.android.setDisallowChanges(true)
+      task.topLevelLintDsl.setDisallowChanges(creationConfig is KmpComponentCreationConfig)
       task.outputs.upToDateWhen { false }
     }
   }
@@ -258,6 +263,7 @@ abstract class AndroidLintTextOutputTask : NonIncrementalTask() {
     group = JavaBasePlugin.VERIFICATION_GROUP
     description = "Print text output from the corresponding lint report task"
     android.setDisallowChanges(false)
+    topLevelLintDsl.setDisallowChanges(true)
     variantName = ""
     val textReportArtifactType =
       when {

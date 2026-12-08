@@ -17,6 +17,8 @@
 package com.android.build.gradle.internal.tasks
 
 import com.android.build.api.artifact.impl.ArtifactsImpl
+import com.android.build.gradle.internal.component.ComponentCreationConfig
+import com.android.build.gradle.internal.component.KmpCreationConfig
 import com.android.build.gradle.internal.dsl.LintImpl
 import com.android.build.gradle.internal.fixtures.FakeGradleWorkExecutor
 import com.android.build.gradle.internal.fixtures.FakeLogger
@@ -27,9 +29,11 @@ import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.ER
 import com.android.build.gradle.internal.lint.AndroidLintWorkAction.Companion.ERRNO_ERRORS
 import com.android.build.gradle.internal.profile.NoOpAnalyticsService
 import com.android.build.gradle.internal.scope.InternalArtifactType
+import com.android.build.gradle.internal.scope.MutableTaskContainer
 import com.android.build.gradle.internal.services.createDslServices
 import com.android.build.gradle.internal.services.createProjectServices
 import com.android.build.gradle.internal.services.createTaskCreationServices
+import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.google.common.truth.Truth.assertThat
 import java.lang.RuntimeException
 import javax.inject.Inject
@@ -42,6 +46,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 
 /** Unit tests for [AndroidLintTextOutputTask]. */
 class AndroidLintTextOutputTaskTest {
@@ -151,14 +157,28 @@ class AndroidLintTextOutputTaskTest {
     task.android.set(true)
     task.abortOnError.set(true)
     task.hasBaseline.set(false)
-    try {
-      task.taskAction()
-      fail("expected RuntimeException")
-    } catch (e: RuntimeException) {
-      assertThat(e.message).contains("Lint found errors in the project")
-      assertThat(e.message).contains("android {")
-      assertThat(e.message).contains("Foo")
-    }
+    val e = assertFailsWith<RuntimeException> { task.taskAction() }
+    assertThat(e)
+      .hasMessageThat()
+      .isEqualTo(
+        """
+        Lint found errors in the project; aborting build.
+
+        Fix the issues identified by lint, or create a baseline to see only new errors.
+        To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+        ```
+        android {
+            lint {
+                baseline = file("lint-baseline.xml")
+            }
+        }
+        ```
+        For more details, see https://developer.android.com/studio/write/lint#snapshot
+
+        Foo
+        """
+          .trimIndent()
+      )
     assertThat((task as TaskForTest).testLogger.lifeCycles).contains("Foo")
     assertThat((task as TaskForTest).testLogger.errors).isEmpty()
   }
@@ -172,14 +192,60 @@ class AndroidLintTextOutputTaskTest {
     task.android.set(false)
     task.abortOnError.set(true)
     task.hasBaseline.set(false)
-    try {
-      task.taskAction()
-      fail("expected RuntimeException")
-    } catch (e: RuntimeException) {
-      assertThat(e.message).contains("Lint found errors in the project")
-      assertThat(e.message).doesNotContain("android {")
-      assertThat(e.message).contains("Foo")
-    }
+    val e = assertFailsWith<RuntimeException> { task.taskAction() }
+    assertThat(e)
+      .hasMessageThat()
+      .isEqualTo(
+        """
+        Lint found errors in the project; aborting build.
+
+        Fix the issues identified by lint, or create a baseline to see only new errors.
+        To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+        ```
+        lint {
+            baseline = file("lint-baseline.xml")
+        }
+        ```
+        For more details, see https://developer.android.com/studio/write/lint#snapshot
+
+        Foo
+        """
+          .trimIndent()
+      )
+    assertThat((task as TaskForTest).testLogger.lifeCycles).contains("Foo")
+    assertThat((task as TaskForTest).testLogger.errors).isEmpty()
+  }
+
+  @Test
+  fun testKmpAndroidFailure() {
+    task.textReportInputFile.set(temporaryFolder.newFile().also { it.writeText("Foo") })
+    task.returnValueInputFile.set(temporaryFolder.newFile().also { it.writeText("$ERRNO_ERRORS") })
+    task.outputStream.set(AndroidLintTextOutputTask.OutputStream.STDOUT)
+    task.fatalOnly.set(false)
+    task.android.set(true)
+    task.topLevelLintDsl.set(true)
+    task.abortOnError.set(true)
+    task.hasBaseline.set(false)
+    val e = assertFailsWith<RuntimeException> { task.taskAction() }
+    assertThat(e)
+      .hasMessageThat()
+      .isEqualTo(
+        """
+        Lint found errors in the project; aborting build.
+
+        Fix the issues identified by lint, or create a baseline to see only new errors.
+        To create a baseline, run `gradlew updateLintBaseline` after adding the following to the module's build.gradle file:
+        ```
+        lint {
+            baseline = file("lint-baseline.xml")
+        }
+        ```
+        For more details, see https://developer.android.com/studio/write/lint#snapshot
+
+        Foo
+        """
+          .trimIndent()
+      )
     assertThat((task as TaskForTest).testLogger.lifeCycles).contains("Foo")
     assertThat((task as TaskForTest).testLogger.errors).isEmpty()
   }
@@ -452,6 +518,8 @@ class AndroidLintTextOutputTaskTest {
       assertThat(consumer.returnValueInputFile.get().asFile).isEqualTo(artifacts.get(retArt).get().asFile)
       assertThat(consumer.returnValueInputFile.get().asFile.name).isEqualTo("${prefix}return-value.txt")
       assertThat(consumer.fatalOnly.get()).isEqualTo(fatalOnly)
+      assertThat(consumer.android.get()).isFalse()
+      assertThat(consumer.topLevelLintDsl.get()).isTrue()
     }
 
     verify("localRep", "lintJvm", InternalArtifactType.LINT_INTERMEDIATE_TEXT_REPORT, InternalArtifactType.LINT_RETURN_VALUE)
@@ -477,5 +545,37 @@ class AndroidLintTextOutputTaskTest {
         invalid.configureForStandalone(taskServices, artifacts, lintOptions, fatalOnly = true, isAggregated = true)
       }
     assertThat(e).hasMessageThat().isEqualTo("fatalOnly and isAggregated cannot both be true")
+  }
+
+  @Test
+  fun testSingleVariantCreationActionSetsTopLevelLintDsl() {
+    val project = ProjectBuilder.builder().withProjectDir(temporaryFolder.newFolder()).build()
+    NoOpAnalyticsService.RegistrationAction(project).execute()
+    val services = createProjectServices(project = project)
+    val taskServices = createTaskCreationServices(projectServices = services)
+    val dslServices = createDslServices(projectServices = services)
+    val lintOptions = dslServices.newDecoratedInstance(LintImpl::class.java, dslServices)
+    val global = mock<GlobalTaskCreationConfig>().apply { whenever(this.lintOptions).thenReturn(lintOptions) }
+    val preBuild = project.tasks.register("preBuild")
+    val taskContainer = MutableTaskContainer().apply { preBuildTask = preBuild }
+
+    fun configureTask(component: ComponentCreationConfig, variantName: String): AndroidLintTextOutputTask {
+      whenever(component.name).thenReturn(variantName)
+      whenever(component.computeTaskNameInternal("lint")).thenReturn("lint$variantName")
+      whenever(component.taskContainer).thenReturn(taskContainer)
+      whenever(component.artifacts).thenReturn(ArtifactsImpl(project, variantName))
+      whenever(component.global).thenReturn(global)
+      whenever(component.services).thenReturn(taskServices)
+      val action = AndroidLintTextOutputTask.SingleVariantCreationAction(component)
+      return project.tasks.register(action.name, AndroidLintTextOutputTask::class.java).get().also { action.configure(it) }
+    }
+
+    val androidTask = configureTask(mock<ComponentCreationConfig>(), "debug")
+    assertThat(androidTask.android.get()).isTrue()
+    assertThat(androidTask.topLevelLintDsl.get()).isFalse()
+
+    val kmpTask = configureTask(mock<KmpCreationConfig>(), "androidMain")
+    assertThat(kmpTask.android.get()).isTrue()
+    assertThat(kmpTask.topLevelLintDsl.get()).isTrue()
   }
 }
