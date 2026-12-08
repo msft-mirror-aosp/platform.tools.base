@@ -151,11 +151,10 @@ public class SeparateTestModuleTest {
 
     @Test
     public void
-            checkTestResultsCollectionTask_dependsOn_connectedAndroidTestTask_withReportAggregationEnabled()
+            checkTestAllSuitesTask_dependsOn_connectedAndroidTestTask_withReportAggregationEnabled()
                     throws Exception {
-        // Verify that the testResultsCollectionDebug task is registered and correctly
-        // establishes a task dependency on connectedDebugAndroidTest (via ANDROID_TEST_RESULTS)
-        // when report aggregation is enabled.
+        // Verify that the testAllSuites task is registered and directly depends on
+        // connectedDebugAndroidTest (via ANDROID_TEST_RESULTS) when report aggregation is enabled.
         TestFileUtils.appendToFile(
                 project.getSubproject("test").getBuildFile(),
                 "\n"
@@ -165,25 +164,24 @@ public class SeparateTestModuleTest {
         GradleBuildResult result =
                 project.executor()
                         .with(BooleanOption.REPORT_AGGREGATION_SUPPORT, true)
-                        .run(":test:testResultsCollectionDebug");
+                        .run(":test:testAllSuites");
 
         result.assertTask(":test:connectedDebugAndroidTest").wasSkipped();
-        result.assertTask(":test:testResultsCollectionDebug").didWork();
+        result.assertTask(":test:testAllSuites").didWork();
     }
 
     @Test
-    public void checkTestResultsCollectionTask_isNotRegistered_withReportAggregationDisabled()
+    public void checkTestAllSuitesTask_isNotRegistered_withReportAggregationDisabled()
             throws Exception {
-        // Verify that the testResultsCollectionDebug task is NOT registered when report
-        // aggregation is disabled.
+        // Verify that the testAllSuites task is NOT registered when report aggregation is disabled.
         GradleBuildResult result =
                 project.executor()
                         .with(BooleanOption.REPORT_AGGREGATION_SUPPORT, false)
                         .expectFailure()
-                        .run(":test:testResultsCollectionDebug");
+                        .run(":test:testAllSuites");
 
         ScannerSubject.assertThat(result.getStderr())
-                .contains("task 'testResultsCollectionDebug' not found in project ':test'");
+                .contains("task 'testAllSuites' not found in project ':test'");
     }
 
     @Test

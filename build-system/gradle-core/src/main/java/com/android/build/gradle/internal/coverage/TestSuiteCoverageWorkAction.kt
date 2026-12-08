@@ -165,7 +165,11 @@ private val RUN_AS_NOT_DEBUGGABLE_REGEX =
  * Empty (0-byte) `.exec` files written by the host JVM JaCoCo agent when no classes executed are accepted by `ExecFileLoader`, whereas any
  * non-empty file must begin with the 5-byte JaCoCo execution data header.
  */
-internal fun filterValidJacocoCoverageFiles(files: Collection<File>, onWarning: (String) -> Unit): List<File> {
+internal fun filterValidJacocoCoverageFiles(
+  files: Collection<File>,
+  onWarning: (String) -> Unit,
+  deleteInvalidFiles: Boolean = true,
+): List<File> {
   val valid = mutableListOf<File>()
   for (file in files) {
     if (!file.isFile) continue
@@ -181,7 +185,9 @@ internal fun filterValidJacocoCoverageFiles(files: Collection<File>, onWarning: 
     } else {
       onWarning("Ignoring invalid JaCoCo coverage file: ${file.absolutePath}")
     }
-    file.delete()
+    if (deleteInvalidFiles) {
+      file.delete()
+    }
   }
   return valid
 }

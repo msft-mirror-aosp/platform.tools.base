@@ -26,7 +26,6 @@ import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.LibraryCreationConfig
 import com.android.build.gradle.internal.component.TestComponentCreationConfig
 import com.android.build.gradle.internal.component.TestFixturesCreationConfig
-import com.android.build.gradle.internal.coverage.tasks.TestReportCreationConfigImpl
 import com.android.build.gradle.internal.dependency.ConfigurationVariantMapping
 import com.android.build.gradle.internal.dsl.ModulePropertyKey
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.PublishedConfigType
@@ -54,7 +53,6 @@ import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.android.build.gradle.internal.tasks.factory.TaskManagerConfig
 import com.android.build.gradle.internal.tasks.factory.TaskProviderCallback
 import com.android.build.gradle.internal.test.tasks.TestReportTask
-import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask
 import com.android.build.gradle.internal.variant.ComponentInfo
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.tasks.BundleAar.LibraryCreationAction
@@ -244,18 +242,17 @@ class LibraryTaskManager(
     createBundleTask(libraryVariant)
   }
 
-  override fun registerTestAndCodeCoverageCollectionTasks(variantInfo: ComponentInfo<LibraryVariantBuilder, LibraryCreationConfig>) {
-    super.registerTestAndCodeCoverageCollectionTasks(variantInfo)
-    if (isReportAggregationEnabled && (variantInfo.variant.publishInfo?.components?.isNotEmpty() ?: false)) {
-      val testReportCreationConfig = TestReportCreationConfigImpl(variantInfo.variant, testComponents)
-      taskFactory.register(TestResultsCollectionTask.AggregatedTestResultsCollectionCreationAction(testReportCreationConfig))
-    }
-  }
-
   override fun registerTestAndCodeCoverageReportTasks() {
     super.registerTestAndCodeCoverageReportTasks()
-    if (isReportAggregationEnabled && variants.any { it.variant.publishInfo?.components?.isNotEmpty() ?: false }) {
-      taskFactory.register(TestReportTask.AggregatedTestReportCreationAction(globalConfig))
+    val publishedVariants = variantPropertiesList.filter { it.publishInfo?.components?.isNotEmpty() ?: false }
+    if (isReportAggregationEnabled && publishedVariants.isNotEmpty()) {
+      taskFactory.register(
+        TestReportTask.AggregatedTestReportCreationAction(
+          creationConfig = globalConfig,
+          localVariants = publishedVariants,
+          dependencyVariants = publishedVariants,
+        )
+      )
     }
   }
 

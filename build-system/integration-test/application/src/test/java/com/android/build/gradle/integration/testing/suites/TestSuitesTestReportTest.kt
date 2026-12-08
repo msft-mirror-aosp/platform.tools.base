@@ -118,13 +118,6 @@ class TestSuitesTestReportTest {
   fun testSingleModuleReporting() {
     val build = rule.build
     build.executor.run(":app:testAllSuites")
-    val collectedDir =
-      build.androidApplication().intermediatesDir.resolve("project_level_test_results/global/testResultsCollectionDebug").toFile()
-    assertThat(collectedDir.isDirectory).isTrue()
-    val collectedFiles = collectedDir.listFiles().orEmpty().filter { it.isFile }
-    val xmlFiles = collectedFiles.filter { it.extension == "xml" }
-    assertThat(xmlFiles.size).isEqualTo(2)
-    assertThat(collectedFiles.filter { it.extension == "json" }).isEmpty()
 
     val dataJsFile = build.androidApplication().buildDir.resolve("reports/testAllSuites/test-report/data.js").toFile()
     assertThat(dataJsFile.isFile).isTrue()
@@ -237,14 +230,6 @@ class TestSuitesTestReportTest {
 
     build.executor.run(":app:testAllSuitesWithDependencies")
 
-    val collectedDir =
-      build.androidApplication().intermediatesDir.resolve("all_project_test_results/global/aggregatedTestResultsCollectionDebug").toFile()
-    assertThat(collectedDir.isDirectory).isTrue()
-    val collectedFiles = collectedDir.listFiles().orEmpty().filter { it.isFile }
-    val xmlFiles = collectedFiles.filter { it.extension == "xml" }
-    assertThat(xmlFiles.size).isEqualTo(4)
-    assertThat(collectedFiles.filter { it.extension == "json" }).isEmpty()
-
     val dataJsFile = build.androidApplication().buildDir.resolve("reports/testAllSuitesWithDependencies/test-report/data.js").toFile()
     assertThat(dataJsFile.isFile).isTrue()
     val reportJson =
@@ -286,16 +271,12 @@ class TestSuitesTestReportTest {
     // Running testAllSuites should only execute test tasks, excluding update tasks.
     build.executor.run(":app:testAllSuites")
 
-    val testResultsXmlFiles =
-      build
-        .androidApplication()
-        .intermediatesDir
-        .resolve("project_level_test_results/global/testResultsCollectionDebug")
-        .toFile()
-        .listFiles()
-        ?.filter { it.isFile && it.extension == "xml" } ?: emptyList()
-    // 2 from 'first' (t1, t2) + 1 from 'withUpdate' (t1) = 3 test results
-    assertThat(testResultsXmlFiles.size).isEqualTo(3)
+    // 2 from 'first' (t1, t2) + 1 from 'withUpdate' (t1) = 3 test targets reported
+    val dataJsFile = build.androidApplication().buildDir.resolve("reports/testAllSuites/test-report/data.js").toFile()
+    assertThat(dataJsFile.isFile).isTrue()
+    val reportJson =
+      JsonParser.parseString(dataJsFile.readText().removePrefix("const TEST_DATA_SOURCE = ").trim().removeSuffix(";")).asJsonObject
+    assertThat(reportJson.getAsJsonArray("suiteEnvironments").size()).isEqualTo(3)
 
     // Update tasks should not be executed by testAllSuites, so TEST_SUITE_UPDATE_RESULTS directory does not exist yet.
     val updateResultsDir =
@@ -322,7 +303,6 @@ class TestSuitesTestReportTest {
     var result = build.executor.withArgument("--continue").expectFailure().run(":app:testAllSuites")
 
     assertThat(result.failedTasks).containsExactly(":app:testDebugListedT1TestSuite", ":app:testAllSuites")
-    assertThat(result.didWorkTasks).contains(":app:testResultsCollectionDebug")
     result.assertErrorContains("reports/testAllSuites/test-report/index.html")
     assertThat(build.collectedTestClasses()).containsExactly("com.example.FailingTest", "com.example.PassingTest")
 
@@ -464,8 +444,8 @@ class TestSuitesTestReportTest {
 
     build.executor.run(":app:testAllSuites")
 
-    // The JaCoCo data of the host tests is in the coverage directory that the test task publishes, where testResultsCollectionDebug reads
-    // the coverage data of the test suites.
+    // The JaCoCo data of the host tests is in the coverage directory that the test task publishes, where testAllSuites reads
+    // the coverage data of the test suites directly.
     val app = build.androidApplication()
     val taskName = "testDebugHostCoverageSuiteT1TestSuite"
     PathSubject.assertThat(
@@ -475,10 +455,6 @@ class TestSuitesTestReportTest {
       )
       .isFile()
     PathSubject.assertThat(app.buildDir.resolve("jacoco/$taskName.exec")).doesNotExist()
-    PathSubject.assertThat(
-        app.intermediatesDir.resolve("code_coverage_data/global/testResultsCollectionDebug/debugAppHostCoverageSuiteXmlReport.xml")
-      )
-      .isFile()
 
     val report =
       parseReportJs<TestCoverageReport>(app.buildDir.resolve("reports/testAllSuites/coverage-report/data/report-data.js").toFile())
@@ -597,11 +573,6 @@ class TestSuitesTestReportTest {
     assertThat(t2SourceReport.lineInstructionCoverage("return base + 2;", "debug", suiteName).covered).isGreaterThan(0)
     assertThat(t2SourceReport.lineInstructionCoverage("return base - 3;", "debug", suiteName).covered).isEqualTo(0)
     assertThat(t2SourceReport.lineInstructionCoverage("return base * 4;", "debug", suiteName).covered).isGreaterThan(0)
-
-    // testResultsCollectionDebug emits a single unified XML report per suite (no _1.xml duplicate).
-    val collectedCoverageDir = app.intermediatesDir.resolve("code_coverage_data/global/testResultsCollectionDebug")
-    assertThat(collectedCoverageDir.listDirectoryEntries().map { it.name })
-      .containsExactly("debugAppMultiTargetCoverageSuiteXmlReport.xml", "debugAppAggregatedXmlReport.xml")
 
     // Unified testAllSuites report reflects the exact union across targets without doubling totals or duplicating variants.
     val allSuitesCoverageDir = app.buildDir.resolve("reports/testAllSuites/coverage-report")
@@ -1058,13 +1029,24 @@ class TestSuitesTestReportTest {
     return variantDetails.testSuiteCoverages.single { it.testSuiteName == testSuiteName }.variantCoverage.instruction
   }
 
-  /** Returns the `com.example` test classes whose results are collected for the testAllSuites report. */
-  private fun GradleBuild.collectedTestClasses(): List<String> =
-    androidApplication()
-      .intermediatesDir
-      .resolve("project_level_test_results/global/testResultsCollectionDebug")
-      .listDirectoryEntries("TEST-com.example.*.xml")
-      .map { it.name.removePrefix("TEST-").substringBefore('_') }
+  /** Returns the `com.example` test classes reported in the testAllSuites report. */
+  private fun GradleBuild.collectedTestClasses(): List<String> {
+    val dataJsFile = androidApplication().buildDir.resolve("reports/testAllSuites/test-report/data.js").toFile()
+    val reportJson =
+      JsonParser.parseString(dataJsFile.readText().removePrefix("const TEST_DATA_SOURCE = ").trim().removeSuffix(";")).asJsonObject
+    return reportJson
+      .getAsJsonArray("modules")
+      .flatMap { it.asJsonObject.getAsJsonArray("packages") }
+      .flatMap { pkgElem ->
+        val pkg = pkgElem.asJsonObject
+        val pkgName = pkg.get("name").asString
+        pkg.getAsJsonArray("classes").map { cls ->
+          val clsName = cls.asJsonObject.get("name").asString
+          if (pkgName.isEmpty()) clsName else "$pkgName.$clsName"
+        }
+      }
+      .filter { it.startsWith("com.example.") }
+  }
 
   // --- Data classes for parsing JSON from report files ---
 

@@ -45,7 +45,6 @@ import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.android.build.gradle.internal.tasks.factory.TaskManagerConfig
 import com.android.build.gradle.internal.test.tasks.CoverageMetadataTask
 import com.android.build.gradle.internal.test.tasks.TestReportTask
-import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask
 import com.android.build.gradle.internal.utils.ANDROID_BUILT_IN_KAPT_PLUGIN_ID
 import com.android.build.gradle.internal.utils.ANDROID_BUILT_IN_KOTLIN_PLUGIN_ID
 import com.android.build.gradle.internal.utils.KOTLIN_KAPT_PLUGIN_ID
@@ -130,8 +129,6 @@ abstract class VariantTaskManager<VariantBuilderT : VariantBuilder, VariantT : V
 
     checkMultidexDependency()
 
-    registerTestAndCodeCoverageReportTasks()
-
     // Create tasks for all variants (main, testFixtures and tests)
     for (variantInfo: ComponentInfo<VariantBuilderT, VariantT> in variants) {
       createTasksForVariant(variantInfo)
@@ -147,6 +144,7 @@ abstract class VariantTaskManager<VariantBuilderT : VariantBuilder, VariantT : V
       createTasksForTest(testComponent)
     }
     registerJacocoClasspathTasks()
+    registerTestAndCodeCoverageReportTasks()
     createTopLevelTasks(componentType, variantModel)
   }
 
@@ -655,17 +653,14 @@ abstract class VariantTaskManager<VariantBuilderT : VariantBuilder, VariantT : V
   /** Register report tasks for test results and code coverage reporting */
   protected open fun registerTestAndCodeCoverageReportTasks() {
     if (isReportAggregationEnabled) {
-      taskFactory.register(TestReportTask.TestReportCreationAction(globalConfig))
+      taskFactory.register(TestReportTask.TestReportCreationAction(globalConfig, variantPropertiesList))
     }
   }
 
-  /** Register test data collection tasks for test results and code coverage reporting */
+  /** Register per-variant coverage class and metadata tasks for test reporting and publication */
   protected open fun registerTestAndCodeCoverageCollectionTasks(variantInfo: ComponentInfo<VariantBuilderT, VariantT>) {
     if (isReportAggregationEnabled) {
       val testReportCreationConfig = TestReportCreationConfigImpl(variantInfo.variant, testComponents)
-      taskFactory.register(TestResultsCollectionTask.TestResultsCollectionCreationAction(testReportCreationConfig))
-      // What the consumers that compute code coverage from the published coverage data of the test tasks need. Nothing in the module
-      // depends on these tasks: they only run for the consumers of what they publish (see TestSuitePublishing.kt).
       taskFactory.register(BundleLibraryClassesDir.CoverageClassesCreationAction(variantInfo.variant))
       taskFactory.register(CoverageMetadataTask.CreationAction(testReportCreationConfig))
     }

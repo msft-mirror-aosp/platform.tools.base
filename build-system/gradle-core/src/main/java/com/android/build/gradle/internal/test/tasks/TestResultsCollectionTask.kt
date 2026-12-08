@@ -86,6 +86,7 @@ import org.gradle.workers.WorkAction
 import org.gradle.workers.WorkParameters
 import org.w3c.dom.Node
 
+@Deprecated("Replaced by generalized TestReportTask which consumes per-suite test results and coverage data directly.")
 @CacheableTask
 @BuildAnalyzer(primaryTaskCategory = TaskCategory.TEST)
 abstract class TestResultsCollectionTask : NonIncrementalTask() {

@@ -18,7 +18,6 @@ package com.android.build.gradle.internal
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.TestVariantBuilder
 import com.android.build.gradle.internal.component.*
-import com.android.build.gradle.internal.coverage.tasks.TestReportCreationConfigImpl
 import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
 import com.android.build.gradle.internal.tasks.DeviceSerialTestTask
 import com.android.build.gradle.internal.tasks.SigningConfigVersionsWriterTask
@@ -27,8 +26,6 @@ import com.android.build.gradle.internal.tasks.factory.GlobalTaskCreationConfig
 import com.android.build.gradle.internal.tasks.factory.TaskManagerConfig
 import com.android.build.gradle.internal.tasks.factory.dependsOn
 import com.android.build.gradle.internal.test.SeparateTestModuleTestData
-import com.android.build.gradle.internal.test.tasks.TestReportTask
-import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask
 import com.android.build.gradle.internal.variant.ComponentInfo
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.tasks.CheckTestedAppObfuscation
@@ -134,16 +131,7 @@ class TestApplicationTaskManager(
     return taskFactory.register(ProcessTestManifest.CreationAction(taskConfig))
   }
 
-  override fun registerTestAndCodeCoverageReportTasks() {
-    if (isReportAggregationEnabled) {
-      taskFactory.register(TestReportTask.TestReportCreationAction(globalConfig))
-    }
-  }
-
   override fun registerTestAndCodeCoverageCollectionTasks(variantInfo: ComponentInfo<TestVariantBuilder, TestVariantCreationConfig>) {
-    if (isReportAggregationEnabled) {
-      val testReportCreationConfig = TestReportCreationConfigImpl(variantInfo.variant, emptyList())
-      taskFactory.register(TestResultsCollectionTask.TestResultsCollectionCreationAction(testReportCreationConfig))
-    }
+    // Standalone test modules have no production classes of their own to collect coverage classes for.
   }
 }

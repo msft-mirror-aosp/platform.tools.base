@@ -42,7 +42,7 @@ import com.android.build.gradle.internal.dsl.BuildType;
 import com.android.build.gradle.internal.fixture.TestConstants;
 import com.android.build.gradle.internal.fixture.TestProjects;
 import com.android.build.gradle.internal.packaging.GradleKeystoreHelper;
-import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask;
+import com.android.build.gradle.internal.test.tasks.TestReportTask;
 import com.android.build.gradle.internal.variant.ComponentInfo;
 import com.android.build.gradle.internal.variant.VariantInputModel;
 import com.android.build.gradle.options.BooleanOption;
@@ -763,10 +763,9 @@ public class AppPluginInternalTest {
                             .getAsFile());
         }
 
-        TestResultsCollectionTask collectionTask =
-                (TestResultsCollectionTask)
-                        testProject.getTasks().getByName("testResultsCollectionDebug");
-        assertThat(collectionTask.getTestSuiteCoverageData().getFiles())
+        TestReportTask testReportTask =
+                (TestReportTask) testProject.getTasks().getByName("testAllSuites");
+        assertThat(testReportTask.getCoverageData().getFiles())
                 .containsAtLeastElementsIn(expectedCoverageDirs);
 
         if (deviceNames.length == 1) {

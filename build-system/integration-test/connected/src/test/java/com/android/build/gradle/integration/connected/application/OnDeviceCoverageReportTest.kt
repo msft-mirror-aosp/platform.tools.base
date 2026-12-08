@@ -440,20 +440,12 @@ class OnDeviceCoverageReportTest(val runWithBuiltInPlatform: Boolean) {
       assertThat(target.classInstructions).isEqualTo(target.lineInstructions)
     }
 
-    // The test suite has a single XML report, of what the two targets cover together.
-    val collectedReports = appBuildDir.resolve("intermediates/code_coverage_data/global/testResultsCollectionDebug")
-    assertThat(collectedReports.list()?.filter { "DeviceSuite" in it }).containsExactly("debugAppDeviceSuiteXmlReport.xml")
-    val suite = AppKotlinClassCoverage(collectedReports.resolve("debugAppDeviceSuiteXmlReport.xml"))
-    assertThat(suite.coveredLines).containsAtLeast(addLine, subtractLine)
-    assertThat(suite.classInstructions.covered).isGreaterThan(maxOf(t1.classInstructions.covered, t2.classInstructions.covered))
-    assertThat(suite.classInstructions.total).isEqualTo(t1.classInstructions.total)
-    // The counters of the class are those of its lines, as in the report of a single run that takes both branches.
-    assertThat(suite.classInstructions).isEqualTo(suite.lineInstructions)
-
-    // The coverage report of testAllSuites shows the same for the test suite.
+    // The coverage report of testAllSuites combines what the two targets cover together into a single suite entry.
     val appReport = coverageReport(":app", "testAllSuites").modules.single { it.name == ":app" }
     val appKotlinClass = appReport.packages.flatMap { it.classes }.single { it.name == "AppKotlinClass" }
-    assertThat(appKotlinClass.instructions(DEVICE_SUITE)).isEqualTo(suite.classInstructions)
+    val suiteInstructions = appKotlinClass.instructions(DEVICE_SUITE)
+    assertThat(suiteInstructions.covered).isGreaterThan(maxOf(t1.classInstructions.covered, t2.classInstructions.covered))
+    assertThat(suiteInstructions.total).isEqualTo(t1.classInstructions.total)
     val reportLines = sourceFileReport(":app", "testAllSuites", appReport, "AppKotlinClass").linesCoverages
     assertThat(reportLines.single { "return n1+n2" in it.lineText }.coveredInstructions(DEVICE_SUITE)).isGreaterThan(0)
     assertThat(reportLines.single { "return n1-n2" in it.lineText }.coveredInstructions(DEVICE_SUITE)).isGreaterThan(0)

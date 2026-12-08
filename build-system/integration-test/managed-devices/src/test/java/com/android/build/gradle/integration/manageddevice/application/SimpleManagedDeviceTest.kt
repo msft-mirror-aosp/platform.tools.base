@@ -14,7 +14,6 @@ import com.android.testutils.truth.PathSubject.assertThat
 import com.android.utils.FileUtils
 import com.google.common.truth.Truth
 import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.io.path.pathString
 import org.gradle.api.Project
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
@@ -22,7 +21,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import org.w3c.dom.Element
 
 @RunWith(Parameterized::class)
 class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
@@ -276,7 +274,6 @@ class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
         .run(":app:testAllSuites")
 
     Truth.assertThat(result.failedTasks).containsExactly(":app:device1DebugAndroidTest", ":app:testAllSuites")
-    Truth.assertThat(result.didWorkTasks).contains(":app:testResultsCollectionDebug")
     result.assertErrorContains("reports/testAllSuites/test-report/index.html")
 
     val reportDir = FileUtils.join(rule.build.androidApplication().buildDir.toFile(), "reports", "testAllSuites", "test-report")
@@ -333,7 +330,7 @@ class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
         .withArguments(listOf("-x", ":app:connectedDebugAndroidTest"))
         .run(":app:testAllSuites")
 
-    Truth.assertThat(result.didWorkTasks).containsAtLeast(":app:device1DebugAndroidTest", ":app:testResultsCollectionDebug")
+    Truth.assertThat(result.didWorkTasks).containsAtLeast(":app:device1DebugAndroidTest", ":app:testAllSuites")
 
     val appBuildDir = rule.build.androidApplication().buildDir.toFile()
     val metadataFile =
@@ -357,47 +354,6 @@ class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
     Truth.assertThat(metadataContent).contains("testTarget=device1")
     Truth.assertThat(metadataContent).contains("jacocoVersion=")
 
-    val coverageXmlDir = FileUtils.join(appBuildDir, "intermediates", "code_coverage_data", "global", "testResultsCollectionDebug")
-    val androidTestXml = File(coverageXmlDir, "debugAppAndroidTestXmlReport.xml")
-    val aggregatedXml = File(coverageXmlDir, "debugAppAggregatedXmlReport.xml")
-    assertThat(androidTestXml).exists()
-    assertThat(aggregatedXml).exists()
-    val docFactory =
-      DocumentBuilderFactory.newInstance().apply {
-        setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-      }
-    val docBuilder = docFactory.newDocumentBuilder()
-    for ((xmlFile, expectedSuiteName) in listOf(androidTestXml to "androidTest", aggregatedXml to "Aggregated")) {
-      val report = docBuilder.parse(xmlFile).documentElement
-      val properties =
-        report.getElementsByTagName("property").let { nodes ->
-          (0 until nodes.length).map { nodes.item(it) as Element }.associate { it.getAttribute("name") to it.getAttribute("value") }
-        }
-      Truth.assertThat(properties)
-        .containsExactlyEntriesIn(mapOf("modulePath" to ":app", "testedVariantName" to "debug", "testSuiteName" to expectedSuiteName))
-
-      val sampleClass =
-        report
-          .getElementsByTagName("class")
-          .let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
-          .single { it.getAttribute("name") == "com/example/android/kotlin/ManagedDeviceCoverageSample" }
-      val coveredMethod =
-        (0 until sampleClass.childNodes.length)
-          .mapNotNull { sampleClass.childNodes.item(it) as? Element }
-          .single { it.tagName == "method" && it.getAttribute("name") == "coveredMethod" && it.getAttribute("desc") == "()I" }
-      val counters =
-        (0 until coveredMethod.childNodes.length)
-          .mapNotNull { coveredMethod.childNodes.item(it) as? Element }
-          .filter { it.tagName == "counter" }
-          .associateBy { it.getAttribute("type") }
-      val methodCounter = counters.getValue("METHOD")
-      Truth.assertThat(methodCounter.getAttribute("covered")).isEqualTo("1")
-      Truth.assertThat(methodCounter.getAttribute("missed")).isEqualTo("0")
-      val instructionCounter = counters.getValue("INSTRUCTION")
-      Truth.assertThat(instructionCounter.getAttribute("covered").toInt()).isGreaterThan(0)
-      Truth.assertThat(instructionCounter.getAttribute("missed")).isEqualTo("0")
-    }
-
     val coverageReportDir = FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report")
     assertThat(File(coverageReportDir, "index.html")).exists()
     val reportDataJs = File(coverageReportDir, "data/report-data.js")
@@ -407,5 +363,22 @@ class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
     Truth.assertThat(reportDataContent).contains("\"name\":\"androidTest\"")
     Truth.assertThat(reportDataContent).contains("\"name\":\"Aggregated\"")
     Truth.assertThat(reportDataContent).contains("\"name\":\"ManagedDeviceCoverageSample\"")
+
+    val sourceReportFile =
+      File(coverageReportDir, "sourcefiles/app/src/main/java/com.example.android.kotlin/ManagedDeviceCoverageSample.kt.json.js")
+    assertThat(sourceReportFile).exists()
+    val sourceReportContent = sourceReportFile.readText()
+    Truth.assertThat(sourceReportContent).contains("fun coveredMethod(): Int")
+    val coveredMethodSlice = sourceReportContent.substringAfter("fun coveredMethod(): Int")
+    for (suiteName in listOf("androidTest", "Aggregated")) {
+      val match =
+        Regex("\"testSuiteName\":\"$suiteName\"[^\\[]*?\"instruction\":\\{[^}]*\"covered\":(\\d+)[^}]*\"total\":(\\d+)")
+          .find(coveredMethodSlice)
+      Truth.assertWithMessage("Expected $suiteName instruction coverage for coveredMethod in $sourceReportFile").that(match).isNotNull()
+      val covered = match!!.groupValues[1].toInt()
+      val total = match.groupValues[2].toInt()
+      Truth.assertThat(covered).isGreaterThan(0)
+      Truth.assertThat(covered).isEqualTo(total)
+    }
   }
 }

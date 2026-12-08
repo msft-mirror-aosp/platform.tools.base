@@ -28,6 +28,7 @@ import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST
 import com.android.testutils.truth.PathSubject
 import com.android.utils.FileUtils
 import com.google.common.truth.Truth
+import com.google.gson.Gson
 import java.io.File
 import kotlin.jvm.java
 import org.gradle.api.JavaVersion
@@ -45,7 +46,7 @@ import org.junit.platform.engine.UniqueId
 import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor
 import org.junit.rules.ExternalResource
 
-/** Integration test for code coverage collection in [com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask]. */
+/** Integration test for code coverage collection in [com.android.build.gradle.internal.test.tasks.TestReportTask]. */
 class CodeCoverageCollectionTest {
 
   companion object {
@@ -254,238 +255,138 @@ class CodeCoverageCollectionTest {
         }
       }
 
+  private val gson = Gson()
+
   @Test
   fun testCollectDebugCoverage() {
     val build = rule.build
-    build.executor.run(":app:testResultsCollectionDebug")
+    build.executor.run(":app:testAllSuites")
 
     val appBuildDir = build.androidApplication(":app").buildDir.toFile()
+    val reportDataJs = FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report", "data", "report-data.js")
+    PathSubject.assertThat(reportDataJs).exists()
 
-    val taskOutputDir = FileUtils.join(appBuildDir, "intermediates", "code_coverage_data", "global", "testResultsCollectionDebug")
-
-    PathSubject.assertThat(taskOutputDir).exists()
-    PathSubject.assertThat(taskOutputDir).isDirectory()
-
-    val xmlReports = taskOutputDir.listFiles().toList()
-
-    Truth.assertThat(xmlReports.size).isEqualTo(3)
-
-    val xmlReport1 = xmlReports.filter { it.name == "debugAppAggregatedXmlReport.xml" }
-    Truth.assertThat(xmlReport1.size).isEqualTo(1)
-    verifyReportName(xmlReport1.first(), "debugAppAggregated")
-    val aggregatedCoverageReportXml = xmlReport1.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyCoverageData(
-      aggregatedCoverageReportXml,
-      APP_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
-      APP_EXPECTED_MISSED_INSTRUCTION_AGGREGATED,
-      APP_EXPECTED_COVERED_BRANCH_AGGREGATED,
-      APP_EXPECTED_MISSED_BRANCH_AGGREGATED,
+    val report = parseCoverageReportJs(reportDataJs)
+    Truth.assertThat(report.modules.map { it.name }).containsExactly(":app")
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":app",
+      testSuiteName = "Aggregated",
+      variantName = "debug",
+      instructionCovered = APP_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
+      instructionTotal = APP_TOTAL_INSTRUCTION,
+      branchCovered = APP_EXPECTED_COVERED_BRANCH_AGGREGATED,
+      branchTotal = APP_TOTAL_BRANCH,
     )
-    verifyProperties(aggregatedCoverageReportXml, ":app", "Aggregated", "debug")
-    verifySources(aggregatedCoverageReportXml, "app")
-
-    val xmlReport2 = xmlReports.filter { it.name == "debugAppUnitTestXmlReport.xml" }
-    Truth.assertThat(xmlReport2.size).isEqualTo(1)
-    val unitTestCoverageReportXml = xmlReport2.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport2.first(), "debugAppUnitTest")
-    verifyCoverageData(
-      unitTestCoverageReportXml,
-      APP_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
-      APP_EXPECTED_MISSED_INSTRUCTION_UNIT_TEST,
-      APP_EXPECTED_COVERED_BRANCH_UNIT_TEST,
-      APP_EXPECTED_MISSED_BRANCH_UNIT_TEST,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":app",
+      testSuiteName = "UnitTest",
+      variantName = "debug",
+      instructionCovered = APP_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
+      instructionTotal = APP_TOTAL_INSTRUCTION,
+      branchCovered = APP_EXPECTED_COVERED_BRANCH_UNIT_TEST,
+      branchTotal = APP_TOTAL_BRANCH,
     )
-    verifyProperties(unitTestCoverageReportXml, ":app", "UnitTest", "debug")
-    verifySources(unitTestCoverageReportXml, "app")
-
-    val xmlReport3 = xmlReports.filter { it.name == "debugAppAndroidTestXmlReport.xml" }
-    Truth.assertThat(xmlReport3.size).isEqualTo(1)
-    val androidTestCoverageReportXml = xmlReport3.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport3.first(), "debugAppAndroidTest")
-    verifyCoverageData(
-      androidTestCoverageReportXml,
-      APP_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
-      APP_EXPECTED_MISSED_INSTRUCTION_ANDROID_TEST,
-      APP_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
-      APP_EXPECTED_MISSED_BRANCH_ANDROID_TEST,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":app",
+      testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      variantName = "debug",
+      instructionCovered = APP_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
+      instructionTotal = APP_TOTAL_INSTRUCTION,
+      branchCovered = APP_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
+      branchTotal = APP_TOTAL_BRANCH,
     )
-    verifyProperties(androidTestCoverageReportXml, ":app", CONNECTED_TEST_TEST_SUITE_NAME, "debug")
-    verifySources(androidTestCoverageReportXml, "app")
   }
 
   @Test
   fun testCollectDebugCoverageForLibraryModule() {
     val build = rule.build
-    build.executor.run(":lib:testResultsCollectionDebug")
+    build.executor.run(":lib:testAllSuites")
 
-    val appBuildDir = build.androidLibrary(":lib").buildDir.toFile()
+    val libBuildDir = build.androidLibrary(":lib").buildDir.toFile()
+    val reportDataJs = FileUtils.join(libBuildDir, "reports", "testAllSuites", "coverage-report", "data", "report-data.js")
+    PathSubject.assertThat(reportDataJs).exists()
 
-    val taskOutputDir = FileUtils.join(appBuildDir, "intermediates", "code_coverage_data", "global", "testResultsCollectionDebug")
-
-    PathSubject.assertThat(taskOutputDir).exists()
-    PathSubject.assertThat(taskOutputDir).isDirectory()
-
-    val xmlReports = taskOutputDir.listFiles().toList()
-
-    Truth.assertThat(xmlReports.size).isEqualTo(3)
+    val report = parseCoverageReportJs(reportDataJs)
+    Truth.assertThat(report.modules.map { it.name }).containsExactly(":lib")
+    Truth.assertThat(report.modules.single().testSuiteCoverages.map { it.name })
+      .containsExactly("Aggregated", "UnitTest", CONNECTED_TEST_TEST_SUITE_NAME)
   }
 
   @Test
   fun testCollectDebugAggregatedCoverage() {
     val build = rule.build
-    build.executor.run(":app:aggregatedTestResultsCollectionDebug")
+    build.executor.run(":app:testAllSuitesWithDependencies")
 
     val appBuildDir = build.androidApplication(":app").buildDir.toFile()
+    val reportDataJs = FileUtils.join(appBuildDir, "reports", "testAllSuitesWithDependencies", "coverage-report", "data", "report-data.js")
+    PathSubject.assertThat(reportDataJs).exists()
 
-    val taskOutputDir =
-      FileUtils.join(appBuildDir, "intermediates", "aggregated_code_coverage_data", "global", "aggregatedTestResultsCollectionDebug")
+    val report = parseCoverageReportJs(reportDataJs)
+    Truth.assertThat(report.modules.map { it.name }).containsAtLeast(":app", ":lib")
 
-    // Check data is collected for app and lib modules.
-    PathSubject.assertThat(taskOutputDir).exists()
-    PathSubject.assertThat(taskOutputDir).isDirectory()
-
-    val xmlReports = taskOutputDir.walkTopDown().filter { it.isFile }.toList()
-
-    Truth.assertThat(xmlReports.size).isEqualTo(9)
-
-    // Check the contents of generated report for current (app) module and reports copied from
-    // dependant modules (lib).
-    val xmlReport1 = xmlReports.filter { it.name == "debugAppAggregatedXmlReport.xml" }
-    Truth.assertThat(xmlReport1.size).isEqualTo(1)
-    val aggregatedCoverageReportXml = xmlReport1.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport1.first(), "debugAppAggregated")
-    verifyCoverageData(
-      aggregatedCoverageReportXml,
-      APP_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
-      APP_EXPECTED_MISSED_INSTRUCTION_AGGREGATED,
-      APP_EXPECTED_COVERED_BRANCH_AGGREGATED,
-      APP_EXPECTED_MISSED_BRANCH_AGGREGATED,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":app",
+      testSuiteName = "Aggregated",
+      variantName = "debug",
+      instructionCovered = APP_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
+      instructionTotal = APP_TOTAL_INSTRUCTION,
+      branchCovered = APP_EXPECTED_COVERED_BRANCH_AGGREGATED,
+      branchTotal = APP_TOTAL_BRANCH,
     )
-    verifyProperties(aggregatedCoverageReportXml, ":app", "Aggregated", "debug")
-    verifySources(aggregatedCoverageReportXml, "app")
-
-    val xmlReport2 = xmlReports.filter { it.name == "debugLibAggregatedXmlReport.xml" }
-    Truth.assertThat(xmlReport2.size).isEqualTo(1)
-    val aggregatedCoverageReportXmlLibModule = xmlReport2.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport2.first(), "debugLibAggregated")
-    verifyCoverageData(
-      aggregatedCoverageReportXmlLibModule,
-      LIB_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
-      LIB_EXPECTED_MISSED_INSTRUCTION_AGGREGATED,
-      LIB_EXPECTED_COVERED_BRANCH_AGGREGATED,
-      LIB_EXPECTED_MISSED_BRANCH_AGGREGATED,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib",
+      testSuiteName = "Aggregated",
+      variantName = "debug",
+      instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
+      instructionTotal = LIB_TOTAL_INSTRUCTION,
+      branchCovered = LIB_EXPECTED_COVERED_BRANCH_AGGREGATED,
+      branchTotal = LIB_TOTAL_BRANCH,
     )
-    verifyProperties(aggregatedCoverageReportXmlLibModule, ":lib", "Aggregated", "debug")
-    verifySources(aggregatedCoverageReportXmlLibModule, "lib")
-
-    val xmlReport3 = xmlReports.filter { it.name == "debugAppUnitTestXmlReport.xml" }
-    Truth.assertThat(xmlReport3.size).isEqualTo(1)
-    val unitTestCoverageReportXml = xmlReport3.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport3.first(), "debugAppUnitTest")
-    verifyCoverageData(
-      unitTestCoverageReportXml,
-      APP_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
-      APP_EXPECTED_MISSED_INSTRUCTION_UNIT_TEST,
-      APP_EXPECTED_COVERED_BRANCH_UNIT_TEST,
-      APP_EXPECTED_MISSED_BRANCH_UNIT_TEST,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":app",
+      testSuiteName = "UnitTest",
+      variantName = "debug",
+      instructionCovered = APP_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
+      instructionTotal = APP_TOTAL_INSTRUCTION,
+      branchCovered = APP_EXPECTED_COVERED_BRANCH_UNIT_TEST,
+      branchTotal = APP_TOTAL_BRANCH,
     )
-    verifyProperties(unitTestCoverageReportXml, ":app", "UnitTest", "debug")
-    verifySources(unitTestCoverageReportXml, "app")
-
-    val xmlReport4 = xmlReports.filter { it.name == "debugAppAndroidTestXmlReport.xml" }
-    Truth.assertThat(xmlReport4.size).isEqualTo(1)
-    val androidTestCoverageReportXml = xmlReport4.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport4.first(), "debugAppAndroidTest")
-    verifyCoverageData(
-      androidTestCoverageReportXml,
-      APP_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
-      APP_EXPECTED_MISSED_INSTRUCTION_ANDROID_TEST,
-      APP_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
-      APP_EXPECTED_MISSED_BRANCH_ANDROID_TEST,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":app",
+      testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      variantName = "debug",
+      instructionCovered = APP_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
+      instructionTotal = APP_TOTAL_INSTRUCTION,
+      branchCovered = APP_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
+      branchTotal = APP_TOTAL_BRANCH,
     )
-    verifyProperties(androidTestCoverageReportXml, ":app", CONNECTED_TEST_TEST_SUITE_NAME, "debug")
-    verifySources(androidTestCoverageReportXml, "app")
-
-    val xmlReport5 = xmlReports.filter { it.name == "debugLibUnitTestXmlReport.xml" }
-    Truth.assertThat(xmlReport5.size).isEqualTo(1)
-    val unitTestCoverageReportXmlLibModule = xmlReport5.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport5.first(), "debugLibUnitTest")
-    verifyCoverageData(
-      unitTestCoverageReportXmlLibModule,
-      LIB_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
-      LIB_EXPECTED_MISSED_INSTRUCTION_UNIT_TEST,
-      LIB_EXPECTED_COVERED_BRANCH_UNIT_TEST,
-      LIB_EXPECTED_MISSED_BRANCH_UNIT_TEST,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib",
+      testSuiteName = "UnitTest",
+      variantName = "debug",
+      instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
+      instructionTotal = LIB_TOTAL_INSTRUCTION,
+      branchCovered = LIB_EXPECTED_COVERED_BRANCH_UNIT_TEST,
+      branchTotal = LIB_TOTAL_BRANCH,
     )
-    verifyProperties(unitTestCoverageReportXmlLibModule, ":lib", "UnitTest", "debug")
-    verifySources(unitTestCoverageReportXmlLibModule, "lib")
-
-    val xmlReport6 = xmlReports.filter { it.name == "debugLibAndroidTestXmlReport.xml" }
-    Truth.assertThat(xmlReport6.size).isEqualTo(1)
-    val androidTestCoverageReportXmlLibModule = xmlReport6.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport6.first(), "debugLibAndroidTest")
-    verifyCoverageData(
-      androidTestCoverageReportXmlLibModule,
-      LIB_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
-      LIB_EXPECTED_MISSED_INSTRUCTION_ANDROID_TEST,
-      LIB_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
-      LIB_EXPECTED_MISSED_BRANCH_ANDROID_TEST,
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib",
+      testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      variantName = "debug",
+      instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
+      instructionTotal = LIB_TOTAL_INSTRUCTION,
+      branchCovered = LIB_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
+      branchTotal = LIB_TOTAL_BRANCH,
     )
-    verifyProperties(androidTestCoverageReportXmlLibModule, ":lib", CONNECTED_TEST_TEST_SUITE_NAME, "debug")
-    verifySources(androidTestCoverageReportXmlLibModule, "lib")
-
-    val libBuildDir = build.androidLibrary(":lib").buildDir.toFile()
-
-    val dependantTaskOutputDir = FileUtils.join(libBuildDir, "intermediates", "code_coverage_data", "global", "testResultsCollectionDebug")
-
-    // Check collect task is executed for dependant module and correct xml reports are generated
-    PathSubject.assertThat(dependantTaskOutputDir).exists()
-    PathSubject.assertThat(dependantTaskOutputDir).isDirectory()
-
-    val libModuleXmlReports = dependantTaskOutputDir.listFiles().toList()
-    Truth.assertThat(libModuleXmlReports.size).isEqualTo(3)
-
-    val xmlReport7 = xmlReports.filter { it.name == "debugLibAggregatedXmlReport.xml" }
-    Truth.assertThat(xmlReport7.size).isEqualTo(1)
-    val aggregatedCoverageReportXmlLibModule2 = xmlReport7.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport7.first(), "debugLibAggregated")
-    verifyCoverageData(
-      aggregatedCoverageReportXmlLibModule2,
-      LIB_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
-      LIB_EXPECTED_MISSED_INSTRUCTION_AGGREGATED,
-      LIB_EXPECTED_COVERED_BRANCH_AGGREGATED,
-      LIB_EXPECTED_MISSED_BRANCH_AGGREGATED,
-    )
-    verifyProperties(aggregatedCoverageReportXmlLibModule2, ":lib", "Aggregated", "debug")
-    verifySources(aggregatedCoverageReportXmlLibModule2, "lib")
-
-    val xmlReport8 = xmlReports.filter { it.name == "debugLibUnitTestXmlReport.xml" }
-    Truth.assertThat(xmlReport8.size).isEqualTo(1)
-    val unitTestCoverageReportXmlLibModule2 = xmlReport8.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport8.first(), "debugLibUnitTest")
-    verifyCoverageData(
-      unitTestCoverageReportXmlLibModule2,
-      LIB_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
-      LIB_EXPECTED_MISSED_INSTRUCTION_UNIT_TEST,
-      LIB_EXPECTED_COVERED_BRANCH_UNIT_TEST,
-      LIB_EXPECTED_MISSED_BRANCH_UNIT_TEST,
-    )
-    verifyProperties(unitTestCoverageReportXmlLibModule2, ":lib", "UnitTest", "debug")
-    verifySources(unitTestCoverageReportXmlLibModule2, "lib")
-
-    val xmlReport9 = xmlReports.filter { it.name == "debugLibAndroidTestXmlReport.xml" }
-    Truth.assertThat(xmlReport9.size).isEqualTo(1)
-    val androidTestCoverageReportXmlLibModule2 = xmlReport9.first().readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    verifyReportName(xmlReport9.first(), "debugLibAndroidTest")
-    verifyCoverageData(
-      androidTestCoverageReportXmlLibModule2,
-      LIB_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
-      LIB_EXPECTED_MISSED_INSTRUCTION_ANDROID_TEST,
-      LIB_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
-      LIB_EXPECTED_MISSED_BRANCH_ANDROID_TEST,
-    )
-    verifyProperties(androidTestCoverageReportXmlLibModule2, ":lib", CONNECTED_TEST_TEST_SUITE_NAME, "debug")
-    verifySources(androidTestCoverageReportXmlLibModule2, "lib")
   }
 
   @Test
@@ -493,56 +394,54 @@ class CodeCoverageCollectionTest {
     val build = rule.build
 
     // Expect the build to fail
-    val result = build.executor.expectFailure().run(":lib:aggregatedTestResultsCollectionDebug")
+    val result = build.executor.expectFailure().run(":lib:testAllSuitesWithDependencies")
 
     // Assert that the failure reason is because the task was not found
-    result.assertFailureMessage().contains("task 'aggregatedTestResultsCollectionDebug' not found in project ':lib'")
+    result.assertFailureMessage().contains("task 'testAllSuitesWithDependencies' not found in project ':lib'")
   }
 
   @Test
   fun testCollectDebugAggregatedCoverageForLibraryModuleWithPublicationEnabled() {
     val build = rule.build
-    build.executor.run(":lib2:aggregatedTestResultsCollectionDebug")
+    build.executor.run(":lib2:testAllSuitesWithDependencies")
 
-    val appBuildDir = build.androidLibrary(":lib2").buildDir.toFile()
+    val lib2BuildDir = build.androidLibrary(":lib2").buildDir.toFile()
+    val reportDataJs = FileUtils.join(lib2BuildDir, "reports", "testAllSuitesWithDependencies", "coverage-report", "data", "report-data.js")
+    PathSubject.assertThat(reportDataJs).exists()
 
-    val taskOutputDir =
-      FileUtils.join(appBuildDir, "intermediates", "aggregated_code_coverage_data", "global", "aggregatedTestResultsCollectionDebug")
-
-    // Check data is collected for app and lib modules.
-    PathSubject.assertThat(taskOutputDir).exists()
-    PathSubject.assertThat(taskOutputDir).isDirectory()
-
-    val xmlReports = taskOutputDir.walkTopDown().filter { it.isFile }.toList()
-
-    Truth.assertThat(xmlReports.size).isEqualTo(3)
+    val report = parseCoverageReportJs(reportDataJs)
+    Truth.assertThat(report.modules.map { it.name }).containsExactly(":lib2")
   }
 
   @Test
   fun testCollectDebugCoverageWithCorruptedFile() {
     val build = rule.build { androidApplication(":app") { pluginCallbacks += CodeCoverageCollectionTaskCallback::class.java } }
 
-    val result = build.executor.run(":app:testResultsCollectionDebug")
+    val result = build.executor.run(":app:testAllSuites")
 
     result.assertOutputContains("Unable to generate Jacoco XML report")
-    result.assertTask(":app:testResultsCollectionDebug").didWork()
+    result.assertTask(":app:testAllSuites").didWork()
   }
 
   @Test
   fun testCollectDebugCoverageWarnsWhenJacocoVersionMismatch() {
     val build = rule.build { gradleProperties { add(StringOption.JACOCO_TOOL_VERSION, "0.8.12") } }
 
-    val result = build.executor.run(":app:testResultsCollectionDebug")
+    val result = build.executor.run(":app:testAllSuites")
 
-    result.assertOutputContains("Cannot generate report. Please ensure a single Jacoco version is configured.")
-    result.assertTask(":app:testResultsCollectionDebug").didWork()
+    result.assertOutputContains(
+      "Cannot generate coverage report for :app (variant 'debug'). Please ensure a single Jacoco version is configured."
+    )
+    result.assertTask(":app:testAllSuites").didWork()
+    val appBuildDir = build.androidApplication(":app").buildDir.toFile()
+    PathSubject.assertThat(FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report", "index.html")).doesNotExist()
   }
 
   @Test
   fun testCollectDebugCoverageWithTestSuites() {
     val build = rule.build
 
-    val result = build.executor.run(":app:testResultsCollectionDebug")
+    val result = build.executor.run(":app:testAllSuites")
 
     Truth.assertThat(result.didWorkTasks).contains(":app:testDebugFirstT1TestSuite")
     Truth.assertThat(result.didWorkTasks).contains(":app:testDebugFirstT2TestSuite")
@@ -561,62 +460,39 @@ class CodeCoverageCollectionTest {
     }
   }
 
-  /** Verifies that the report file has the expected name, and the report name inside the XML matches the expected report name. */
-  private fun verifyReportName(xmlReport: File, expectedReportName: String) {
-    val xmlReportString = xmlReport.readLines().joinToString("\n").replace(Regex("[\\n\\t\\r]"), "")
-    val xmlReportName = Regex("<report name=\"(.*?)\">").find(xmlReportString)!!.groups[1]!!.value
-    Truth.assertThat(xmlReportName).isEqualTo(expectedReportName)
+  private fun parseCoverageReportJs(file: File): CoverageReport {
+    val content = file.readText().removePrefix("const fullReport = ").removeSuffix(";")
+    return gson.fromJson(content, CoverageReport::class.java)
   }
 
-  /**
-   * Verifies the coverage data in the XML report string.
-   *
-   * @param xmlReportString The XML content of the report.
-   * @param instructionCovered Expected number of covered instructions.
-   * @param instructionMissed Expected number of missed instructions.
-   * @param branchCovered Expected number of covered branches.
-   * @param branchMissed Expected number of missed branches.
-   */
-  private fun verifyCoverageData(
-    xmlReportString: String,
+  private fun verifySuiteCoverage(
+    report: CoverageReport,
+    modulePath: String,
+    testSuiteName: String,
+    variantName: String,
     instructionCovered: Int,
-    instructionMissed: Int,
+    instructionTotal: Int,
     branchCovered: Int,
-    branchMissed: Int,
+    branchTotal: Int,
   ) {
-
-    val expectedCounters =
-      "<counter covered=\"${instructionCovered}\" missed=\"${instructionMissed}\" type=\"INSTRUCTION\"/>" +
-        "<counter covered=\"${branchCovered}\" missed=\"${branchMissed}\" type=\"BRANCH\"/>"
-
-    Truth.assertThat(xmlReportString.contains(expectedCounters)).isTrue()
+    val module = report.modules.single { it.name == modulePath }
+    val suite = module.testSuiteCoverages.single { it.name == testSuiteName }
+    val variant = suite.variantCoverages.single { it.name == variantName }
+    Truth.assertThat(variant.instruction.covered).isEqualTo(instructionCovered)
+    Truth.assertThat(variant.instruction.total).isEqualTo(instructionTotal)
+    Truth.assertThat(variant.branch.covered).isEqualTo(branchCovered)
+    Truth.assertThat(variant.branch.total).isEqualTo(branchTotal)
   }
 
-  /** Verifies that the report contains the correct properties identifying the module, test suite and variant. */
-  private fun verifyProperties(xmlReportString: String, moduleName: String, testSuiteName: String, testedVariantName: String) {
+  data class CoverageReport(val name: String, val modules: List<CoverageModuleReport>)
 
-    val expectedProperties =
-      "<properties>" +
-        "<property name=\"modulePath\" value=\"${moduleName}\"/>" +
-        "<property name=\"testSuiteName\" value=\"${testSuiteName}\"/>" +
-        "<property name=\"testedVariantName\" value=\"${testedVariantName}\"/>" +
-        "</properties>"
+  data class CoverageModuleReport(val name: String, val testSuiteCoverages: List<CoverageSuiteReport>)
 
-    Truth.assertThat(xmlReportString.contains(expectedProperties)).isTrue()
-  }
+  data class CoverageSuiteReport(val name: String, val variantCoverages: List<CoverageVariantReport>)
 
-  /** Verifies that the report contains the expected source file paths. */
-  private fun verifySources(xmlReportString: String, moduleName: String) {
-    val expectedSources =
-      "<sources>" +
-        "<file path=\"$moduleName/src/main/java\"/>" +
-        "<file path=\"$moduleName/src/debug/java\"/>" +
-        "<file path=\"$moduleName/src/main/kotlin\"/>" +
-        "<file path=\"$moduleName/src/debug/kotlin\"/>" +
-        "</sources>"
+  data class CoverageVariantReport(val name: String, val instruction: CoverageCounter, val branch: CoverageCounter)
 
-    Truth.assertThat(xmlReportString.contains(expectedSources)).isTrue()
-  }
+  data class CoverageCounter(val covered: Int, val total: Int)
 }
 
 class CustomEngineDescriptor(uniqueId: UniqueId) : AbstractTestDescriptor(uniqueId, "Custom Engine Root") {

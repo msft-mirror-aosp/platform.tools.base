@@ -28,6 +28,7 @@ import com.android.testutils.TestUtils
 import com.android.testutils.truth.PathSubject.assertThat
 import com.android.tools.bazel.avd.Emulator
 import com.google.common.truth.Truth.assertThat
+import com.google.gson.Gson
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.gradle.api.JavaVersion
@@ -247,16 +248,31 @@ class TestSuiteMultiDeviceCoverageConnectedTest(private val useOnDeviceAgent: Bo
       assertThat(deviceDir.resolve("coverage_data").list()?.toList()).containsAtLeastElementsIn(coverageFiles)
     }
 
-    // The report of the test task and the XML report of the test suite for testAllSuites both have the branch that each emulator ran.
+    // The report of the test task and the coverage report of testAllSuites both have the branch that each emulator ran.
     val sourceLines = app.resolve("src/main/java/com/example/app/AppKotlinClass.kt").toFile().readLines()
     val addLine = sourceLines.indexOfFirst { "return n1+n2" in it } + 1
     val subtractLine = sourceLines.indexOfFirst { "return n1-n2" in it } + 1
     val taskReport = appBuildDir.resolve("reports/coverage/testSuites/$DEVICE_SUITE/debug/t1/report.xml")
-    val suiteReport =
-      appBuildDir.resolve("intermediates/code_coverage_data/global/testResultsCollectionDebug/debugAppDeviceSuiteXmlReport.xml")
-    for (xmlReport in listOf(taskReport, suiteReport)) {
-      assertThat(coveredLines(xmlReport, "AppKotlinClass.kt")).containsAtLeast(addLine, subtractLine)
-    }
+    assertThat(coveredLines(taskReport, "AppKotlinClass.kt")).containsAtLeast(addLine, subtractLine)
+    val suiteSourceReport =
+      appBuildDir.resolve("reports/testAllSuites/coverage-report/sourcefiles/app/src/main/java/com.example.app/AppKotlinClass.kt.json.js")
+    assertThat(coveredLinesInTestAllSuites(suiteSourceReport, DEVICE_SUITE)).containsAtLeast(addLine, subtractLine)
+  }
+
+  /** Returns the numbers of the lines in [sourceFileReport] that have covered instructions for [testSuite] on `debug`. */
+  private fun coveredLinesInTestAllSuites(sourceFileReport: File, testSuite: String): Set<Int> {
+    assertThat(sourceFileReport).exists()
+    val report = Gson().fromJson(sourceFileReport.readText().substringAfter("] = ").removeSuffix(";"), SourceFileReport::class.java)
+    return report.linesCoverages
+      .filter { line ->
+        line.variantCoverageDetails
+          .filter { it.variantName == "debug" }
+          .flatMap { it.testSuiteCoverages }
+          .filter { it.testSuiteName == testSuite }
+          .any { it.variantCoverage.instruction.covered > 0 }
+      }
+      .map { it.lineNumber }
+      .toSet()
   }
 
   /** Returns the numbers of the lines of the source file [sourceFileName] that have covered instructions in [xmlReport]. */
@@ -279,4 +295,16 @@ class TestSuiteMultiDeviceCoverageConnectedTest(private val useOnDeviceAgent: Bo
 
   private fun Element.elements(tagName: String): List<Element> =
     getElementsByTagName(tagName).let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element } }
+
+  private data class SourceFileReport(val linesCoverages: List<LineCoverage>)
+
+  private data class LineCoverage(val lineNumber: Int, val variantCoverageDetails: List<VariantCoverageDetails>)
+
+  private data class VariantCoverageDetails(val variantName: String, val testSuiteCoverages: List<LineTestSuiteCoverage>)
+
+  private data class LineTestSuiteCoverage(val testSuiteName: String, val variantCoverage: VariantCoverage)
+
+  private data class VariantCoverage(val instruction: CoverageInfo)
+
+  private data class CoverageInfo(val covered: Int)
 }

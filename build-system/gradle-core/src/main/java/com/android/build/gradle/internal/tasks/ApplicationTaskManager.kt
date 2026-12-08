@@ -26,7 +26,6 @@ import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.DeviceTestCreationConfig
 import com.android.build.gradle.internal.component.TestComponentCreationConfig
 import com.android.build.gradle.internal.component.TestFixturesCreationConfig
-import com.android.build.gradle.internal.coverage.tasks.TestReportCreationConfigImpl
 import com.android.build.gradle.internal.dsl.AbstractPublishing
 import com.android.build.gradle.internal.dsl.ModulePropertyKey
 import com.android.build.gradle.internal.publishing.AndroidArtifacts.PublishedConfigType
@@ -40,7 +39,6 @@ import com.android.build.gradle.internal.tasks.factory.TaskProviderCallback
 import com.android.build.gradle.internal.tasks.factory.dependsOn
 import com.android.build.gradle.internal.tasks.featuresplit.FeatureSetMetadataWriterTask
 import com.android.build.gradle.internal.test.tasks.TestReportTask
-import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask
 import com.android.build.gradle.internal.variant.ComponentInfo
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.options.StringOption
@@ -141,21 +139,10 @@ class ApplicationTaskManager(
     }
   }
 
-  override fun registerTestAndCodeCoverageCollectionTasks(
-    variantInfo: ComponentInfo<ApplicationVariantBuilder, ApplicationCreationConfig>
-  ) {
-    super.registerTestAndCodeCoverageCollectionTasks(variantInfo)
-
-    if (isReportAggregationEnabled) {
-      val testReportCreationConfig = TestReportCreationConfigImpl(variantInfo.variant, testComponents)
-      taskFactory.register(TestResultsCollectionTask.AggregatedTestResultsCollectionCreationAction(testReportCreationConfig))
-    }
-  }
-
   override fun registerTestAndCodeCoverageReportTasks() {
     super.registerTestAndCodeCoverageReportTasks()
     if (isReportAggregationEnabled) {
-      taskFactory.register(TestReportTask.AggregatedTestReportCreationAction(globalConfig))
+      taskFactory.register(TestReportTask.AggregatedTestReportCreationAction(globalConfig, variantPropertiesList))
     }
   }
 

@@ -159,10 +159,12 @@ class UnitTestTaskTest {
     var result = build.executor.withArgument("--continue").expectFailure().run(":app:testAllSuites")
 
     assertThat(result.failedTasks).containsExactly(":app:testDebugUnitTest", ":app:testAllSuites")
-    assertThat(result.didWorkTasks).contains(":app:testResultsCollectionDebug")
     assertThat(app.buildDir.resolve("reports/testAllSuites/test-report/index.html")).exists()
     result.assertErrorContains("reports/testAllSuites/test-report/index.html")
     assertThat(build.collectedTestClasses()).containsExactly("com.example.FailingTest", "com.example.PassingTest")
+    val initialDataJs = app.buildDir.resolve("reports/testAllSuites/test-report/data.js").readText()
+    assertThat(initialDataJs).contains("\"name\":\"FailingTest\"")
+    assertThat(initialDataJs).contains("\"name\":\"PassingTest\"")
 
     // Gradle keeps the outputs of the test task across runs, but the results of the deleted test class must not be reported anymore.
     app.files.remove("src/test/java/com/example/FailingTest.java")
@@ -170,13 +172,14 @@ class UnitTestTaskTest {
 
     assertThat(result.didWorkTasks).containsAtLeast(":app:testDebugUnitTest", ":app:testAllSuites")
     assertThat(build.collectedTestClasses()).containsExactly("com.example.PassingTest")
+    val updatedDataJs = app.buildDir.resolve("reports/testAllSuites/test-report/data.js").readText()
+    assertThat(updatedDataJs).doesNotContain("\"name\":\"FailingTest\"")
+    assertThat(updatedDataJs).contains("\"name\":\"PassingTest\"")
   }
 
-  /** Returns the test classes whose results are collected for the testAllSuites report. */
+  /** Returns the test classes whose results are produced for the testAllSuites report. */
   private fun GradleBuild.collectedTestClasses(): List<String> =
-    androidApplication()
-      .intermediatesDir
-      .resolve("project_level_test_results/global/testResultsCollectionDebug")
-      .listDirectoryEntries("TEST-*.xml")
-      .map { it.name.removePrefix("TEST-").substringBefore('_') }
+    androidApplication().intermediatesDir.resolve("unit_test_results/debug/testDebugUnitTest").listDirectoryEntries("TEST-*.xml").map {
+      it.name.removePrefix("TEST-").substringBefore('_')
+    }
 }
