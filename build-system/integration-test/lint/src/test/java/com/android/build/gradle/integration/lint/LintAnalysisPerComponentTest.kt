@@ -30,10 +30,12 @@ import org.junit.runners.Parameterized
 
 /** Integration test for running lint analysis per component. */
 @RunWith(FilterableParameterized::class)
-class LintAnalysisPerComponentTest(private val checkDependencies: Boolean) {
+class LintAnalysisPerComponentTest(private val checkDependencies: Boolean, private val lintReportAggregation: Boolean) {
 
   companion object {
-    @JvmStatic @Parameterized.Parameters(name = "checkDependencies_{0}") fun parameters() = listOf(true, false)
+    @JvmStatic
+    @Parameterized.Parameters(name = "checkDependencies_{0}_lintReportAggregation_{1}")
+    fun parameters() = listOf(arrayOf(true, true), arrayOf(true, false), arrayOf(false, true), arrayOf(false, false))
   }
 
   @get:Rule val project: GradleTestProject = createGradleTestProject("project")
@@ -41,6 +43,10 @@ class LintAnalysisPerComponentTest(private val checkDependencies: Boolean) {
   @Before
   fun before() {
     TestFileUtils.appendToFile(project.gradlePropertiesFile, "\n${BooleanOption.LINT_ANALYSIS_PER_COMPONENT.propertyName}=true\n")
+    TestFileUtils.appendToFile(
+      project.gradlePropertiesFile,
+      "\n${BooleanOption.LINT_REPORT_AGGREGATION.propertyName}=$lintReportAggregation\n",
+    )
     if (!checkDependencies) {
       TestFileUtils.searchAndReplace(project.getSubproject(":app").buildFile, "checkDependencies = true", "checkDependencies = false")
     }
@@ -50,7 +56,11 @@ class LintAnalysisPerComponentTest(private val checkDependencies: Boolean) {
 
   @Test
   fun testLintAnalysisPerComponent() {
-    project.executor().run(":app:clean", ":app:lintDebug")
+    val tasks = mutableListOf(":app:clean", ":app:lintDebug")
+    if (lintReportAggregation) {
+      tasks.add(":app:lintAggregatedDebug")
+    }
+    project.executor().run(tasks)
 
     val lintReport = project.file("app/lint-report.txt")
 
@@ -63,7 +73,8 @@ class LintAnalysisPerComponentTest(private val checkDependencies: Boolean) {
     assertThat(lintReport).contains("feature${slash}src${slash}test")
     assertThat(lintReport).contains("feature${slash}src${slash}androidTest")
 
-    if (checkDependencies) {
+    val expectLibIssuesInLocalReport = checkDependencies && !lintReportAggregation
+    if (expectLibIssuesInLocalReport) {
       assertThat(lintReport).contains("${slash}lib${slash}src${slash}main")
       assertThat(lintReport).contains("${slash}lib${slash}src${slash}test")
       assertThat(lintReport).contains("${slash}lib${slash}src${slash}androidTest")
@@ -79,6 +90,14 @@ class LintAnalysisPerComponentTest(private val checkDependencies: Boolean) {
 
       assertThat(lintReport).doesNotContain("java-lib${slash}src${slash}main")
       assertThat(lintReport).doesNotContain("java-lib${slash}src${slash}test")
+    }
+
+    if (lintReportAggregation) {
+      val aggregatedReport = project.file("app/build/reports/aggregated-lint-results-debug.txt")
+      assertThat(aggregatedReport).contains("app${slash}src${slash}main")
+      assertThat(aggregatedReport).contains("feature${slash}src${slash}main")
+      assertThat(aggregatedReport).contains("${slash}lib${slash}src${slash}main")
+      assertThat(aggregatedReport).contains("java-lib${slash}src${slash}main")
     }
   }
 }
