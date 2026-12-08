@@ -219,8 +219,6 @@ common:dl-staging --downloader_config=tools/base/bazel/ci/data/downloader-stagin
 common:dl-ci --downloader_config=tools/base/bazel/ci/data/downloader.cfg
 
 # Config to use hermetic SDKs.
-common:hermetic --@build_conf//toolchains/cc/mac_clang:hermetic_xcode
-common:hermetic --@build_conf//toolchains/cc/windows_clang:hermetic_msvc
 common:hermetic --repo_env=CC_ALLOW_HOST_SDK=0
 
 ## Config used for continous integration testing scripts.
