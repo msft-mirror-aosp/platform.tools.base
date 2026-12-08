@@ -70,6 +70,10 @@ crate.spec(
     version = "=0.10.6",
 )
 crate.spec(
+    package = "terminal_size",
+    version = "=0.4.4",
+)
+crate.spec(
     features = [
         "Win32_Foundation",
         "Win32_Globalization",
