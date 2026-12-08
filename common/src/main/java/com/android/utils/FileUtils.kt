@@ -29,6 +29,8 @@ import java.io.UncheckedIOException
 import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.CopyOption
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
@@ -551,6 +553,37 @@ object FileUtils {
   fun writeToFile(file: File, content: String) {
     createParentDirs(file)
     asCharSink(file, StandardCharsets.UTF_8).write(content)
+  }
+
+  /**
+   * Writes to [file] atomically by invoking [writer] on a temporary sibling file and then moving it into place.
+   *
+   * If [file] already exists and is not writable, throws [AccessDeniedException]. If [writer] or the move fails, the temporary file is
+   * deleted before rethrowing the exception.
+   */
+  @JvmStatic
+  @Throws(IOException::class)
+  fun writeFileAtomically(file: Path, writer: (Path) -> Unit) {
+    if (Files.exists(file) && !Files.isWritable(file)) {
+      throw AccessDeniedException(file.toString())
+    }
+    val parent = file.toAbsolutePath().parent
+    val tempFile = Files.createTempFile(parent, ".tmp", ".tmp")
+    try {
+      writer(tempFile)
+      try {
+        Files.move(tempFile, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+      } catch (_: AtomicMoveNotSupportedException) {
+        Files.move(tempFile, file, StandardCopyOption.REPLACE_EXISTING)
+      }
+    } catch (t: Throwable) {
+      try {
+        Files.deleteIfExists(tempFile)
+      } catch (e: IOException) {
+        t.addSuppressed(e)
+      }
+      throw t
+    }
   }
 
   /** Find a list of files in a directory, using a specified path pattern. */

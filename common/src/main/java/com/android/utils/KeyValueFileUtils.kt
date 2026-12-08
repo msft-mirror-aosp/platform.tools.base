@@ -20,12 +20,8 @@ package com.android.utils
 import com.google.common.base.Splitter
 import java.io.IOException
 import java.nio.charset.StandardCharsets.UTF_8
-import java.nio.file.AccessDeniedException
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
  * Reads a subset of values in a key-value file. A key and the corresponding value are separated by an equals sign.
@@ -68,29 +64,8 @@ fun updateKeyValueFile(file: Path, updates: Map<String, String?>) {
  */
 @Throws(IOException::class)
 fun writeKeyValueFile(file: Path, contents: Map<String, String?>) {
-  if (Files.exists(file) && !Files.isWritable(file)) {
-    throw AccessDeniedException(file.toString())
-  }
   val lines = contents.entries.asSequence().filter { it.value != null }.sortedBy { it.key }.map { "${it.key}=${it.value}" }.toList()
-  // Write to a temporary file first then atomically replace the original file.
-  val parent = file.toAbsolutePath().parent
-  val prefix = "${file.fileName}.".padEnd(3, '_')
-  val tempFile = Files.createTempFile(parent, prefix, ".tmp")
-  try {
-    Files.write(tempFile, lines, UTF_8)
-    try {
-      Files.move(tempFile, file, ATOMIC_MOVE, REPLACE_EXISTING)
-    } catch (_: AtomicMoveNotSupportedException) {
-      Files.move(tempFile, file, REPLACE_EXISTING)
-    }
-  } catch (t: Throwable) {
-    try {
-      Files.deleteIfExists(tempFile)
-    } catch (e: IOException) {
-      t.addSuppressed(e)
-    }
-    throw t
-  }
+  FileUtils.writeFileAtomically(file) { Files.write(it, lines, UTF_8) }
 }
 
 private val KEY_VALUE_SPLITTER = Splitter.on('=').limit(2).trimResults()
