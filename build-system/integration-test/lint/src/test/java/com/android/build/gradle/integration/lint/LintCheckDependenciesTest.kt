@@ -20,6 +20,7 @@ import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.fixture.app.MinimalSubProject
 import com.android.build.gradle.integration.common.fixture.app.MultiModuleTestProject
 import com.android.build.gradle.integration.common.utils.TestFileUtils
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject.assertThat
 import java.io.File
 import org.junit.Before
@@ -49,6 +50,7 @@ class LintCheckDependenciesTest {
           .dependency(app, javaLib)
           .build()
       )
+      .addGradleProperty(BooleanOption.LINT_REPORT_AGGREGATION, false)
       .create()
 
   @Before
