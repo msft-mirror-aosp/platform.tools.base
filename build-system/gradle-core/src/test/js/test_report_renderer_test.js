@@ -1534,7 +1534,7 @@ test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2
 
   const headerLabels = document
     .getElementById('table-headers')
-    .querySelectorAll('th > span')
+    .querySelectorAll('th .rich-sort-btn > span, th > span')
     .map(el => el.textContent.trim());
   assert.deepEqual(Array.from(headerLabels), ['Test', 'Transport', 'Devices', 'Status', 'Duration']);
 
@@ -1932,7 +1932,7 @@ test('Custom suite with androidx.report.* entries uses generic DefaultSuitePlugi
   assert.equal(app.usesRichSingleSuiteLayout(), true);
   const headerLabels = document
     .getElementById('table-headers')
-    .querySelectorAll('th > span')
+    .querySelectorAll('th .rich-sort-btn > span, th > span')
     .map(el => el.textContent.trim());
   assert.deepEqual(Array.from(headerLabels), ['Test', 'Locale', 'Status', 'Duration']);
 
@@ -4083,4 +4083,351 @@ test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Hel
   assert.ok(classicHarness.document.getElementById('stack-trace-grid').querySelector('.code-container'));
   scheduledTimers.forEach(fn => fn());
   assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
+});
+
+test('accessibility: rich single-suite controls, tablist keyboard nav, and Backup/default suite labels', async () => {
+  const backupData = {
+    projectName: 'A11yBackupApp',
+    variants: ['debug'],
+    testSuites: ['backupTest'],
+    targets: ['pixel8'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    suiteDescriptors: {
+      backupTest: {
+        adapterId: 'backupRestore',
+        title: 'Backup & Restore',
+        docsUrl: 'https://developer.android.com/identity/data/testingbackup',
+        summaryColumns: [
+          { key: 'transport', label: 'Transport' },
+        ],
+      },
+    },
+    suiteEnvironments: [
+      {
+        envId: 'env_01',
+        suiteName: 'backupTest',
+        adapterId: 'backupRestore',
+        applicationId: 'com.example.a11y',
+        targetSdkVersion: 35,
+        attributes: { allowBackup: 'true' },
+        configFiles: [
+          {
+            key: 'dataExtractionRules',
+            label: 'data_extraction_rules.xml',
+            reference: '@xml/data_extraction_rules',
+            artifactPath: 'artifacts/env_01/data_extraction_rules.xml',
+          },
+        ],
+      },
+    ],
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+        packages: [
+          {
+            name: 'com.example.a11y',
+            testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+            classes: [
+              {
+                name: 'BackupA11yTest',
+                testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+                testCases: [
+                  {
+                    name: 'cloudRestoreTest',
+                    targets: [
+                      {
+                        name: 'pixel8',
+                        testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+                        commonStackTraces: [
+                          {
+                            id: 'st_a11y_1',
+                            stackTrace: 'java.lang.AssertionError: auth.xml missing\n\tat BackupA11yTest.cloudRestoreTest(BackupA11yTest.kt:42)',
+                            occurrences: { backupTest: ['debug'] },
+                          },
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'backupTest',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                adapterId: 'backupRestore',
+                                durationMs: 500,
+                                stackTraceId: 'st_a11y_1',
+                                detailId: 'a11y_fail_1',
+                                envId: 'env_01',
+                                callout: {
+                                  kind: 'FAILURE',
+                                  failedStep: 2,
+                                  title: 'Restore assertion failed',
+                                  message: 'Expected auth.xml to be restored',
+                                  likelyCause: 'data_extraction_rules.xml excludes domain="sharedpref" path="auth.xml"',
+                                },
+                                steps: [
+                                  { n: 1, name: 'Backup', status: 'PASSED', durationMs: 120 },
+                                  { n: 2, name: 'Restore', status: 'FAILED', durationMs: 380 },
+                                ],
+                                logMeta: [
+                                  { title: 'bmgr.log', artifactPath: 'artifacts/a11y_fail_1/bmgr.log', lineCount: 1 },
+                                  { title: 'logcat.txt', artifactPath: 'artifacts/a11y_fail_1/logcat.txt', lineCount: 1 },
+                                ],
+                                summaryAttributes: {
+                                  transport: { label: 'Transport', value: 'CLOUD', displayValue: 'Cloud' },
+                                },
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const lazyDetails = {
+    a11y_fail_1: {
+      logs: [
+        { title: 'bmgr.log', content: 'Backup finished' },
+        { title: 'logcat.txt', content: 'E/Backup: auth.xml excluded' },
+      ],
+    },
+    env_01: {
+      files: [
+        {
+          key: 'dataExtractionRules',
+          label: 'data_extraction_rules.xml',
+          reference: '@xml/data_extraction_rules',
+          artifactPath: 'artifacts/env_01/data_extraction_rules.xml',
+          content: '<data-extraction-rules>\n  <cloud-backup>\n    <exclude domain="sharedpref" path="auth.xml"/>\n  </cloud-backup>\n</data-extraction-rules>',
+        },
+      ],
+    },
+  };
+
+  const { document, app, sandbox, UIUtils, SuiteRegistry, flushAsync } = createReportHarness(backupData, lazyDetails);
+
+  // 1. Level 1 semantic buttons in sortable headers and rows + focus retention.
+  const nameTh = document.getElementById('table-headers').querySelector('th[data-sort-by="name"]');
+  assert.equal(nameTh.getAttribute('tabindex'), null);
+  const nameSortBtn = nameTh.querySelector('button.rich-sort-btn');
+  assert.ok(nameSortBtn);
+  assert.equal(nameSortBtn.getAttribute('data-info-key'), null);
+  assert.ok(nameSortBtn.querySelector('span[data-info-key="col.richTestCases"]'));
+  nameSortBtn.focus();
+  nameSortBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  assert.equal(nameSortBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
+  nameSortBtn.dispatchEvent({ type: 'focusout', bubbles: true });
+  assert.equal(nameSortBtn.getAttribute('aria-describedby'), null);
+  const pendingTimers = new Map();
+  let nextTimerId = 1;
+  const origSetTimeout = sandbox.setTimeout;
+  const origClearTimeout = sandbox.clearTimeout;
+  sandbox.setTimeout = (fn) => {
+    const id = nextTimerId++;
+    pendingTimers.set(id, fn);
+    return id;
+  };
+  sandbox.clearTimeout = (id) => {
+    if (!pendingTimers.delete(id)) origClearTimeout(id);
+  };
+  try {
+    nameSortBtn.click();
+    pendingTimers.forEach(fn => fn());
+  } finally {
+    sandbox.setTimeout = origSetTimeout;
+    sandbox.clearTimeout = origClearTimeout;
+  }
+  assert.equal(document.getElementById('a11y-announcer')?.textContent, 'Sorted by Test, ascending');
+  assert.notEqual(document.activeElement, nameSortBtn);
+  assert.equal(document.body.contains(document.activeElement), true);
+  assert.equal(document.activeElement?.tagName, 'BUTTON');
+  assert.equal(document.activeElement?.closest('th')?.dataset?.sortBy, 'name');
+
+  const failTab = document.getElementById('status-segments').querySelector('button[data-status-tab="failed"]');
+  assert.ok(failTab);
+  failTab.focus();
+  failTab.click();
+  assert.notEqual(document.activeElement, failTab);
+  assert.equal(document.body.contains(document.activeElement), true);
+  assert.equal(document.activeElement?.dataset?.statusTab, 'failed');
+  document.getElementById('status-segments').querySelector('button[data-status-tab="all"]').click();
+
+  const docsLink = document.querySelector('a.suite-env-docs-link');
+  assert.ok(docsLink);
+  assert.match(docsLink.getAttribute('aria-label') || '', /Backup & Restore.*new tab/i);
+
+  const rulesBtn = document.querySelector('[data-action="toggle-suite-rules"]');
+  const rulesDrawer = document.getElementById('suite-rules-drawer');
+  assert.equal(rulesBtn?.getAttribute('aria-controls'), 'suite-rules-drawer');
+  assert.ok(rulesDrawer);
+
+  const firstRow = document.getElementById('results-data').querySelector('tr.single-suite-row');
+  assert.ok(firstRow);
+  assert.equal(firstRow.getAttribute('tabindex'), null);
+  assert.equal(firstRow.getAttribute('aria-label'), null);
+  const firstTd = firstRow.querySelector('td.col-test');
+  assert.equal(firstTd?.getAttribute('title'), null);
+  const rowBtn = firstRow.querySelector('button.single-suite-row-btn.stack-trace-trigger');
+  assert.ok(rowBtn);
+  assert.equal(rowBtn.querySelector('.cell-title')?.getAttribute('title'), null);
+  rowBtn.focus();
+  rowBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  assert.equal(firstTd?.getAttribute('aria-label'), null);
+  assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
+
+  // Overflowing .cell-title keeps its title and opens the tooltip on keyboard focus of the row button.
+  const cellTitle = rowBtn.querySelector('.cell-title');
+  cellTitle.setAttribute('title', 'cloudRestoreTest');
+  cellTitle.scrollWidth = 400;
+  cellTitle.clientWidth = 100;
+  app.updateTooltipsForOverflow();
+  assert.equal(cellTitle.getAttribute('title'), 'cloudRestoreTest');
+  rowBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  assert.equal(document.getElementById('a11y-tooltip')?.textContent, 'cloudRestoreTest');
+  assert.equal(firstTd?.getAttribute('aria-label'), null);
+  assert.equal(cellTitle.getAttribute('aria-label'), null);
+  assert.equal(rowBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
+  assert.equal(cellTitle.getAttribute('aria-describedby'), null);
+  rowBtn.dispatchEvent({ type: 'focusout', bubbles: true });
+  assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
+  assert.equal(rowBtn.getAttribute('aria-describedby'), null);
+
+  // 2. Accessible names and keyboard-scrollable regions in Level 2.
+  rowBtn.click();
+  await flushAsync();
+
+  const copyCtxBtn = document.getElementById('copy-context-btn');
+  assert.equal(copyCtxBtn?.getAttribute('aria-label'), 'Copy context as Markdown');
+
+  const stackPre = document.querySelector('pre.error-stack-pre');
+  assert.equal(stackPre?.getAttribute('tabindex'), '0');
+  assert.equal(stackPre?.getAttribute('role'), 'region');
+  assert.ok(stackPre?.getAttribute('aria-label'));
+
+  const rulePre = document.querySelector('pre.detail-rule-xml');
+  assert.equal(rulePre?.getAttribute('tabindex'), '0');
+  assert.equal(rulePre?.getAttribute('role'), 'region');
+  assert.match(rulePre?.getAttribute('aria-label') || '', /data_extraction_rules\.xml/);
+  assert.match(document.querySelector('[data-copy-config]')?.getAttribute('aria-label') || '', /data_extraction_rules\.xml/);
+  assert.match(document.querySelector('a.copy-btn[download]')?.getAttribute('aria-label') || '', /data_extraction_rules\.xml/);
+
+  // 3. Log stream tabs keyboard navigation and ARIA tablist/tabpanel wiring.
+  const logTabs = document.querySelectorAll('.detail-log-tab');
+  assert.equal(logTabs.length, 2);
+  assert.equal(logTabs[0].getAttribute('tabindex'), '0');
+  assert.equal(logTabs[1].getAttribute('tabindex'), '-1');
+  const logPanel = document.getElementById('detail-log-panel');
+  assert.equal(logPanel?.getAttribute('role'), 'tabpanel');
+  assert.equal(logPanel?.getAttribute('aria-labelledby'), logTabs[0].id);
+  assert.equal(logTabs[0].getAttribute('aria-controls'), logPanel?.id);
+  const logPre = logPanel.querySelector('pre[role="region"]');
+  assert.match(logPre?.getAttribute('aria-label') || '', /bmgr\.log/);
+  assert.match(document.querySelector('[data-action="copy-log"]')?.getAttribute('aria-label') || '', /bmgr\.log/);
+
+  // Modified ArrowRight must not hijack shortcuts or selection; Home on tab 0 must be a no-op without re-rendering.
+  const panelBeforeNoop = document.getElementById('detail-log-panel');
+  assert.equal(logTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', altKey: true, bubbles: true }), true);
+  assert.equal(logTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', shiftKey: true, bubbles: true }), true);
+  assert.equal(document.getElementById('detail-log-panel'), panelBeforeNoop);
+  logTabs[0].dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
+  assert.equal(document.getElementById('detail-log-panel'), panelBeforeNoop);
+
+  logTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+  const updatedLogTabs = document.querySelectorAll('.detail-log-tab');
+  assert.equal(updatedLogTabs[1].getAttribute('aria-selected'), 'true');
+  assert.equal(updatedLogTabs[1].getAttribute('tabindex'), '0');
+  assert.equal(document.activeElement, updatedLogTabs[1]);
+  assert.match(document.querySelector('#detail-log-panel pre')?.getAttribute('aria-label') || '', /logcat\.txt/);
+
+  // 4. Returning from Level 2 restores focus on the semantic row trigger button.
+  app.returnFromDetailView();
+  assert.equal(document.activeElement?.tagName, 'BUTTON');
+  assert.equal(document.activeElement?.classList.contains('single-suite-row-btn'), true);
+
+  // 5. Multi-run switcher tabs include non-color status icons, sr-only status labels, and no-op guards.
+  const multiRunData = structuredClone(backupData);
+  multiRunData.variants = ['debug', 'release'];
+  const multiTarget = multiRunData.modules[0].packages[0].classes[0].testCases[0].targets[0];
+  multiTarget.testSuiteResults[0].variantResults.release = {
+    status: 'pass',
+    adapterId: 'backupRestore',
+    durationMs: 400,
+    detailId: 'a11y_pass_2',
+    envId: 'env_01',
+    steps: [{ n: 1, name: 'Restore', status: 'PASSED', durationMs: 400 }],
+    logMeta: [{ title: 'bmgr.log', artifactPath: 'artifacts/a11y_pass_2/bmgr.log', lineCount: 0 }],
+    summaryAttributes: { transport: { label: 'Transport', value: 'DEVICE_TO_DEVICE', displayValue: 'D2D' } },
+  };
+  const multiLazyDetails = {
+    ...lazyDetails,
+    a11y_pass_2: { logs: [{ title: 'bmgr.log', artifactPath: 'artifacts/a11y_pass_2/bmgr.log', content: '' }] },
+  };
+  const multiHarness = createReportHarness(multiRunData, multiLazyDetails);
+  const multiTrigger = multiHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
+  assert.ok(multiTrigger);
+  multiTrigger.click();
+  await multiHarness.flushAsync();
+  const runTabs = multiHarness.document.querySelectorAll('.detail-run-pill');
+  assert.equal(runTabs.length, 2);
+  assert.equal(runTabs[0].getAttribute('tabindex'), '0');
+  assert.equal(runTabs[1].getAttribute('tabindex'), '-1');
+  assert.ok(runTabs[0].querySelector('.detail-run-status-icon.is-fail'));
+  assert.match(runTabs[0].querySelector('.sr-only')?.textContent || '', /Failed/);
+  assert.ok(runTabs[1].querySelector('.detail-run-status-icon.is-pass'));
+  assert.match(runTabs[1].querySelector('.sr-only')?.textContent || '', /Passed/);
+
+  const runPanelBeforeNoop = multiHarness.document.getElementById('detail-run-panel');
+  runTabs[0].click();
+  assert.equal(multiHarness.document.getElementById('detail-run-panel'), runPanelBeforeNoop);
+  runTabs[0].dispatchEvent({ type: 'keydown', key: 'Home', bubbles: true });
+  assert.equal(multiHarness.document.getElementById('detail-run-panel'), runPanelBeforeNoop);
+
+  runTabs[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight', bubbles: true });
+  await multiHarness.flushAsync();
+  const updatedRunTabs = multiHarness.document.querySelectorAll('.detail-run-pill');
+  assert.equal(updatedRunTabs[1].getAttribute('aria-selected'), 'true');
+  assert.equal(multiHarness.document.activeElement, updatedRunTabs[1]);
+  const activeRunPanel = multiHarness.document.getElementById('detail-run-panel');
+  assert.equal(activeRunPanel?.getAttribute('role'), 'tabpanel');
+  assert.equal(activeRunPanel?.getAttribute('aria-labelledby'), updatedRunTabs[1].id);
+  assert.ok(activeRunPanel.querySelector('.detail-log-empty'), 'Empty log stream should use high-contrast .detail-log-empty');
+
+  // 6. DEFAULT_SUITE_PLUGIN config blocks include file-specific aria-labels and region semantics.
+  const defaultPlugin = SuiteRegistry.resolve('unknownCustomAdapter');
+  const defaultBlocks = defaultPlugin.renderConfigBlocks({
+    envDetail: {
+      files: [
+        {
+          key: 'cfg',
+          label: 'suite_config.yaml',
+          artifactPath: 'artifacts/env_01/suite_config.yaml',
+          content: 'locale: en-US',
+        },
+      ],
+    },
+    env: {
+      configFiles: [
+        {
+          key: 'extra',
+          label: 'extra.json',
+          artifactPath: 'artifacts/env_01/extra.json',
+        },
+      ],
+    },
+    UIUtils,
+  });
+  const defaultHtml = defaultBlocks.blocksHtml.join('\n');
+  assert.match(defaultHtml, /aria-label="Copy suite_config\.yaml"/);
+  assert.match(defaultHtml, /aria-label="Download suite_config\.yaml"/);
+  assert.match(defaultHtml, /role="region" aria-label="suite_config\.yaml contents"/);
+  assert.match(defaultHtml, /aria-label="Download extra\.json"/);
 });

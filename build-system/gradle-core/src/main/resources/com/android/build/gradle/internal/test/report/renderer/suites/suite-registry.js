@@ -113,19 +113,21 @@ const DEFAULT_SUITE_PLUGIN = Object.freeze({
         if (file.content) {
           copyTargets.push({ label: file.label || 'Configuration file', content: file.content });
         }
+        const fileLabel = file.label || file.key || 'Configuration';
+        const escapedFileLabel = UIUtils.escapeHTML(fileLabel);
         blocks.push(`
           <div class="detail-artifact-block" data-config-idx="${idx}">
             <div class="detail-artifact-head">
               <div class="detail-artifact-title">
-                <span class="font-mono">${UIUtils.escapeHTML(file.label || file.key || 'Configuration')}</span>
+                <span class="font-mono">${escapedFileLabel}</span>
                 ${file.reference ? `<span class="text-xs text-gray-600 font-mono">(${UIUtils.escapeHTML(file.reference)})</span>` : ''}
               </div>
               <div class="flex items-center gap-2">
-                ${file.content ? `<button type="button" class="copy-btn" data-copy-config="${copyIdx}">Copy</button>` : ''}
-                ${safePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safePath)}" download>Download</a>` : ''}
+                ${file.content ? `<button type="button" class="copy-btn" data-copy-config="${copyIdx}" aria-label="Copy ${escapedFileLabel}">Copy</button>` : ''}
+                ${safePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safePath)}" download aria-label="Download ${escapedFileLabel}">Download</a>` : ''}
               </div>
             </div>
-            ${file.content ? `<pre class="detail-rule-xml font-mono" tabindex="0">${UIUtils.escapeHTML(file.content)}</pre>` : ''}
+            ${file.content ? `<pre class="detail-rule-xml font-mono" tabindex="0" role="region" aria-label="${escapedFileLabel} contents">${UIUtils.escapeHTML(file.content)}</pre>` : ''}
           </div>
         `);
       });
@@ -134,12 +136,13 @@ const DEFAULT_SUITE_PLUGIN = Object.freeze({
     if (extraConfigFiles.length > 0) {
       const cards = extraConfigFiles.map(file => {
         const safePath = UIUtils.sanitizeUrl(file.artifactPath, false);
+        const fileDisplay = file.label || file.reference || file.key || 'File';
         return `
           <div class="detail-kv-card">
             <div class="detail-kv-key font-mono">${UIUtils.escapeHTML(file.label || file.key || 'File')}</div>
             <div class="detail-kv-val font-mono text-sm flex items-center justify-between gap-2">
               <span>${UIUtils.escapeHTML(file.reference || file.label || '')}</span>
-              ${safePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safePath)}" download>Download</a>` : ''}
+              ${safePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safePath)}" download aria-label="Download ${UIUtils.escapeHTML(fileDisplay)}">Download</a>` : ''}
             </div>
           </div>
         `;

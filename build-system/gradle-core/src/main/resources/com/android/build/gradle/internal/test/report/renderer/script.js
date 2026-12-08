@@ -1446,6 +1446,11 @@ const TestReportApp = {
         this.buildStatusDropdown();
         this.render();
         Navigation.push();
+        const nextTabBtn = Array.from(this.elements.statusSegments.querySelectorAll('button[data-status-tab]'))
+          .find(el => el.dataset.statusTab === tab);
+        if (nextTabBtn && typeof nextTabBtn.focus === 'function') {
+          nextTabBtn.focus();
+        }
       });
     }
 
@@ -1620,8 +1625,13 @@ const TestReportApp = {
       });
     }
     this.elements.resultsData.addEventListener('click', (e) => {
-      const stackTrigger = e.target.closest('.stack-trace-trigger');
-      if (stackTrigger && !e.target.closest('a, button, .resizer')) {
+      const clickedButton = e.target.closest('button');
+      const directTrigger = e.target.closest('.stack-trace-trigger');
+      const rowTrigger = !directTrigger && !e.target.closest('a, button, .resizer')
+        ? e.target.closest('tr.single-suite-row')?.querySelector('.stack-trace-trigger')
+        : null;
+      const stackTrigger = directTrigger || rowTrigger;
+      if (stackTrigger && !e.target.closest('a, .resizer') && (!clickedButton || clickedButton === stackTrigger)) {
         e.preventDefault();
         e.stopPropagation();
         this.openStackTrace(stackTrigger);
@@ -1643,6 +1653,7 @@ const TestReportApp = {
     });
     this.elements.resultsData.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
+        if (e.target.tagName === 'BUTTON' || e.target.tagName === 'A') return;
         const clickable = e.target.closest('[data-interactive="flat"], [data-interactive="tree"], .clickable-status, .stack-trace-trigger');
         if (clickable) {
           e.preventDefault();
@@ -1735,15 +1746,24 @@ const TestReportApp = {
         this.state.sort.order = isAscendingDefault ? 'asc' : 'desc';
       }
 
-      const headerName = th.textContent.replace(/[▲▼]/g, '').trim();
+      const headerName = th.textContent.replace(/[▲▼▴▾]/g, '').trim();
       const orderText = this.state.sort.order === 'asc' ? 'ascending' : 'descending';
-      this.announce(`Sorted by ${headerName}, ${orderText}`);
 
+      const restoreFocus = this.elements.tableHeaders.contains(document.activeElement);
       this.render();
+      this.announce(`Sorted by ${headerName}, ${orderText}`);
+      if (restoreFocus) {
+        const nextTh = Array.from(this.elements.tableHeaders.querySelectorAll('th[data-sort-by]'))
+          .find(el => el.dataset.sortBy === newSortBy);
+        const focusTarget = nextTh ? (nextTh.querySelector('.rich-sort-btn') || nextTh) : null;
+        if (focusTarget && typeof focusTarget.focus === 'function') {
+          focusTarget.focus();
+        }
+      }
       Navigation.push();
     });
     this.elements.tableHeaders.addEventListener('keydown', (e) => {
-      if (e.target.classList.contains('resizer')) return;
+      if (e.target.classList.contains('resizer') || e.target.tagName === 'BUTTON') return;
       if (e.key === 'Enter' || e.key === ' ') {
         const th = e.target.closest('[data-sort-by]');
         if (th) {
@@ -2712,8 +2732,10 @@ const TestReportApp = {
     }
 
     const joinedItems = items.join('<span class="suite-env-sep" aria-hidden="true">·</span>');
+    const suiteTitle = (desc && desc.title) || suiteName || '';
+    const docsAriaLabel = suiteTitle ? `Docs for ${suiteTitle} (opens in a new tab)` : 'Docs (opens in a new tab)';
     const docsHtml = safeDocsUrl
-      ? `<a class="suite-env-docs-link" href="${UIUtils.escapeHTML(safeDocsUrl)}" target="_blank" rel="noopener noreferrer">Docs <span aria-hidden="true">↗</span></a>`
+      ? `<a class="suite-env-docs-link" href="${UIUtils.escapeHTML(safeDocsUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${UIUtils.escapeHTML(docsAriaLabel)}">Docs <span aria-hidden="true">↗</span></a>`
       : '';
 
     bar.innerHTML = `
@@ -3058,31 +3080,34 @@ const TestReportApp = {
 
     if (this.isSingleSuiteTestList()) {
       const summaryColumns = this.getActiveSummaryColumns();
+      const makeSortTh = (colCls, sortKey, labelText, infoAttrs = '') =>
+        `<th scope="col" class="text-left ${colCls}" data-sort-by="${UIUtils.escapeHTML(sortKey)}" aria-sort="${getAriaSort(sortKey)}"><button type="button" class="rich-sort-btn"><span${infoAttrs}>${UIUtils.escapeHTML(labelText)}</span> ${richSortArrow(sortKey)}</button></th>`;
+
       let targetTh = '';
       if (!this.hasOnlyDefaultTarget()) {
-        targetTh = `<th scope="col" class="text-left col-target cursor-pointer" data-sort-by="target" tabindex="0" aria-sort="${getAriaSort('target')}"><span data-info-key="col.target">Target</span> ${richSortArrow('target')}</th>`;
+        targetTh = makeSortTh('col-target', 'target', 'Target', ' data-info-key="col.target"');
       }
 
       const dynamicColsHtml = summaryColumns.map(col => {
         const colLabel = col.label || col.key;
         const sortKey = `attr:${col.key}`;
         const colCls = this.getSummaryColumnClass(col);
-        const labelSpan = col.tooltip
-          ? `<span data-info-key="col.summary" data-info-arg="${UIUtils.escapeHTML(col.key)}">${UIUtils.escapeHTML(colLabel)}</span>`
-          : `<span>${UIUtils.escapeHTML(colLabel)}</span>`;
+        const infoAttrs = col.tooltip
+          ? ` data-info-key="col.summary" data-info-arg="${UIUtils.escapeHTML(col.key)}"`
+          : '';
         if (col.sortable === false) {
-          return `<th scope="col" class="text-left ${colCls}">${labelSpan}</th>`;
+          return `<th scope="col" class="text-left ${colCls}"><span${infoAttrs}>${UIUtils.escapeHTML(colLabel)}</span></th>`;
         }
-        return `<th scope="col" class="text-left ${colCls} cursor-pointer" data-sort-by="${UIUtils.escapeHTML(sortKey)}" tabindex="0" aria-sort="${getAriaSort(sortKey)}">${labelSpan} ${richSortArrow(sortKey)}</th>`;
+        return makeSortTh(colCls, sortKey, colLabel, infoAttrs);
       }).join('');
 
       this.elements.tableHeaders.innerHTML = `
         <tr class="single-suite-header-row">
-          <th scope="col" class="text-left col-test cursor-pointer" data-sort-by="name" tabindex="0" aria-sort="${getAriaSort('name')}"><span data-info-key="col.richTestCases">Test</span> ${richSortArrow('name')}</th>
+          ${makeSortTh('col-test', 'name', 'Test', ' data-info-key="col.richTestCases"')}
           ${targetTh}
           ${dynamicColsHtml}
-          <th scope="col" class="text-left col-status cursor-pointer" data-sort-by="status" tabindex="0" aria-sort="${getAriaSort('status')}"><span data-info-key="col.status">Status</span> ${richSortArrow('status')}</th>
-          <th scope="col" class="text-left col-duration cursor-pointer" data-sort-by="duration" tabindex="0" aria-sort="${getAriaSort('duration')}"><span data-info-key="col.duration">Duration</span> ${richSortArrow('duration')}</th>
+          ${makeSortTh('col-status', 'status', 'Status', ' data-info-key="col.status"')}
+          ${makeSortTh('col-duration', 'duration', 'Duration', ' data-info-key="col.duration"')}
         </tr>`;
       return;
     }
@@ -3344,13 +3369,18 @@ const TestReportApp = {
         const durationText = UIUtils.formatDuration(res ? res.durationMs : null);
         const statusHtml = UIUtils.statusTag(res ? res.status : '');
         const titleFontCls = /\s/.test(String(item.name || '')) ? '' : ' font-mono';
+        const dataAttrs = `data-module="${UIUtils.escapeHTML(item.moduleName || '')}" data-package="${UIUtils.escapeHTML(item.packageName || '')}" data-class="${UIUtils.escapeHTML(item.className || '')}" data-test-case="${UIUtils.escapeHTML(item.name || '')}" ${targetAttr}`;
         const rowAttrs = clickable
-          ? `class="table-row single-suite-row stack-trace-trigger" tabindex="0" data-module="${UIUtils.escapeHTML(item.moduleName || '')}" data-package="${UIUtils.escapeHTML(item.packageName || '')}" data-class="${UIUtils.escapeHTML(item.className || '')}" data-test-case="${UIUtils.escapeHTML(item.name || '')}" ${targetAttr} aria-label="View details for ${UIUtils.escapeHTML(item.name)}"`
+          ? `class="table-row single-suite-row" ${dataAttrs}`
           : 'class="table-row"';
+        const titleAttr = `title="${UIUtils.escapeHTML(item.name)}"`;
+        const titleHtml = clickable
+          ? `<button type="button" class="single-suite-row-btn stack-trace-trigger" ${dataAttrs}><span class="cell-title${titleFontCls}" ${titleAttr}>${UIUtils.escapeHTML(item.name)}</span></button>`
+          : `<span class="cell-title${titleFontCls}" ${titleAttr}>${UIUtils.escapeHTML(item.name)}</span>`;
 
         return `<tr ${rowAttrs}>
-          <td class="col-test" title="${UIUtils.escapeHTML(item.name)}">
-            <span class="cell-title${titleFontCls}">${UIUtils.escapeHTML(item.name)}</span>
+          <td class="col-test">
+            ${titleHtml}
             <span class="cell-meta">${metaPrefix}${failedInlineHtml}</span>
           </td>
           ${targetCell}
@@ -3419,7 +3449,7 @@ const TestReportApp = {
 
   updateTooltipsForOverflow() {
     if (!this.elements.resultsData) return;
-    const nameCells = this.elements.resultsData.querySelectorAll('.sticky-name');
+    const nameCells = this.elements.resultsData.querySelectorAll('.sticky-name, .cell-title');
     nameCells.forEach(cell => {
       const isOverflowing = cell.scrollWidth > cell.clientWidth;
       if (!isOverflowing) {

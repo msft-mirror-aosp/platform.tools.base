@@ -24,11 +24,32 @@ const RichTestDetailView = {
     return SuiteRegistry.resolve(adapterId);
   },
 
+  bindTablistKeyboard(tablist, tabSelector, onSelectIndex) {
+    if (!tablist) return;
+    tablist.addEventListener('keydown', (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const tabs = Array.from(tablist.querySelectorAll(tabSelector));
+      if (tabs.length < 2) return;
+      const currentIdx = tabs.indexOf(e.target.closest(tabSelector));
+      if (currentIdx === -1) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx === -1) return;
+      e.preventDefault();
+      if (nextIdx !== currentIdx) {
+        onSelectIndex(nextIdx);
+      }
+    });
+  },
+
   renderCopyContextAction(app, testCase, activeRun, context, getDetailsFn) {
     const actionsEl = app.elements.detailTopbarActions;
     if (!actionsEl) return;
     actionsEl.innerHTML = `
-      <button type="button" class="l2-copy-link" id="copy-context-btn" aria-label="Copy structured test context as Markdown">
+      <button type="button" class="l2-copy-link" id="copy-context-btn" aria-label="Copy context as Markdown">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
         </svg>
@@ -66,7 +87,7 @@ const RichTestDetailView = {
     });
   },
 
-  render(app, grid, testCase, runs, context = {}) {
+  render(app, grid, testCase, runs, context = {}, options = {}) {
     grid.innerHTML = '';
     grid.classList.add('rich-detail-mode');
 
@@ -95,6 +116,7 @@ const RichTestDetailView = {
     const rootContainer = document.createElement('div');
     rootContainer.className = 'rich-detail-container';
 
+    let contentContainer = rootContainer;
     if (runs.length > 1) {
       const switcher = document.createElement('div');
       switcher.className = 'detail-run-switcher';
@@ -103,26 +125,42 @@ const RichTestDetailView = {
 
       switcher.innerHTML = runs.map((r, idx) => {
         const rNorm = UIUtils.normalizeStatus(r.res?.status);
-        const dotColor = rNorm === TEST_STATUS.FAIL ? '#dc2626' : (rNorm === TEST_STATUS.PASS ? '#15803d' : '#64748b');
+        const statusGlyph = rNorm === TEST_STATUS.FAIL ? '&#x2715;' : (rNorm === TEST_STATUS.PASS ? '&#x2713;' : '&mdash;');
+        const statusCls = rNorm === TEST_STATUS.FAIL ? 'is-fail' : (rNorm === TEST_STATUS.PASS ? 'is-pass' : 'is-skip');
+        const statusLabel = rNorm === TEST_STATUS.FAIL ? 'Failed' : (rNorm === TEST_STATUS.PASS ? 'Passed' : 'Skipped');
         const labelParts = [(r.descriptor && r.descriptor.title) || r.suiteName, r.variantName];
         if (r.targetName && !app.hasOnlyDefaultTarget()) {
           labelParts.unshift(r.targetName);
         }
+        const isSelected = idx === activeIdx;
         return `
-          <button type="button" role="tab" aria-selected="${idx === activeIdx ? 'true' : 'false'}" class="detail-run-pill ${idx === activeIdx ? 'active' : ''}" data-run-idx="${idx}">
-            <span style="width: 8px; height: 8px; border-radius: 9999px; background: ${dotColor}; display: inline-block;" aria-hidden="true"></span>
+          <button type="button" id="detail-run-tab-${idx}" role="tab" aria-selected="${isSelected ? 'true' : 'false'}" aria-controls="detail-run-panel" tabindex="${isSelected ? '0' : '-1'}" class="detail-run-pill ${isSelected ? 'active' : ''}" data-run-idx="${idx}">
+            <span class="detail-run-status-icon ${statusCls}" aria-hidden="true">${statusGlyph}</span>
             <span>${UIUtils.escapeHTML(labelParts.filter(Boolean).join(' · '))}</span>
+            <span class="sr-only"> (${statusLabel})</span>
           </button>
         `;
       }).join('');
 
+      const selectRunTab = (idx) => {
+        if (idx === activeIdx) return;
+        app.state.activeDetailRunIndex = idx;
+        this.render(app, grid, testCase, runs, context, { focusRunTabIdx: idx });
+      };
       switcher.addEventListener('click', (e) => {
         const pill = e.target.closest('button[data-run-idx]');
         if (!pill) return;
-        app.state.activeDetailRunIndex = Number(pill.dataset.runIdx) || 0;
-        this.render(app, grid, testCase, runs, context);
+        selectRunTab(Number(pill.dataset.runIdx) || 0);
       });
+      this.bindTablistKeyboard(switcher, 'button[data-run-idx]', selectRunTab);
       rootContainer.appendChild(switcher);
+
+      const panel = document.createElement('div');
+      panel.id = 'detail-run-panel';
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', `detail-run-tab-${activeIdx}`);
+      rootContainer.appendChild(panel);
+      contentContainer = panel;
     }
 
     const summaryCard = document.createElement('section');
@@ -272,7 +310,7 @@ const RichTestDetailView = {
             ${sourceLocHtml}
             ${topologyHtml}
           </div>
-          <h2 class="detail-title${titleFontCls}">${UIUtils.escapeHTML(displayMethodName)}</h2>
+          <h2 class="detail-title${titleFontCls}" tabindex="-1">${UIUtils.escapeHTML(displayMethodName)}</h2>
           <p class="detail-subtitle font-mono">${UIUtils.escapeHTML(subtitleParts.filter(Boolean).join(' · '))}</p>
         </div>
         <div class="detail-summary-verdict">${UIUtils.statusTag(res.status)}</div>
@@ -280,7 +318,7 @@ const RichTestDetailView = {
       <div class="detail-facts">${facts.join('')}</div>
       ${actorsHtml}
     `;
-    rootContainer.appendChild(summaryCard);
+    contentContainer.appendChild(summaryCard);
 
     const callout = res.callout || null;
     const stackTrace = activeRun.stackTrace || '';
@@ -329,7 +367,7 @@ const RichTestDetailView = {
             <div class="detail-stacktrace-toolbar">
               <button type="button" class="copy-btn" data-copy-stack="true">Copy stack trace</button>
             </div>
-            <pre class="error-stack-pre">${UIUtils.escapeHTML(stackTrace)}</pre>
+            <pre class="error-stack-pre" tabindex="0" role="region" aria-label="Full stack trace">${UIUtils.escapeHTML(stackTrace)}</pre>
           </details>
         ` : ''}
       `;
@@ -342,7 +380,7 @@ const RichTestDetailView = {
           app.copyToClipboard(stackTrace, copyStackBtn, 'Stack trace copied to clipboard');
         });
       }
-      rootContainer.appendChild(calloutEl);
+      contentContainer.appendChild(calloutEl);
     }
 
     if (steps.length > 0) {
@@ -422,16 +460,16 @@ const RichTestDetailView = {
           <ol class="detail-steps">${stepsHtml}</ol>
         </div>
       `;
-      rootContainer.appendChild(stepsSection);
+      contentContainer.appendChild(stepsSection);
     }
 
     const logsSlot = document.createElement('div');
     logsSlot.dataset.role = 'logs-slot';
-    rootContainer.appendChild(logsSlot);
+    contentContainer.appendChild(logsSlot);
 
     const artifactsSlot = document.createElement('div');
     artifactsSlot.dataset.role = 'artifacts-slot';
-    rootContainer.appendChild(artifactsSlot);
+    contentContainer.appendChild(artifactsSlot);
 
     const propsEntries = res.properties && typeof res.properties === 'object'
       ? Object.entries(res.properties)
@@ -466,10 +504,16 @@ const RichTestDetailView = {
           </table>
         </div>
       `;
-      rootContainer.appendChild(propsSection);
+      contentContainer.appendChild(propsSection);
     }
 
     grid.appendChild(rootContainer);
+    if (typeof options.focusRunTabIdx === 'number') {
+      const activeRunTab = rootContainer.querySelector(`button[data-run-idx="${options.focusRunTabIdx}"]`);
+      if (activeRunTab && typeof activeRunTab.focus === 'function') {
+        activeRunTab.focus();
+      }
+    }
 
     const renderLogsAndArtifacts = (detail, envDetail, isLoadingLogs) => {
       this.renderLogsSection(app, logsSlot, res, descriptor, detail, isLoadingLogs);
@@ -567,14 +611,15 @@ const RichTestDetailView = {
       if (logMeta.length === 0) return;
       const metaItemsHtml = logMeta.map(m => {
         const safeHref = UIUtils.sanitizeUrl(m.artifactPath, false);
+        const logTitle = m.title || 'Log file';
         return `
           <div class="detail-artifact-block">
             <div class="detail-artifact-head" style="margin-bottom: 0;">
               <div class="detail-artifact-title">
-                <span>${UIUtils.escapeHTML(m.title || 'Log file')}</span>
+                <span>${UIUtils.escapeHTML(logTitle)}</span>
                 ${m.lineCount ? `<span class="text-xs text-gray-600">(${UIUtils.escapeHTML(m.lineCount)} lines)</span>` : ''}
               </div>
-              ${safeHref ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeHref)}" download>Download</a>` : ''}
+              ${safeHref ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeHref)}" download aria-label="Download ${UIUtils.escapeHTML(logTitle)}">Download</a>` : ''}
             </div>
           </div>
         `;
@@ -594,7 +639,7 @@ const RichTestDetailView = {
     }
 
     const formatLogHtml = (text) => {
-      if (!text) return '<span class="text-gray-500">(empty)</span>';
+      if (!text) return '<span class="detail-log-empty">(empty)</span>';
       const errPattern = /(\bE\/|\bF\/|\bERROR\b|\bSEVERE\b|\bFATAL\b|Exception\b|AssertionError\b|Caused by:|\bFAILED\b|^\s+at\s+\S+)/;
       const strongPattern = /\]\s+(PASSED|FAILED)\b/;
       return splitLogLines(text).map(line => {
@@ -614,36 +659,40 @@ const RichTestDetailView = {
     section.className = 'detail-section';
     section.setAttribute('aria-label', 'Logs');
 
-    const renderActiveStream = () => {
+    const renderActiveStream = (restoreTabFocus = false) => {
       const current = streams[activeTabIdx] || streams[0];
       const safeDownload = UIUtils.sanitizeUrl(current.artifactPath, false);
       const lineCountText = `${current.lineCount} line${current.lineCount === 1 ? '' : 's'}${current.truncationSuffix || ''}`;
+      const escapedTitle = UIUtils.escapeHTML(current.title);
 
       if (streams.length === 1) {
         section.innerHTML = `
           <div class="detail-section-head">
             <div class="detail-section-head-left">
-              <h3 class="detail-section-title">${UIUtils.escapeHTML(current.title)}</h3>
+              <h3 class="detail-section-title">${escapedTitle}</h3>
               <span class="detail-section-meta" data-role="log-stream-meta">${UIUtils.escapeHTML(lineCountText)}</span>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" class="copy-btn detail-mini-btn" data-action="copy-log">Copy</button>
-              ${safeDownload ? `<a class="copy-btn detail-mini-btn" href="${UIUtils.escapeHTML(safeDownload)}" download>Download</a>` : ''}
+              <button type="button" class="copy-btn detail-mini-btn" data-action="copy-log" aria-label="Copy ${escapedTitle}">Copy</button>
+              ${safeDownload ? `<a class="copy-btn detail-mini-btn" href="${UIUtils.escapeHTML(safeDownload)}" download aria-label="Download ${escapedTitle}">Download</a>` : ''}
             </div>
           </div>
           <div class="detail-card">
-            <pre class="detail-log font-mono" tabindex="0">${formatLogHtml(current.content)}</pre>
+            <pre class="detail-log font-mono" tabindex="0" role="region" aria-label="${escapedTitle}">${formatLogHtml(current.content)}</pre>
           </div>
         `;
       } else {
         const tabsHtml = `
           <div class="detail-log-tabs" role="tablist" aria-label="Log streams">
-            ${streams.map((s, idx) => `
-              <button type="button" role="tab" aria-selected="${idx === activeTabIdx ? 'true' : 'false'}" class="detail-log-tab ${idx === activeTabIdx ? 'active' : ''}" data-log-tab="${idx}">
+            ${streams.map((s, idx) => {
+              const isSelected = idx === activeTabIdx;
+              return `
+              <button type="button" id="detail-log-tab-${idx}" role="tab" aria-selected="${isSelected ? 'true' : 'false'}" aria-controls="detail-log-panel" tabindex="${isSelected ? '0' : '-1'}" class="detail-log-tab ${isSelected ? 'active' : ''}" data-log-tab="${idx}">
                 <span>${UIUtils.escapeHTML(s.title)}</span>
                 <span class="detail-log-tab-count">(${UIUtils.escapeHTML(s.lineCount)})</span>
               </button>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         `;
         const metaText = `${current.title} · ${lineCountText}`;
@@ -656,24 +705,38 @@ const RichTestDetailView = {
           </div>
           <div class="detail-card">
             ${tabsHtml}
-            <div class="detail-log-toolbar">
-              <span data-role="log-stream-meta">${UIUtils.escapeHTML(metaText)}</span>
-              <div class="flex items-center gap-2">
-                <button type="button" class="copy-btn" data-action="copy-log">Copy</button>
-                ${safeDownload ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeDownload)}" download>Download</a>` : ''}
+            <div id="detail-log-panel" role="tabpanel" aria-labelledby="detail-log-tab-${activeTabIdx}">
+              <div class="detail-log-toolbar">
+                <span data-role="log-stream-meta">${UIUtils.escapeHTML(metaText)}</span>
+                <div class="flex items-center gap-2">
+                  <button type="button" class="copy-btn" data-action="copy-log" aria-label="Copy ${escapedTitle}">Copy</button>
+                  ${safeDownload ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeDownload)}" download aria-label="Download ${escapedTitle}">Download</a>` : ''}
+                </div>
               </div>
+              <pre class="detail-log font-mono" tabindex="0" role="region" aria-label="${escapedTitle}">${formatLogHtml(current.content)}</pre>
             </div>
-            <pre class="detail-log font-mono" tabindex="0">${formatLogHtml(current.content)}</pre>
           </div>
         `;
       }
 
+      const selectLogTab = (idx) => {
+        if (idx === activeTabIdx) return;
+        activeTabIdx = idx;
+        renderActiveStream(true);
+      };
       section.querySelectorAll('button[data-log-tab]').forEach(tabBtn => {
         tabBtn.addEventListener('click', () => {
-          activeTabIdx = Number(tabBtn.dataset.logTab) || 0;
-          renderActiveStream();
+          selectLogTab(Number(tabBtn.dataset.logTab) || 0);
         });
       });
+      this.bindTablistKeyboard(section.querySelector('.detail-log-tabs'), 'button[data-log-tab]', selectLogTab);
+
+      if (restoreTabFocus) {
+        const activeTabBtn = section.querySelector(`button[data-log-tab="${activeTabIdx}"]`);
+        if (activeTabBtn && typeof activeTabBtn.focus === 'function') {
+          activeTabBtn.focus();
+        }
+      }
 
       const copyLogBtn = section.querySelector('[data-action="copy-log"]');
       if (copyLogBtn) {
@@ -714,11 +777,12 @@ const RichTestDetailView = {
         </div>
       ` : '';
 
+      const artifactTitle = art.name || defaultArtifactTitle;
       blocksHtml.push(`
         <div class="detail-artifact-block">
           <div class="detail-artifact-head">
-            <div class="detail-artifact-title">${UIUtils.escapeHTML(art.name || defaultArtifactTitle)}</div>
-            ${safePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safePath)}" download>Download</a>` : ''}
+            <div class="detail-artifact-title">${UIUtils.escapeHTML(artifactTitle)}</div>
+            ${safePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safePath)}" download aria-label="Download ${UIUtils.escapeHTML(artifactTitle)}">Download</a>` : ''}
           </div>
           ${kvGridHtml}
         </div>

@@ -277,20 +277,22 @@ const BackupSuitePlugin = {
         if (rule.content) {
           copyTargets.push({ label: rule.label || 'Backup rules', content: rule.content });
         }
+        const ruleLabel = rule.label || 'backup_rules.xml';
+        const escapedRuleLabel = UIUtils.escapeHTML(ruleLabel);
         blocks.push(`
           <div class="detail-artifact-block" data-rule-idx="${idx}">
             <div class="detail-artifact-head">
               <div class="detail-artifact-title">
-                <span class="font-mono">${UIUtils.escapeHTML(rule.label || 'backup_rules.xml')}</span>
+                <span class="font-mono">${escapedRuleLabel}</span>
                 ${attrLabel ? `<span class="text-xs text-gray-600 font-mono">(${UIUtils.escapeHTML(attrLabel)})</span>` : ''}
                 ${idx === 0 ? allowBadgeHtml : ''}
               </div>
               <div class="flex items-center gap-2">
-                ${rule.content ? `<button type="button" class="copy-btn" data-copy-config="${copyIdx}">Copy XML</button>` : ''}
-                ${safeRulePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeRulePath)}" download>Download</a>` : ''}
+                ${rule.content ? `<button type="button" class="copy-btn" data-copy-config="${copyIdx}" aria-label="Copy XML for ${escapedRuleLabel}">Copy XML</button>` : ''}
+                ${safeRulePath ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeRulePath)}" download aria-label="Download ${escapedRuleLabel}">Download</a>` : ''}
               </div>
             </div>
-            ${rule.content ? `<pre class="detail-rule-xml font-mono" tabindex="0">${formatRuleXml(rule.content, rule.label)}</pre>` : ''}
+            ${rule.content ? `<pre class="detail-rule-xml font-mono" tabindex="0" role="region" aria-label="${escapedRuleLabel} contents">${formatRuleXml(rule.content, rule.label)}</pre>` : ''}
           </div>
         `);
       });
@@ -303,12 +305,13 @@ const BackupSuitePlugin = {
         const keyHeading = file.key === 'fullBackupContent'
           ? 'android:fullBackupContent'
           : (file.key === 'dataExtractionRules' ? 'android:dataExtractionRules' : (file.label || file.key || 'Rule'));
+        const fileDisplay = file.label || file.reference || keyHeading;
         return `
           <div class="detail-kv-card">
             <div class="detail-kv-key font-mono">${UIUtils.escapeHTML(keyHeading)}</div>
             <div class="detail-kv-val font-mono text-sm flex items-center justify-between gap-2">
               <span>${UIUtils.escapeHTML(file.reference || file.label || '')}</span>
-              ${safeHref ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeHref)}" download>Download</a>` : ''}
+              ${safeHref ? `<a class="copy-btn" href="${UIUtils.escapeHTML(safeHref)}" download aria-label="Download ${UIUtils.escapeHTML(fileDisplay)}">Download</a>` : ''}
             </div>
           </div>
         `;
@@ -362,11 +365,12 @@ const BackupSuitePlugin = {
     };
 
     let isOpen = Boolean(app && app.state && env.envId && app.state.suiteRulesOpenEnvId === env.envId);
-    actionsEl.innerHTML = `<button type="button" class="suite-env-docs-link suite-env-rules-btn" data-action="toggle-suite-rules" aria-expanded="${isOpen ? 'true' : 'false'}">${formatBtnLabel(initialActive, isOpen)}</button>${actionsEl.innerHTML}`;
+    actionsEl.innerHTML = `<button type="button" class="suite-env-docs-link suite-env-rules-btn" data-action="toggle-suite-rules" aria-expanded="${isOpen ? 'true' : 'false'}" aria-controls="suite-rules-drawer">${formatBtnLabel(initialActive, isOpen)}</button>${actionsEl.innerHTML}`;
 
     const toggleBtn = actionsEl.querySelector('[data-action="toggle-suite-rules"]');
     const doc = bar.ownerDocument || document;
     const drawer = doc.createElement('div');
+    drawer.id = 'suite-rules-drawer';
     drawer.className = `suite-env-rules-drawer${isOpen ? '' : ' hidden'}`;
     drawer.setAttribute('data-role', 'suite-rules-drawer');
     bar.appendChild(drawer);
