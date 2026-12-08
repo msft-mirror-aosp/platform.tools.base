@@ -49,25 +49,22 @@ import com.android.utils.GrabProcessOutput
 import com.android.utils.GrabProcessOutput.IProcessOutput
 import com.android.utils.ILogger
 import com.android.utils.PathUtils
+import com.android.utils.writeKeyValueFile
 import com.google.common.annotations.VisibleForTesting
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStreamReader
-import java.io.OutputStreamWriter
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
-import java.nio.file.AccessDeniedException
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.StandardCopyOption
 import java.util.Scanner
 import java.util.concurrent.TimeoutException
 import java.util.regex.Matcher
@@ -1571,41 +1568,12 @@ private constructor(
  */
 @Throws(IOException::class)
 internal fun writeIniFile(iniFile: Path, values: Map<String, String?>, addEncoding: Boolean) {
-  if (Files.exists(iniFile) && !Files.isWritable(iniFile)) {
-    throw AccessDeniedException(iniFile.toString())
-  }
-  val charset = StandardCharsets.UTF_8
-  val parent = iniFile.toAbsolutePath().parent
-  val prefix = "${iniFile.fileName}.".padEnd(3, '_')
-  val tempFile = Files.createTempFile(parent, prefix, ".tmp")
-  try {
-    OutputStreamWriter(Files.newOutputStream(tempFile), charset).use { writer ->
-      val finalValues =
-        if (addEncoding) {
-          // Write down the charset we're using in case we want to use it later.
-          values + (ConfigKey.ENCODING to charset.name())
-        } else {
-          values
-        }
-
-      for (key in finalValues.keys.sorted()) {
-        val value = finalValues[key]
-        if (value != null) {
-          writer.write("$key=$value\n")
-        }
-      }
+  val finalValues =
+    if (addEncoding) {
+      // Write down the charset we're using in case we want to use it later.
+      values + (ConfigKey.ENCODING to StandardCharsets.UTF_8.name())
+    } else {
+      values
     }
-    try {
-      Files.move(tempFile, iniFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch (_: AtomicMoveNotSupportedException) {
-      Files.move(tempFile, iniFile, StandardCopyOption.REPLACE_EXISTING)
-    }
-  } catch (t: Throwable) {
-    try {
-      tempFile.deleteIfExists()
-    } catch (e: IOException) {
-      t.addSuppressed(e)
-    }
-    throw t
-  }
+  writeKeyValueFile(iniFile, finalValues)
 }
