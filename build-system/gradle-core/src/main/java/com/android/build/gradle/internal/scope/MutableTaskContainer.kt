@@ -34,6 +34,8 @@ import com.android.build.gradle.tasks.ProcessAndroidResources
 import com.android.build.gradle.tasks.RenderscriptCompile
 import org.gradle.api.DefaultTask
 import org.gradle.api.Task
+import org.gradle.api.file.Directory
+import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.TaskProvider
 import org.gradle.api.tasks.bundling.Zip
@@ -101,4 +103,10 @@ class MutableTaskContainer : TaskContainer {
   var coverageReportTask: TaskProvider<out Task>? = null
 
   var validateSigningTask: TaskProvider<out ValidateSigningTask>? = null
+
+  /**
+   * Directories containing the JaCoCo Ant classpath jars and version file for each test suite of this variant that collects JaCoCo
+   * coverage, keyed by test suite name.
+   */
+  val jacocoClasspathByTestSuite: MutableMap<String, Provider<Directory>> = linkedMapOf()
 }

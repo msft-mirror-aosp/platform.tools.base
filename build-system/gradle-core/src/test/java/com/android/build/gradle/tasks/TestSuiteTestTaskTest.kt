@@ -1246,6 +1246,77 @@ class TestSuiteTestTaskTest {
   }
 
   @Test
+  fun parseCoverageMetadata_roundTripsWriteCoverageMetadata() {
+    val coverageDir = File(folder.root, "nested/parsed")
+    val metadataFile =
+      TestSuiteTestTask.writeCoverageMetadata(
+        directory = coverageDir,
+        modulePath = ":app",
+        testedVariantName = "debug",
+        testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+        testSuiteTarget = "pixel6",
+        jacocoVersion = "0.8.14",
+      )
+
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(metadataFile))
+      .isEqualTo(
+        TestSuiteTestTask.Companion.CoverageDataMetadata(
+          modulePath = ":app",
+          testedVariantName = "debug",
+          testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+          testTarget = "pixel6",
+          jacocoVersion = "0.8.14",
+        )
+      )
+  }
+
+  @Test
+  fun parseCoverageMetadata_defaultsMissingTargetAndAllowsBlankOrMissingJacocoVersion() {
+    val metadataFile = folder.newFile("metadata-defaults.txt")
+    metadataFile.writeText(
+      """
+      malformed-line-without-equals
+       modulePath = :lib 
+      testedVariantName=debug
+      testSuiteName=UnitTest
+      jacocoVersion=   
+      """
+        .trimIndent()
+    )
+
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(metadataFile))
+      .isEqualTo(
+        TestSuiteTestTask.Companion.CoverageDataMetadata(
+          modulePath = ":lib",
+          testedVariantName = "debug",
+          testSuiteName = "UnitTest",
+          testTarget = "unknown_target",
+          jacocoVersion = null,
+        )
+      )
+
+    metadataFile.writeText("modulePath=:lib\ntestedVariantName=debug\ntestSuiteName=UnitTest\n")
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(metadataFile)?.jacocoVersion).isNull()
+  }
+
+  @Test
+  fun parseCoverageMetadata_missingFileOrRequiredKeys_returnsNull() {
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(File(folder.root, "does-not-exist.txt"))).isNull()
+
+    val missingSuite = folder.newFile("metadata-missing-suite.txt")
+    missingSuite.writeText("modulePath=:app\ntestedVariantName=debug\n")
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(missingSuite)).isNull()
+
+    val blankVariant = folder.newFile("metadata-blank-variant.txt")
+    blankVariant.writeText("modulePath=:app\ntestedVariantName=  \ntestSuiteName=UnitTest\n")
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(blankVariant)).isNull()
+
+    val missingModule = folder.newFile("metadata-missing-module.txt")
+    missingModule.writeText("testedVariantName=debug\ntestSuiteName=UnitTest\n")
+    assertThat(TestSuiteTestTask.parseCoverageMetadata(missingModule)).isNull()
+  }
+
+  @Test
   fun managedDeviceTestSuiteCreationAction_handleProvider_deviceTest_publishesCoverageToTestSuiteCodeCoverage() {
     val project = ProjectBuilder.builder().withProjectDir(folder.newFolder()).build()
     val mainVariantArtifacts = ArtifactsImpl(project, "debug")

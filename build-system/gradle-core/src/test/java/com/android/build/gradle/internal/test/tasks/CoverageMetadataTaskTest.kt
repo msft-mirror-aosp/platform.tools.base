@@ -134,5 +134,29 @@ class CoverageMetadataTaskTest {
     assertThat(CoverageMetadataTask.relativePaths(listOf(directory(sharedDir)), rootDir)).containsExactly("../shared/src")
   }
 
+  @Test
+  fun testParseMetadataFile_readsModuleVariantAndSourceDirectories() {
+    task.sourceDirectories.set(listOf("feature/lib/src/main/java", "feature/lib/src/main/kotlin"))
+    task.runTaskAction()
+
+    val parsed = CoverageMetadataTask.parseMetadataFile(outputFile)
+
+    assertThat(parsed)
+      .isEqualTo(
+        CoverageMetadataTask.Companion.CoverageVariantMetadata(
+          modulePath = ":feature:lib",
+          testedVariantName = "debug",
+          sourceDirectories = listOf("feature/lib/src/main/java", "feature/lib/src/main/kotlin"),
+        )
+      )
+  }
+
+  @Test
+  fun testParseMetadataFile_missingFileOrRequiredKeys_returnsNull() {
+    assertThat(CoverageMetadataTask.parseMetadataFile(File(temporaryFolder.root, "does-not-exist.txt"))).isNull()
+    outputFile.writeText("modulePath=:feature:lib\n")
+    assertThat(CoverageMetadataTask.parseMetadataFile(outputFile)).isNull()
+  }
+
   private fun directory(file: File): Directory = project.objects.directoryProperty().fileValue(file).get()
 }

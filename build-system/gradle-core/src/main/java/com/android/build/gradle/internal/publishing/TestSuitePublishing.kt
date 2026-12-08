@@ -22,16 +22,23 @@ import com.android.build.api.variant.impl.HasDeviceTestsCreationConfig
 import com.android.build.api.variant.impl.HasHostTestsCreationConfig
 import com.android.build.gradle.internal.component.ComponentCreationConfig
 import com.android.build.gradle.internal.component.DeviceTestCreationConfig
+import com.android.build.gradle.internal.component.VariantCreationConfig
+import com.android.build.gradle.internal.coverage.getTestSuiteJacocoVersion
+import com.android.build.gradle.internal.coverage.getUnitTestJacocoVersion
 import com.android.build.gradle.internal.dependency.AndroidAttributes
 import com.android.build.gradle.internal.scope.ArtifactBuiltBy
 import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.scope.InternalMultipleArtifactType
 import com.android.build.gradle.internal.scope.publishArtifactsToConfiguration
+import com.android.build.gradle.internal.tasks.JacocoTask
+import com.android.build.gradle.internal.tasks.factory.TaskFactory
+import com.android.build.gradle.internal.test.tasks.CollectJacocoClasspathTask
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_NAME
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_SUITE_KEY
 import com.android.build.gradle.tasks.factory.AndroidUnitTest
 import com.android.builder.core.ComponentTypeImpl
+import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.attributes.Attribute
 import org.gradle.api.attributes.AttributeCompatibilityRule
@@ -40,6 +47,7 @@ import org.gradle.api.attributes.AttributesSchema
 import org.gradle.api.attributes.CompatibilityCheckDetails
 import org.gradle.api.attributes.MultipleCandidatesDetails
 import org.gradle.api.file.Directory
+import org.gradle.api.file.RegularFile
 import org.gradle.api.provider.Provider
 
 /*
@@ -118,11 +126,18 @@ fun publishArtifactsByTestSuite(
   configuration: Configuration,
   artifactType: AndroidArtifacts.ArtifactType,
   artifactsBySuite: Map<String, List<Any>>,
+  isDirectory: Boolean = false,
 ) {
   if (artifactsBySuite.isEmpty()) return
   for ((testSuite, artifacts) in artifactsBySuite) {
     require(testSuite != ALL_TEST_SUITES) { "'$ALL_TEST_SUITES' isn't a valid test suite name." }
-    publishArtifactsToConfiguration(configuration, artifacts, artifactType, AndroidAttributes(TEST_SUITE_ATTRIBUTE to testSuite))
+    publishArtifactsToConfiguration(
+      configuration,
+      artifacts,
+      artifactType,
+      AndroidAttributes(TEST_SUITE_ATTRIBUTE to testSuite),
+      isDirectory = isDirectory,
+    )
   }
   publishArtifactsToConfiguration(
     configuration,
@@ -130,6 +145,7 @@ fun publishArtifactsByTestSuite(
     artifactsBySuite.values.flatten().distinct(),
     artifactType,
     AndroidAttributes(TEST_SUITE_ATTRIBUTE to ALL_TEST_SUITES),
+    isDirectory = isDirectory,
   )
 }
 
@@ -214,18 +230,85 @@ fun testCoverageDataByTestSuite(creationConfig: ComponentCreationConfig): Map<St
 }
 
 /**
- * What computing the code coverage of the variant of [creationConfig] needs besides the coverage data of its test tasks: the directory of
- * the classes that the reports cover, and the file with its source directories. Empty if the variant doesn't produce them.
+ * Returns the pair of (classes directory, coverage metadata file) providers for [creationConfig], or null if the variant doesn't produce
+ * them.
  */
-private fun coverageClasses(creationConfig: ComponentCreationConfig): List<Any> {
+internal fun localCoverageClasses(creationConfig: ComponentCreationConfig): Pair<Provider<Directory>, Provider<RegularFile>>? {
   val artifacts = creationConfig.artifacts
   if (
     artifacts.getArtifactContainer(InternalArtifactType.COVERAGE_CLASSES).needInitialProducer().get() ||
       artifacts.getArtifactContainer(InternalArtifactType.COVERAGE_METADATA).needInitialProducer().get()
   ) {
-    return emptyList()
+    return null
   }
-  return listOf(artifacts.get(InternalArtifactType.COVERAGE_CLASSES), artifacts.get(InternalArtifactType.COVERAGE_METADATA))
+  return artifacts.get(InternalArtifactType.COVERAGE_CLASSES) to artifacts.get(InternalArtifactType.COVERAGE_METADATA)
+}
+
+/**
+ * What computing the code coverage of the variant of [creationConfig] needs besides the coverage data of its test tasks: the directory of
+ * the classes that the reports cover, and the file with its source directories. Empty if the variant doesn't produce them.
+ */
+private fun coverageClasses(creationConfig: ComponentCreationConfig): List<Any> {
+  val (classesDir, metadataFile) = localCoverageClasses(creationConfig) ?: return emptyList()
+  return listOf(classesDir, metadataFile)
+}
+
+/**
+ * Returns the JaCoCo version configured for [testSuiteName] on [creationConfig], or null if the suite has mismatched host and device JaCoCo
+ * versions or isn't associated with a known version.
+ */
+internal fun jacocoVersionForTestSuite(
+  project: Project,
+  creationConfig: ComponentCreationConfig,
+  testSuiteName: String,
+): String? =
+  when (testSuiteName) {
+    AndroidUnitTest.CURRENT_TEST_SUITE -> getUnitTestJacocoVersion(project, creationConfig)
+    CONNECTED_TEST_TEST_SUITE_NAME -> JacocoTask.getAndroidTestJacocoVersion(creationConfig)
+    else ->
+      (creationConfig as? VariantCreationConfig)
+        ?.testSuites
+        ?.firstOrNull { it.name == testSuiteName }
+        ?.let { getTestSuiteJacocoVersion(project, it) }
+  }
+
+/**
+ * Lazily registers a [CollectJacocoClasspathTask] per distinct JaCoCo version used by the test suites of [creationConfig] that collect
+ * coverage, storing the output directory provider per suite on `creationConfig.taskContainer.jacocoClasspathByTestSuite`.
+ *
+ * Call once all test tasks of [creationConfig] have been registered.
+ */
+internal fun registerJacocoClasspathByTestSuite(
+  project: Project,
+  taskFactory: TaskFactory,
+  creationConfig: ComponentCreationConfig,
+) {
+  if (localCoverageClasses(creationConfig) == null) return
+  val coverageSuites = testCoverageDataByTestSuite(creationConfig).keys
+  if (coverageSuites.isEmpty()) return
+  val outputDirByVersion = linkedMapOf<String, Provider<Directory>>()
+  for (suite in coverageSuites) {
+    val jacocoVersion = jacocoVersionForTestSuite(project, creationConfig, suite) ?: continue
+    val outputDir =
+      outputDirByVersion.getOrPut(jacocoVersion) {
+        CollectJacocoClasspathTask.registerOrGet(project, taskFactory, jacocoVersion).flatMap { it.outputDir }
+      }
+    creationConfig.taskContainer.jacocoClasspathByTestSuite[suite] = outputDir
+  }
+}
+
+/**
+ * Filters [artifactsBySuite] to the entries matching [selectedSuites] (case-insensitive), or returns all entries when [ALL_TEST_SUITES] is
+ * in [selectedSuites].
+ */
+internal fun <T> filterByTestSuites(artifactsBySuite: Map<String, List<T>>, selectedSuites: Set<String>): List<T> {
+  if (ALL_TEST_SUITES in selectedSuites) {
+    return artifactsBySuite.values.flatten().distinct()
+  }
+  return artifactsBySuite.entries
+    .filter { (suite, _) -> selectedSuites.any { requested -> requested.equals(suite, ignoreCase = true) } }
+    .flatMap { it.value }
+    .distinct()
 }
 
 /**
@@ -234,8 +317,8 @@ private fun coverageClasses(creationConfig: ComponentCreationConfig): List<Any> 
  * - the test results ([AndroidArtifacts.ArtifactType.TEST_RESULTS]);
  * - the coverage data ([AndroidArtifacts.ArtifactType.TEST_COVERAGE_DATA]);
  * - with the coverage data of each test suite, what computing code coverage from it needs
- *   ([AndroidArtifacts.ArtifactType.COVERAGE_CLASSES]). It's the same for every test suite of the variant, and published with each of them
- *   so that a module without the test suites that a consumer selects contributes nothing, and isn't compiled for it.
+ *   ([AndroidArtifacts.ArtifactType.COVERAGE_CLASSES]) and the JaCoCo classpath for that suite's configured JaCoCo version
+ *   ([AndroidArtifacts.ArtifactType.JACOCO_CLASSPATH]).
  *
  * Called when the variant publishes its artifacts, once all the test tasks of the variant are registered.
  */
@@ -244,6 +327,10 @@ fun publishTestDataByTestSuite(creationConfig: ComponentCreationConfig, configTy
   val resultsBySuite = testResultsByTestSuite(creationConfig)
   val coverageDataBySuite = testCoverageDataByTestSuite(creationConfig)
   val coverageClasses = coverageClasses(creationConfig)
+  val jacocoClasspathBySuite =
+    creationConfig.taskContainer.jacocoClasspathByTestSuite
+      .filterKeys { it in coverageDataBySuite }
+      .mapValues { (_, provider) -> listOf<Any>(provider) }
   for (configType in configTypes) {
     val configuration = creationConfig.variantDependencies.getElements(PublishedConfigSpec(configType)) ?: continue
     publishArtifactsByTestSuite(configuration, AndroidArtifacts.ArtifactType.TEST_RESULTS, resultsBySuite)
@@ -253,6 +340,12 @@ fun publishTestDataByTestSuite(creationConfig: ComponentCreationConfig, configTy
         configuration,
         AndroidArtifacts.ArtifactType.COVERAGE_CLASSES,
         coverageDataBySuite.mapValues { coverageClasses },
+      )
+      publishArtifactsByTestSuite(
+        configuration,
+        AndroidArtifacts.ArtifactType.JACOCO_CLASSPATH,
+        jacocoClasspathBySuite,
+        isDirectory = true,
       )
     }
   }

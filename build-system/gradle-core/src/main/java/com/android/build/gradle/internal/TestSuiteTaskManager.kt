@@ -31,6 +31,7 @@ import com.android.build.gradle.internal.component.TestSuiteCreationConfig
 import com.android.build.gradle.internal.component.TestSuiteTargetCreationConfig
 import com.android.build.gradle.internal.coverage.CoverageClassListTask
 import com.android.build.gradle.internal.coverage.JacocoOptions
+import com.android.build.gradle.internal.coverage.getTestSuiteJacocoVersion
 import com.android.build.gradle.internal.dsl.ScreenshotAgpTestSuiteImpl.Companion.SCREENSHOT_TEST_ENGINE_ID
 import com.android.build.gradle.internal.res.LinkApplicationAndroidResourcesTask
 import com.android.build.gradle.internal.scope.InternalArtifactType
@@ -237,6 +238,10 @@ class TestSuiteTaskManager(project: Project, globalConfig: GlobalTaskCreationCon
         project.extensions.findByType(JacocoPluginExtension::class.java)?.toolVersion = JacocoOptions.DEFAULT_VERSION
       }
     }
+    // Capture eagerly at registration time (before BasePlugin runs configureJacocoTransforms, which resets
+    // JacocoPluginExtension.toolVersion)
+    // so TestSuiteTestTask matches HostTestTaskManager and JACOCO_CLASSPATH publication.
+    val suiteJacocoVersion = if (creationConfig.codeCoverageEnabled) getTestSuiteJacocoVersion(project, creationConfig) else null
 
     // first create all tasks related to processing the source folders.
     val allSourcesProcessingTasks =
@@ -272,7 +277,15 @@ class TestSuiteTaskManager(project: Project, globalConfig: GlobalTaskCreationCon
           )
         val testSuiteTestTask =
           taskFactory.register(
-            TestSuiteTestTask.CreationAction(creationConfig, target, taskName, targetManagedDevices, connectedCheckSerials, isUpdate)
+            TestSuiteTestTask.CreationAction(
+              creationConfig,
+              target,
+              taskName,
+              targetManagedDevices,
+              connectedCheckSerials,
+              isUpdate,
+              jacocoVersion = if (isUpdate) null else suiteJacocoVersion,
+            )
           )
         if (isUpdate) {
           testTasksByTarget[target]?.configure { testTask ->

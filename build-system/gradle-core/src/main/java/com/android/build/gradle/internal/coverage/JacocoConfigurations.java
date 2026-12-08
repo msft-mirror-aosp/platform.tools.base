@@ -17,8 +17,13 @@
 package com.android.build.gradle.internal.coverage;
 
 import com.android.annotations.NonNull;
+
+import org.gradle.api.NamedDomainObjectProvider;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Class to keep track of Jacoco-specific configurations. */
 public final class JacocoConfigurations {
@@ -51,5 +56,69 @@ public final class JacocoConfigurations {
         project.getDependencies()
                 .add(ANT_CONFIGURATION_NAME, "org.jacoco:org.jacoco.ant:" + jacocoVersion);
         return configuration;
+    }
+
+    private static final Pattern SIMPLE_DOT_VERSION =
+            Pattern.compile("[a-zA-Z0-9]+(\\.[a-zA-Z0-9]+)*");
+
+    /**
+     * Encodes a JaCoCo version into a valid, collision-free Gradle identifier suffix. Standard
+     * dot-separated versions (e.g. {@code 0.8.16}) map to {@code 0_8_16}; any other version is
+     * prefixed with {@code __} and hex-escapes non-alphanumeric characters so distinct versions
+     * never collide.
+     */
+    @NonNull
+    public static String sanitizeVersion(@NonNull String jacocoVersion) {
+        String trimmed = jacocoVersion.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("JaCoCo version must not be blank.");
+        }
+        if (SIMPLE_DOT_VERSION.matcher(trimmed).matches()) {
+            return trimmed.replace('.', '_');
+        }
+        StringBuilder sb = new StringBuilder("__");
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+                sb.append(c);
+            } else {
+                sb.append('_').append(Integer.toHexString(c).toLowerCase(Locale.ROOT)).append('_');
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Register or retrieve a version-scoped configuration containing jars for a specific JaCoCo
+     * version, allowing a project or report consumer to resolve multiple JaCoCo versions without
+     * colliding on {@link #ANT_CONFIGURATION_NAME}.
+     */
+    @NonNull
+    public static NamedDomainObjectProvider<Configuration> getJacocoAntTaskConfigurationForVersion(
+            @NonNull Project project, @NonNull String jacocoVersion) {
+        String trimmedVersion = jacocoVersion.trim();
+        String configurationName = ANT_CONFIGURATION_NAME + "_" + sanitizeVersion(trimmedVersion);
+        if (project.getConfigurations().getNames().contains(configurationName)) {
+            return project.getConfigurations().named(configurationName);
+        }
+
+        return project.getConfigurations()
+                .register(
+                        configurationName,
+                        configuration -> {
+                            configuration.setTransitive(true);
+                            configuration.setCanBeConsumed(false);
+                            configuration.setDescription(
+                                    "The Jacoco Ant task classpath for version "
+                                            + trimmedVersion
+                                            + ".");
+                            configuration
+                                    .getDependencies()
+                                    .add(
+                                            project.getDependencies()
+                                                    .create(
+                                                            "org.jacoco:org.jacoco.ant:"
+                                                                    + trimmedVersion));
+                        });
     }
 }

@@ -101,6 +101,34 @@ abstract class CoverageMetadataTask : NonIncrementalTask() {
     /** The key of each source directory of the variant, relative to the root project. The file has one line per directory. */
     const val SOURCE_DIRECTORY_KEY = "sourceDirectory"
 
+    /** Parsed contents of [COVERAGE_METADATA_FILE_NAME]. */
+    data class CoverageVariantMetadata(
+      val modulePath: String,
+      val testedVariantName: String,
+      val sourceDirectories: List<String>,
+    )
+
+    fun parseMetadataFile(metadataFile: File): CoverageVariantMetadata? {
+      if (!metadataFile.isFile) return null
+      var modulePath: String? = null
+      var testedVariantName: String? = null
+      val sourceDirectories = mutableListOf<String>()
+      for (line in metadataFile.readLines()) {
+        val parts = line.split("=", limit = 2)
+        if (parts.size != 2) continue
+        val key = parts[0].trim()
+        val value = parts[1].trim()
+        when (key) {
+          TEST_SUITE_METADATA_MODULE_KEY -> modulePath = value
+          TEST_SUITE_METADATA_VARIANT_KEY -> testedVariantName = value
+          SOURCE_DIRECTORY_KEY -> if (value.isNotEmpty()) sourceDirectories.add(value)
+        }
+      }
+      val mod = modulePath?.takeIf { it.isNotEmpty() } ?: return null
+      val variant = testedVariantName?.takeIf { it.isNotEmpty() } ?: return null
+      return CoverageVariantMetadata(mod, variant, sourceDirectories)
+    }
+
     /**
      * The paths of [directories] relative to [rootDir], with `/` as the separator on every platform, falling back to the absolute path when
      * a directory has a different root than [rootDir] (for example on another drive on Windows).

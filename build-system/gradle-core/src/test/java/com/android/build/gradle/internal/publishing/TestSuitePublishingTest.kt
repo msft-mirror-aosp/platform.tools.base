@@ -242,6 +242,16 @@ class TestSuitePublishingTest {
     assertThat(resolveTestResults(testSuite = null, consumerRegistersTheRules = false)).containsExactly("unitTest", "fooHost", "fooDevice")
   }
 
+  @Test
+  fun filterByTestSuites_matchesIgnoringCaseAndDeduplicatesAllSuites() {
+    val bySuite = mapOf("UnitTest" to listOf("shared", "unit"), "hostSuite" to listOf("shared", "host"))
+
+    assertThat(filterByTestSuites(bySuite, setOf("unittest"))).containsExactly("shared", "unit").inOrder()
+    assertThat(filterByTestSuites(bySuite, setOf("HOSTSUITE"))).containsExactly("shared", "host").inOrder()
+    assertThat(filterByTestSuites(bySuite, setOf(ALL_TEST_SUITES))).containsExactly("shared", "unit", "host").inOrder()
+    assertThat(filterByTestSuites(bySuite, setOf("unknown"))).isEmpty()
+  }
+
   /** Whether the compatibility rule finds [consumer] and [producer] compatible, or null if it doesn't decide. */
   private fun checkCompatibility(consumer: String, producer: String): Boolean? {
     var compatible: Boolean? = null

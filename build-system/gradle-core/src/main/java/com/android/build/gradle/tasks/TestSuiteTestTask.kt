@@ -46,7 +46,6 @@ import com.android.build.gradle.internal.coverage.ON_DEVICE_COVERAGE_METADATA_FI
 import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction
 import com.android.build.gradle.internal.coverage.filterValidJacocoCoverageFiles
 import com.android.build.gradle.internal.coverage.findOnDeviceCoverageFiles
-import com.android.build.gradle.internal.coverage.getTestSuiteJacocoVersion
 import com.android.build.gradle.internal.dsl.ManagedVirtualDevice
 import com.android.build.gradle.internal.initialize
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
@@ -145,6 +144,7 @@ import org.gradle.api.tasks.VerificationException
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 import org.gradle.process.CommandLineArgumentProvider
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 import org.gradle.util.GradleVersion
 import org.gradle.workers.WorkerExecutor
@@ -896,6 +896,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     private val targetManagedDevices: List<ManagedVirtualDevice>,
     private val deviceSerials: Provider<List<String>>? = null,
     private val isUpdate: Boolean = false,
+    private val jacocoVersion: String? = null,
   ) : GlobalTaskCreationAction<LegacyReportingTestSuiteTestTask>() {
 
     override val name: String
@@ -924,12 +925,16 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       val variantName = testedVariant.name
       val collectsDeviceCoverage = testApkSource != null && creationConfig.codeCoverageEnabled && testedVariant.debuggable && !isUpdate
       val coverageEnabledForTask = coverageEnabledForTask()
+      val resolvedJacocoVersion = if (coverageEnabledForTask) jacocoVersion else null
+      if (coverageEnabledForTask && hasHostJar && resolvedJacocoVersion != null) {
+        task.project.extensions.findByType(JacocoPluginExtension::class.java)?.toolVersion = resolvedJacocoVersion
+      }
 
       configureCoverageAndMetadata(
         task = task,
         services = creationConfig.services,
         codeCoverageEnabled = coverageEnabledForTask,
-        jacocoVersion = if (coverageEnabledForTask) getTestSuiteJacocoVersion(task.project, creationConfig) else null,
+        jacocoVersion = resolvedJacocoVersion,
         testedVariant = testedVariant,
         testSuiteName = testSuiteName,
         testSuiteTarget = targetName,
@@ -2158,6 +2163,39 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       return computeBestOutput(deviceConfigProvider().abis, builtArtifacts, supportedAbis)
     }
 
+    /** Parsed metadata from [TEST_SUITE_METADATA_FILE] inside a coverage data directory. */
+    data class CoverageDataMetadata(
+      val modulePath: String,
+      val testedVariantName: String,
+      val testSuiteName: String,
+      val testTarget: String,
+      val jacocoVersion: String?,
+    )
+
+    fun parseCoverageMetadata(metadataFile: File): CoverageDataMetadata? {
+      if (!metadataFile.isFile) return null
+      val metadata =
+        metadataFile
+          .readLines()
+          .mapNotNull { line ->
+            val parts = line.split("=", limit = 2)
+            if (parts.size == 2) parts[0].trim() to parts[1].trim() else null
+          }
+          .toMap()
+      val modulePath = metadata[TEST_SUITE_METADATA_MODULE_KEY]?.takeIf { it.isNotEmpty() } ?: return null
+      val testedVariantName = metadata[TEST_SUITE_METADATA_VARIANT_KEY]?.takeIf { it.isNotEmpty() } ?: return null
+      val testSuiteName = metadata[TEST_SUITE_METADATA_SUITE_KEY]?.takeIf { it.isNotEmpty() } ?: return null
+      val testTarget = metadata[TEST_SUITE_METADATA_TARGET_KEY]?.takeIf { it.isNotEmpty() } ?: "unknown_target"
+      val jacocoVersion = metadata[TEST_SUITE_METADATA_JACOCO_VERSION_KEY]?.takeIf { it.isNotEmpty() }
+      return CoverageDataMetadata(
+        modulePath = modulePath,
+        testedVariantName = testedVariantName,
+        testSuiteName = testSuiteName,
+        testTarget = testTarget,
+        jacocoVersion = jacocoVersion,
+      )
+    }
+
     fun parseMetadata(metadataFile: File): Map<String, String> {
       val metadata =
         metadataFile
@@ -2257,7 +2295,7 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         task.coverageEnabled.setDisallowChanges(true)
         if (jacocoVersion != null) {
           task.coverageJacocoVersion.setDisallowChanges(jacocoVersion)
-          val jacocoAntConfiguration = JacocoConfigurations.getJacocoAntTaskConfiguration(task.project, jacocoVersion)
+          val jacocoAntConfiguration = JacocoConfigurations.getJacocoAntTaskConfigurationForVersion(task.project, jacocoVersion)
           task.jacocoAntClasspath.from(task.project.files(jacocoAntConfiguration))
 
           val realTestedVariant =

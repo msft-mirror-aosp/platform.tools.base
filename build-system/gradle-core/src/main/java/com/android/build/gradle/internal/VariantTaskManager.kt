@@ -36,6 +36,7 @@ import com.android.build.gradle.internal.cxx.configure.createCxxTasks
 import com.android.build.gradle.internal.dsl.DataBindingOptions
 import com.android.build.gradle.internal.lint.LintTaskManager
 import com.android.build.gradle.internal.profile.AnalyticsConfiguratorService
+import com.android.build.gradle.internal.publishing.registerJacocoClasspathByTestSuite
 import com.android.build.gradle.internal.services.getBuildService
 import com.android.build.gradle.internal.tasks.BundleLibraryClassesDir
 import com.android.build.gradle.internal.tasks.CheckJetifierTask
@@ -145,6 +146,7 @@ abstract class VariantTaskManager<VariantBuilderT : VariantBuilder, VariantT : V
     for (testComponent in testComponents) {
       createTasksForTest(testComponent)
     }
+    registerJacocoClasspathTasks()
     createTopLevelTasks(componentType, variantModel)
   }
 
@@ -641,6 +643,13 @@ abstract class VariantTaskManager<VariantBuilderT : VariantBuilder, VariantT : V
             .trimIndent(),
         )
       }
+  }
+
+  private fun registerJacocoClasspathTasks() {
+    if (!isReportAggregationEnabled) return
+    for (variant in variantPropertiesList) {
+      registerJacocoClasspathByTestSuite(project, taskFactory, variant)
+    }
   }
 
   /** Register report tasks for test results and code coverage reporting */

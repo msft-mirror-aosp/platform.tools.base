@@ -221,6 +221,7 @@ public class AndroidArtifacts {
     public static final String TYPE_TEST_RESULTS = "android-test-results";
     public static final String TYPE_TEST_COVERAGE_DATA = "android-test-coverage-data";
     public static final String TYPE_COVERAGE_CLASSES = "android-coverage-classes";
+    public static final String TYPE_JACOCO_CLASSPATH = "android-jacoco-classpath";
 
     public enum ConsumedConfigType {
         COMPILE_CLASSPATH("compileClasspath", API_ELEMENTS, true),
@@ -663,7 +664,11 @@ public class AndroidArtifacts {
 
         // What computing code coverage from TEST_COVERAGE_DATA needs: the directory of the classes
         // of the variant that the reports cover, and the file that lists its source directories.
-        COVERAGE_CLASSES(TYPE_COVERAGE_CLASSES);
+        COVERAGE_CLASSES(TYPE_COVERAGE_CLASSES),
+
+        // The JaCoCo Ant classpath jars and version file needed to analyze TEST_COVERAGE_DATA
+        // collected with a specific JaCoCo version.
+        JACOCO_CLASSPATH(TYPE_JACOCO_CLASSPATH);
 
         @NonNull private final String type;
         @Nullable private final ArtifactCategory category;

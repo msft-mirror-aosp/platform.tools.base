@@ -24,10 +24,12 @@ import com.android.build.gradle.integration.common.fixture.project.GradleBuild
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.AndroidProjectDefinition.Companion.DEFAULT_LIB_PATH
 import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
+import com.android.build.gradle.integration.common.fixture.project.plugins.GenericCallback
 import com.android.build.gradle.integration.common.fixture.project.plugins.LibraryComponentCallback
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.publishing.TEST_SUITE_ATTRIBUTE
 import com.android.build.gradle.options.BooleanOption
+import com.android.build.gradle.options.StringOption
 import com.google.common.truth.Truth.assertThat
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -49,6 +51,7 @@ import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
 import org.junit.Rule
 import org.junit.Test
 
@@ -146,6 +149,7 @@ class TestSuiteDataPublishingTest {
     assertThat(coverageData.resolve("metadata.txt").readLines())
       .containsAtLeast("modulePath=:lib", "testedVariantName=debug", "testSuiteName=UnitTest")
     build.assertCoverageClassesOfTheLibrary(data.getValue("coverageClasses"))
+    assertJacocoClasspathMatchesCoverageMetadata(data.getValue("jacocoClasspath"), coverageData)
   }
 
   @Test
@@ -167,6 +171,81 @@ class TestSuiteDataPublishingTest {
     assertThat(coverageData.resolve("metadata.txt").readLines())
       .containsAtLeast("modulePath=:lib", "testedVariantName=debug", "testSuiteName=hostSuite", "testTarget=t1")
     build.assertCoverageClassesOfTheLibrary(data.getValue("coverageClasses"))
+    assertJacocoClasspathMatchesCoverageMetadata(data.getValue("jacocoClasspath"), coverageData)
+  }
+
+  @Test
+  fun aConsumerOfSuitesWithDifferentJacocoVersions_getsVersionScopedClasspathsAndBothUnderAllSuites() {
+    val build = rule.build {
+      gradleProperties {
+        // Host suites (UnitTest, hostSuite) read StringOption.JACOCO_TOOL_VERSION, whereas androidTest reads testCoverage.jacocoVersion.
+        add(StringOption.JACOCO_TOOL_VERSION, "0.8.14")
+      }
+      androidLibrary {
+        android {
+          testCoverage.jacocoVersion = "0.8.15"
+          buildTypes {
+            named("debug") {
+              it.enableUnitTestCoverage = true
+              it.enableAndroidTestCoverage = true
+            }
+          }
+        }
+      }
+    }
+
+    // UnitTest resolves only the host JaCoCo version (0.8.14), matching metadata.txt written by testDebugUnitTest.
+    val unitResult = build.executor.withArgument("-PtestSuite=UnitTest").run(":app:resolveTestSuiteData")
+    assertThat(unitResult.tasks).contains(":lib:collectJacocoAntClasspath0_8_14")
+    assertThat(unitResult.tasks).doesNotContain(":lib:collectJacocoAntClasspath0_8_15")
+    val unitData = build.resolvedTestSuiteData()
+    val unitCoverageData = unitData.getValue("coverageData").single()
+    assertThat(unitCoverageData.resolve("metadata.txt").readLines()).contains("jacocoVersion=0.8.14")
+    assertJacocoClasspathMatchesCoverageMetadata(unitData.getValue("jacocoClasspath"), unitCoverageData)
+
+    // androidTest resolves only the device JaCoCo version (0.8.15) without needing to execute connected tests.
+    val androidResult = build.executor.withArgument("-PtestSuite=androidTest").run(":app:resolveJacocoClasspath")
+    assertThat(androidResult.tasks).contains(":lib:collectJacocoAntClasspath0_8_15")
+    assertThat(androidResult.tasks).doesNotContain(":lib:collectJacocoAntClasspath0_8_14")
+    assertJacocoClasspathDirectories(
+      build.resolvedTestSuiteData(ResolveTestSuiteDataTask.JACOCO_OUTPUT_FILE_NAME).getValue("jacocoClasspath"),
+      "0.8.15",
+    )
+
+    // '*' resolves both version-scoped directories (deduplicating 0.8.14 shared by UnitTest and hostSuite).
+    val allResult = build.executor.withArgument("-PtestSuite=*").run(":app:resolveJacocoClasspath")
+    assertThat(allResult.tasks).containsAtLeast(":lib:collectJacocoAntClasspath0_8_14", ":lib:collectJacocoAntClasspath0_8_15")
+    assertJacocoClasspathDirectories(
+      build.resolvedTestSuiteData(ResolveTestSuiteDataTask.JACOCO_OUTPUT_FILE_NAME).getValue("jacocoClasspath"),
+      "0.8.14",
+      "0.8.15",
+    )
+  }
+
+  @Test
+  fun hostSuiteWithJacocoPluginToolVersionAndAndroidTestCoverage_keepsMetadataAndClasspathAligned() {
+    val build = rule.build {
+      androidLibrary {
+        pluginCallbacks += JacocoPluginToolVersionCallback::class.java
+        android {
+          buildTypes {
+            named("debug") {
+              it.enableUnitTestCoverage = true
+              it.enableAndroidTestCoverage = true
+            }
+          }
+        }
+      }
+    }
+
+    // Even when enableAndroidTestCoverage triggers configureJacocoTransforms() (which resets JacocoPluginExtension.toolVersion after
+    // createTasks()), hostSuite's metadata.txt and published JACOCO_CLASSPATH must both resolve to the user's jacoco.toolVersion (0.8.14).
+    val result = build.executor.withArgument("-PtestSuite=hostSuite").run(":app:resolveTestSuiteData")
+    assertThat(result.tasks).contains(":lib:collectJacocoAntClasspath0_8_14")
+    val data = build.resolvedTestSuiteData()
+    val coverageData = data.getValue("coverageData").single()
+    assertThat(coverageData.resolve("metadata.txt").readLines()).contains("jacocoVersion=0.8.14")
+    assertJacocoClasspathMatchesCoverageMetadata(data.getValue("jacocoClasspath"), coverageData)
   }
 
   @Test
@@ -186,10 +265,12 @@ class TestSuiteDataPublishingTest {
   }
 
   /** The files that the task of the application resolved, by kind. */
-  private fun GradleBuild.resolvedTestSuiteData(): Map<String, List<Path>> =
+  private fun GradleBuild.resolvedTestSuiteData(
+    outputFileName: String = ResolveTestSuiteDataTask.OUTPUT_FILE_NAME
+  ): Map<String, List<Path>> =
     androidApplication()
       .buildDir
-      .resolve(ResolveTestSuiteDataTask.OUTPUT_FILE_NAME)
+      .resolve(outputFileName)
       .readLines()
       .filter { it.isNotEmpty() }
       .groupBy({ it.substringBefore('=') }, { Paths.get(it.substringAfter('=')) })
@@ -208,6 +289,22 @@ class TestSuiteDataPublishingTest {
     assertThat(metadata.readLines()).containsExactlyElementsIn(EXPECTED_COVERAGE_METADATA).inOrder()
   }
 
+  private fun assertJacocoClasspathMatchesCoverageMetadata(jacocoClasspaths: List<Path>, coverageDataDir: Path) {
+    val expectedVersion = coverageDataDir.resolve("metadata.txt").readLines().single { it.startsWith("jacocoVersion=") }.substringAfter("=")
+    assertThat(expectedVersion).isNotEmpty()
+    assertJacocoClasspathDirectories(jacocoClasspaths, expectedVersion)
+  }
+
+  private fun assertJacocoClasspathDirectories(jacocoClasspaths: List<Path>, vararg expectedVersions: String) {
+    assertThat(jacocoClasspaths).hasSize(expectedVersions.size)
+    val actualVersions = jacocoClasspaths.map { dir ->
+      assertThat(dir.isDirectory()).isTrue()
+      assertThat(dir.listDirectoryEntries("*.jar")).isNotEmpty()
+      dir.resolve("jacoco-version.txt").readLines().single()
+    }
+    assertThat(actualVersions).containsExactly(*expectedVersions)
+  }
+
   companion object {
     /** The lines of the file that the library publishes with its classes. */
     private val EXPECTED_COVERAGE_METADATA =
@@ -220,6 +317,14 @@ class TestSuiteDataPublishingTest {
         "sourceDirectory=lib/src/main/kotlin",
         "sourceDirectory=lib/src/debug/kotlin",
       )
+  }
+}
+
+/** Applies Gradle's `jacoco` plugin with a non-default `toolVersion` (0.8.14). */
+class JacocoPluginToolVersionCallback : GenericCallback {
+  override fun handleProject(project: Project) {
+    project.pluginManager.apply("jacoco")
+    project.extensions.configure(JacocoPluginExtension::class.java) { it.toolVersion = "0.8.14" }
   }
 }
 
@@ -268,7 +373,12 @@ class ResolveTestSuiteDataCallback : ApplicationComponentCallback {
         task.testResults.from(testSuiteData(AndroidArtifacts.ArtifactType.TEST_RESULTS))
         task.coverageData.from(testSuiteData(AndroidArtifacts.ArtifactType.TEST_COVERAGE_DATA))
         task.coverageClasses.from(testSuiteData(AndroidArtifacts.ArtifactType.COVERAGE_CLASSES))
+        task.jacocoClasspath.from(testSuiteData(AndroidArtifacts.ArtifactType.JACOCO_CLASSPATH))
         task.outputFile.set(project.layout.buildDirectory.file(ResolveTestSuiteDataTask.OUTPUT_FILE_NAME))
+      }
+      project.tasks.register("resolveJacocoClasspath", ResolveTestSuiteDataTask::class.java) { task ->
+        task.jacocoClasspath.from(testSuiteData(AndroidArtifacts.ArtifactType.JACOCO_CLASSPATH))
+        task.outputFile.set(project.layout.buildDirectory.file(ResolveTestSuiteDataTask.JACOCO_OUTPUT_FILE_NAME))
       }
     }
   }
@@ -282,6 +392,8 @@ abstract class ResolveTestSuiteDataTask : DefaultTask() {
 
   @get:InputFiles @get:PathSensitive(PathSensitivity.ABSOLUTE) abstract val coverageClasses: ConfigurableFileCollection
 
+  @get:InputFiles @get:PathSensitive(PathSensitivity.ABSOLUTE) abstract val jacocoClasspath: ConfigurableFileCollection
+
   @get:OutputFile abstract val outputFile: RegularFileProperty
 
   @TaskAction
@@ -289,11 +401,13 @@ abstract class ResolveTestSuiteDataTask : DefaultTask() {
     val lines =
       testResults.files.map { "testResults=$it" } +
         coverageData.files.map { "coverageData=$it" } +
-        coverageClasses.files.map { "coverageClasses=$it" }
+        coverageClasses.files.map { "coverageClasses=$it" } +
+        jacocoClasspath.files.map { "jacocoClasspath=$it" }
     outputFile.get().asFile.writeText(lines.joinToString("\n"))
   }
 
   companion object {
     const val OUTPUT_FILE_NAME = "testSuiteData.txt"
+    const val JACOCO_OUTPUT_FILE_NAME = "jacocoClasspath.txt"
   }
 }
