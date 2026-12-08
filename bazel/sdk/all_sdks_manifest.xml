@@ -9,5 +9,6 @@
 <manifest>
     <extend-project name="platform/tools/vendor/google_prebuilts/studio/sdk/darwin" groups="default"/>
     <extend-project name="platform/tools/vendor/google_prebuilts/studio/sdk/linux" groups="default"/>
+    <extend-project name="platform/tools/vendor/google_prebuilts/studio/sdk/linux-arm64" groups="default"/>
     <extend-project name="platform/tools/vendor/google_prebuilts/studio/sdk/windows" groups="default"/>
 </manifest>

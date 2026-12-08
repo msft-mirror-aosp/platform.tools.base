@@ -560,6 +560,24 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# NDK r31 is the first NDK with native linux-arm64 host toolchains. It is only
+# checked in for linux-arm64 hosts (see dev-sdk-packages-linux-arm64), so this
+# is empty unless the target platform is linux on aarch64, e.g.
+# --platforms=//tools/base/bazel/platforms:linux-arm64, or
+# //tools/base/bazel/platforms:linux on an arm64 host once that platform takes
+# its CPU from @platforms//host.
+filegroup(
+    name = "ndk-31-linux-arm64",
+    srcs = select({
+        "//tools/base/bazel/platforms:linux-aarch64": glob(
+            include = ["linux-arm64/ndk/31.0.16996043/**"],
+            exclude = ["linux-arm64/ndk/31.0.16996043/**/*.pyc"],
+        ),
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+)
+
 filegroup(
     name = "cmake",
     srcs = sdk_glob(

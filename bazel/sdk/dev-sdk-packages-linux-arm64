@@ -1,0 +1,16 @@
+# Packages for the linux-arm64 dev SDK (prebuilts/studio/sdk/linux-arm64).
+#
+# Unlike dev-sdk-packages, this list only contains packages that have native
+# linux-arm64 host builds. Host-independent packages (platforms, sources, ...)
+# are still taken from prebuilts/studio/sdk/linux on linux-arm64 hosts.
+#
+# DevSdkUpdater only updates linux-arm64 when it is requested explicitly:
+#   bazel run //tools/base/bazel/sdk:dev-sdk-updater -- \
+#     --platform linux-arm64 \
+#     --package-file $PWD/tools/base/bazel/sdk/dev-sdk-packages-linux-arm64 \
+#     --dest $PWD/prebuilts/studio/sdk
+#
+# Line format: <sdk package>[:include-glob[:exclude-glob]]
+
+# NDK r31 is the first NDK with native linux-arm64 host toolchains.
+ndk;31.0.16996043:**:{**/OWNERS,**/BUILD.bazel}

@@ -12,6 +12,7 @@ Files of interest:
 |   |   |
 |---|---|
 | `dev-sdk-packages` | A list of all SDK components needed by the Studio codebase |
+| `dev-sdk-packages-linux-arm64` | SDK components with native linux-arm64 host builds |
 | `prebuilts.studio.sdk.BUILD` | Bazel rules for breaking the SDK up into its parts|
 | `src/...` | Source for a utility that updates the SDK for all hosts |
 | `all_sdks_manifest.xml` | An manifest extender which pulls down all SDKs into your local repo |
@@ -35,7 +36,7 @@ failing due to changed assumptions over time.
 ## Development SDK location
 
 For unit tests and some compile-time dependencies, we provide a read-only SDK in our codebase. After
-you do a `repo sync`, and depending on your OS host, you will have one of three paths pulled down
+you do a `repo sync`, and depending on your OS host, you will have one of these paths pulled down
 into your project.
 
 ```
@@ -43,6 +44,11 @@ into your project.
 //prebuilts/studio/sdk/windows
 //prebuilts/studio/sdk/linux
 ```
+
+Linux hosts also pull down `//prebuilts/studio/sdk/linux-arm64`. It only contains SDK packages that
+have native linux-arm64 host builds (currently just the NDK, see `dev-sdk-packages-linux-arm64`).
+Everything else, including host-independent packages such as platforms, comes from
+`//prebuilts/studio/sdk/linux` on linux-arm64 hosts too.
 
 There is also a 'remote' sdk, which contains a subset of the SDK packages from the Android repository.
 This is used to integration test the SDK download in a deterministic way.
@@ -100,6 +106,23 @@ This file will be used to update and download SDK components. For future maintai
 up to date if you need to add any new SDK packages.
 
 The `remote-sdk-packages` file works similarly, but for the remote SDK packages.
+
+The `dev-sdk-packages-linux-arm64` file lists the packages for `//prebuilts/studio/sdk/linux-arm64`.
+`dev-sdk-updater` skips linux-arm64 unless it is requested explicitly with `--platform linux-arm64`.
+Only use `dev-sdk-packages-linux-arm64` with it: packages without linux-arm64 host builds would
+otherwise be installed with their host-independent or x86_64 binaries.
+
+```
+$ cd /path/to/studio-main/
+
+$ bazel run //tools/base/bazel/sdk:dev-sdk-updater -- \
+    --platform linux-arm64 \
+    --package-file $PWD/tools/base/bazel/sdk/dev-sdk-packages-linux-arm64 \
+    --dest $PWD/prebuilts/studio/sdk
+```
+
+When uploading, commit `prebuilts/studio/sdk/linux-arm64` together with `tools/base` as described
+in "Upload code review" below.
 
 ## Filtering SDKs
 
@@ -273,9 +296,10 @@ SDK again any time soon.
 $ cd /path/to/studio-main/
 $ rm .repo/local_manifests/all_sdks_manifest.xml
 
-# Delete two of the three SDKs
+# Delete the SDKs for other hosts
 $ rm -rf prebuilts/studio/sdk/darwin # unless you're darwin
 $ rm -rf prebuilts/studio/sdk/linux # unless you're linux
+$ rm -rf prebuilts/studio/sdk/linux-arm64 # unless you're linux (x86_64 or arm64)
 $ rm -rf prebuilts/studio/sdk/windows # unless you're windows
 ```
 
