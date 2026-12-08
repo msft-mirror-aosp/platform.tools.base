@@ -86,6 +86,7 @@ cc_test(
         ":trace_processor_service_impl",
         "@com_google_absl//absl/strings",
         "@googletest//:gtest_main",
+        "@zlib",
     ],
 )
 

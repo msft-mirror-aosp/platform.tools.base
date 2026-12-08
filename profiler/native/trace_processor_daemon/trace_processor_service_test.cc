@@ -25,7 +25,12 @@
 
 #include <grpc++/grpc++.h>
 #include <gtest/gtest.h>
+#include <zlib.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -486,6 +491,137 @@ TEST(TraceProcessorServiceImplTest, ConcurrentQueryBatchAreSerialized) {
   for (int t = 0; t < kNumThreads; ++t) {
     EXPECT_EQ(counts[t], 5) << "thread " << t << " failed";
   }
+}
+
+// Stands for llvm-symbolizer: LoadTrace symbolizes when it is given a file
+// that isn't empty. It is never run, as the traces loaded in these tests have
+// nothing to symbolize.
+const std::string FAKE_LLVM_SYMBOLIZER(TESTDATA_DIR + "unity.tar");
+
+std::string TempFilePath(const std::string& filename) {
+  std::string dir = testing::TempDir();
+  if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') {
+    dir.push_back('/');
+  }
+  return dir + filename;
+}
+
+// Writes the first half of the test file `filename` to a temporary file, and
+// returns the path of that file.
+std::string WriteTruncatedCopy(const std::string& filename) {
+  std::ifstream in(TESTDATA_DIR + filename, std::ios::binary);
+  const std::string content((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+  EXPECT_FALSE(content.empty());
+  const std::string path = TempFilePath("truncated_" + filename);
+  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  out.write(content.data(), static_cast<std::streamsize>(content.size() / 2));
+  out.close();
+  EXPECT_FALSE(out.fail());
+  return path;
+}
+
+TEST(TraceProcessorServiceImplTest, LoadTraceFailsWhenNotifyEndOfFileFails) {
+  // Perfetto reads the files inside a tar archive when NotifyEndOfFile is
+  // called, which is when it finds out that the archive is cut short.
+  const std::string trace_path = WriteTruncatedCopy("unity.tar");
+
+  // A symbol path must not change the error: symbolization needs Flush(),
+  // which would run into the failure first and hide it.
+  for (const bool with_symbol_path : {false, true}) {
+    SCOPED_TRACE(with_symbol_path ? "with a symbol path"
+                                  : "without symbol paths");
+    TraceProcessorServiceImpl svc(FAKE_LLVM_SYMBOLIZER);
+    proto::LoadTraceRequest request;
+    request.set_trace_id(99);
+    request.set_trace_path(trace_path);
+    if (with_symbol_path) {
+      request.add_symbol_path(testing::TempDir());
+    }
+
+    proto::LoadTraceResponse response;
+    EXPECT_TRUE(svc.LoadTrace(nullptr, &request, &response).ok());
+    EXPECT_FALSE(response.ok());
+    EXPECT_NE(response.error().find("Premature end of TAR file"),
+              std::string::npos)
+        << "Unexpected error: " << response.error();
+
+    // No trace is left loaded, which querying the last loaded trace (id 0)
+    // tells.
+    const auto query_resp =
+        RunQueryBatch(&svc, MakeHeapDumpInstancesBatch(0, "java.lang.String"));
+    ASSERT_EQ(query_resp.result_size(), 1);
+    EXPECT_FALSE(query_resp.result(0).ok());
+    EXPECT_EQ(query_resp.result(0).failure_reason(),
+              proto::QueryResult::TRACE_NOT_FOUND);
+    EXPECT_EQ(query_resp.result(0).error(), "No trace loaded.");
+
+    // A valid trace then loads under the same id.
+    EXPECT_TRUE(
+        LoadTraceFile(&svc, 99, "profilertester.perfetto-java-heap-dump").ok());
+  }
+  std::remove(trace_path.c_str());
+}
+
+// Writes a gzipped copy of the test file `filename` to a temporary file, and
+// returns the path of that file.
+std::string WriteGzippedCopy(const std::string& filename) {
+  std::ifstream in(TESTDATA_DIR + filename, std::ios::binary);
+  const std::string content((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+  EXPECT_FALSE(content.empty());
+  const std::string path = TempFilePath(filename + ".gz");
+  gzFile out = gzopen(path.c_str(), "wb1");
+  EXPECT_NE(out, nullptr);
+  if (out != nullptr) {
+    size_t offset = 0;
+    while (offset < content.size()) {
+      const unsigned int chunk = static_cast<unsigned int>(
+          std::min<size_t>(content.size() - offset, 1u << 20));
+      EXPECT_EQ(gzwrite(out, content.data() + offset, chunk),
+                static_cast<int>(chunk));
+      offset += chunk;
+    }
+    EXPECT_EQ(gzclose(out), Z_OK);
+  }
+  return path;
+}
+
+// Loads the trace at `trace_path` with a symbol path, and returns whether it
+// was symbolized: symbolization creates the file it is asked to write the
+// symbols to, even when it finds none.
+bool IsSymbolized(const std::string& trace_path) {
+  const std::string symbols_path = TempFilePath("symbols");
+  std::remove(symbols_path.c_str());
+
+  TraceProcessorServiceImpl svc(FAKE_LLVM_SYMBOLIZER);
+  proto::LoadTraceRequest request;
+  request.set_trace_id(42);
+  request.set_trace_path(trace_path);
+  request.add_symbol_path(testing::TempDir());
+  request.set_symbolized_output_path(symbols_path);
+
+  proto::LoadTraceResponse response;
+  EXPECT_TRUE(svc.LoadTrace(nullptr, &request, &response).ok());
+  EXPECT_TRUE(response.ok()) << response.error();
+
+  const bool symbolized = std::ifstream(symbols_path).is_open();
+  std::remove(symbols_path.c_str());
+  return symbolized;
+}
+
+TEST(TraceProcessorServiceImplTest, LoadTraceOnlySymbolizesProtoTraceFiles) {
+  EXPECT_TRUE(
+      IsSymbolized(TESTDATA_DIR + "profilertester.perfetto-java-heap-dump"));
+  // A gzipped proto trace: the proto is trace 1, the file itself (trace 0) is
+  // gzip.
+  const std::string gzipped_proto =
+      WriteGzippedCopy("profilertester.perfetto-java-heap-dump");
+  EXPECT_FALSE(IsSymbolized(gzipped_proto));
+  std::remove(gzipped_proto.c_str());
+  // A gzipped tar archive, which can't take the packets of the symbols.
+  EXPECT_FALSE(
+      IsSymbolized(TESTDATA_DIR + "deobfuscated.perfetto-java-heap-dump.gz"));
 }
 
 }  // namespace

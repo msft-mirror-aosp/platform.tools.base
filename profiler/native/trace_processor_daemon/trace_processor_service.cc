@@ -48,6 +48,26 @@ namespace perfetto {
 using proto::QueryParameters;
 using proto::QueryResult;
 
+namespace {
+
+// Whether the trace file is itself a Perfetto proto trace, rather than an
+// archive or a compressed file that holds one (tar, gzip, zip...) or a trace
+// in another format. The file being loaded is the trace with id 0, and
+// Perfetto only records a trace_type for the traces that aren't containers.
+bool IsProtoTraceFile(TraceProcessor* tp) {
+  auto it = tp->ExecuteQuery(
+      "SELECT 1 FROM metadata "
+      "WHERE name = 'trace_type' AND trace_id = 0 AND str_value = 'proto'");
+  const bool is_proto = it.Next();
+  if (!it.Status().ok()) {
+    std::cout << "Failed to query the trace type: " << it.Status().message()
+              << std::endl;
+  }
+  return is_proto;
+}
+
+}  // namespace
+
 // This function is similar to `perfetto::trace_processor::LoadTrace`.
 //
 // - Any error returned from a trace processor interface is usually fatal.
@@ -109,10 +129,8 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
   auto read_status =
       ReadTrace(tp_.get(), trace_path.c_str(), [](uint64_t) {}, false);
 
-  tp_->Flush();
-
-  response->set_ok(read_status.ok());
   if (!read_status.ok()) {
+    response->set_ok(false);
     response->set_error(read_status.message());
 
     // Reset tp_ to release the loaded trace.
@@ -125,8 +143,17 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
   for (const std::string& path : request->symbol_path()) {
     symbol_paths.emplace_back(path);
   }
+  // Symbols are added by appending packets to the trace, which only works on a
+  // proto trace file: an archive ignores them, and a compressed trace fails to
+  // parse them. trace_processor_shell only symbolizes proto traces as well.
   if (!symbol_paths.empty() && !llvm_path_.empty() &&
-      ::perfetto::base::GetFileSize(llvm_path_) != 0) {
+      ::perfetto::base::GetFileSize(llvm_path_) != 0 &&
+      IsProtoTraceFile(tp_.get())) {
+    // Symbolization reads the tables of the trace, which Flush() fills. It is
+    // not called otherwise: as it returns nothing, it would hide the error
+    // that NotifyEndOfFile() reports below.
+    tp_->Flush();
+
     FILE* output_file_fd = nullptr;
     if (!request->symbolized_output_path().empty()) {
       output_file_fd = fopen(request->symbolized_output_path().c_str(), "wb+");
@@ -159,8 +186,15 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
       auto parse_status =
           tp_->Parse(std::move(symbol_buffer), symbolize_result.symbols.size());
       if (!parse_status.ok()) {
-        std::cout << "Failed to parse symbols into trace processor."
-                  << std::endl;
+        std::cout << "Failed to parse symbols into trace processor: "
+                  << parse_status.message() << std::endl;
+        if (output_file_fd != nullptr) {
+          fclose(output_file_fd);
+        }
+        response->set_ok(false);
+        response->set_error(parse_status.message());
+        tp_.reset(nullptr);
+        return grpc::Status::OK;
       }
       if (output_file_fd != nullptr) {
         fwrite(symbolize_result.symbols.data(), 1,
@@ -171,11 +205,24 @@ grpc::Status TraceProcessorServiceImpl::LoadTrace(
       fclose(output_file_fd);
     }
   }
+
+  // Perfetto only reads the files inside an archive at this point, so this is
+  // where an invalid archive fails to load.
   auto status = tp_->NotifyEndOfFile();
   if (!status.ok()) {
-    std::cout << "Failed to notify end of file." << std::endl;
+    std::cout << "Failed to notify end of file: " << status.message()
+              << std::endl;
+    response->set_ok(false);
+    response->set_error(status.message());
+
+    // Reset tp_ so later queries cannot touch a TraceProcessor after a fatal
+    // error (e.g., an archive entry failing to parse during NotifyEndOfFile).
+    tp_.reset(nullptr);
+
+    return grpc::Status::OK;
   }
 
+  response->set_ok(true);
   loaded_trace_id = trace_id;
   return grpc::Status::OK;
 }
