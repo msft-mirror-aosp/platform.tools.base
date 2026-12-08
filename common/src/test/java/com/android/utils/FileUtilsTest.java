@@ -19,6 +19,7 @@ package com.android.utils;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -32,6 +33,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 
 /**
  * Test cases for {@link FileUtils}.
@@ -280,6 +282,16 @@ public class FileUtilsTest {
         String expectedContent = line1 + newline + line2 + newline + line3 + newline;
         assertThat(Files.readString(file.toPath(), StandardCharsets.UTF_8))
                 .isEqualTo(expectedContent);
+    }
+
+    @Test
+    public void testJoinWithNullElementThrows() {
+        File dir = new File("root");
+        assertThrows(NullPointerException.class, () -> FileUtils.join(dir, "a", null));
+        assertThrows(
+                NullPointerException.class, () -> FileUtils.join(dir, Arrays.asList("a", null)));
+        assertThrows(NullPointerException.class, () -> FileUtils.join("a", null));
+        assertThrows(NullPointerException.class, () -> FileUtils.join(Arrays.asList("a", null)));
     }
 
     private static boolean isFileSystemCaseSensitive() {

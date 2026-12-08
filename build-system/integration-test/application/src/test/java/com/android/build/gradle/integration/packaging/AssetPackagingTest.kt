@@ -132,7 +132,7 @@ class AssetPackagingTest {
 
   private fun createAssetFile(projectDirectory: File, dimension: String, vararg path: String): File {
     val assetBase = FileUtils.join(projectDirectory, "src", dimension, "assets")
-    return FileUtils.join(assetBase, Arrays.asList<String?>(*path))
+    return FileUtils.join(assetBase, path.asList())
   }
 
   @Test

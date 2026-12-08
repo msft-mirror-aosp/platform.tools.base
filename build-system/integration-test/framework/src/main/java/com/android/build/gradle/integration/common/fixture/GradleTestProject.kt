@@ -727,27 +727,27 @@ ext {
     get() = FileUtils.join(projectDir, "build", SdkConstants.FD_INTERMEDIATES)
 
   /** Return a File under the output directory from Android plugins. */
-  fun getOutputFile(apkLocation: ApkLocation, vararg paths: String?): File {
+  fun getOutputFile(apkLocation: ApkLocation, vararg paths: String): File {
     return FileUtils.join(apkLocation.getDir(this), *paths)
   }
 
   /** Return a File under the output directory from Android plugins. */
-  fun getOutputFile(vararg paths: String?): File {
+  fun getOutputFile(vararg paths: String): File {
     return FileUtils.join(outputDir, *paths)
   }
 
   /** Return a File under the intermediates directory from Android plugins. */
-  fun getIntermediateFile(vararg paths: String?): File {
+  fun getIntermediateFile(vararg paths: String): File {
     return FileUtils.join(intermediatesDir, *paths)
   }
 
   /** Return a File under the reports directory from Android plugins. */
-  fun getReportsFile(vararg paths: String?): File {
+  fun getReportsFile(vararg paths: String): File {
     return FileUtils.join(buildDir, "reports", *paths)
   }
 
   /** Returns a File under the generated folder. */
-  fun getGeneratedSourceFile(vararg paths: String?): File {
+  fun getGeneratedSourceFile(vararg paths: String): File {
     return FileUtils.join(generatedDir, *paths)
   }
 

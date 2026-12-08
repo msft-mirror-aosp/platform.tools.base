@@ -12,15 +12,4 @@
             column="62"/>
     </issue>
 
-    <issue
-        id="FileComparisons"
-        message="Do not compare java.io.File with `equals` or `==`: will not work correctly on case insensitive file systems! See `go/files-howto`."
-        errorLine1="                return file1.getCanonicalFile().equals(file2.getCanonicalFile());"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/android/utils/FileUtils.java"
-            line="608"
-            column="24"/>
-    </issue>
-
 </issues>
