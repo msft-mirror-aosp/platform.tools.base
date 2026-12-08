@@ -37,12 +37,15 @@ import com.android.build.gradle.internal.VariantManager;
 import com.android.build.gradle.internal.component.ApplicationCreationConfig;
 import com.android.build.gradle.internal.component.ComponentCreationConfig;
 import com.android.build.gradle.internal.core.dsl.ApplicationVariantDslInfo;
+import com.android.build.gradle.internal.coverage.JacocoReportTask;
 import com.android.build.gradle.internal.dsl.BuildType;
 import com.android.build.gradle.internal.fixture.TestConstants;
 import com.android.build.gradle.internal.fixture.TestProjects;
 import com.android.build.gradle.internal.packaging.GradleKeystoreHelper;
+import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask;
 import com.android.build.gradle.internal.variant.ComponentInfo;
 import com.android.build.gradle.internal.variant.VariantInputModel;
+import com.android.build.gradle.options.BooleanOption;
 import com.android.builder.core.BuilderConstants;
 import com.android.builder.model.SigningConfig;
 import com.android.prefs.AbstractAndroidLocations;
@@ -70,6 +73,7 @@ import org.objectweb.asm.Opcodes;
 
 import java.io.File;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
@@ -677,6 +681,102 @@ public class AppPluginInternalTest {
                                 .map(it -> ((TaskProvider<?>) it).getName())
                                 .collect(Collectors.toList()))
                 .contains("connectedDebugAndroidTest");
+    }
+
+    @Test
+    public void testManagedDeviceCoverageWiredToTestResultsCollectionLegacyPlatform()
+            throws Exception {
+        assertManagedDeviceCoverageWiring(false, "device1");
+    }
+
+    @Test
+    public void testManagedDeviceCoverageWiredToTestResultsCollectionBuiltInPlatform()
+            throws Exception {
+        assertManagedDeviceCoverageWiring(true, "device1");
+    }
+
+    @Test
+    public void testMultipleManagedDevicesCoverageWiredToTestResultsCollectionLegacyPlatform()
+            throws Exception {
+        assertManagedDeviceCoverageWiring(false, "device1", "device2");
+    }
+
+    @Test
+    public void testMultipleManagedDevicesCoverageWiredToTestResultsCollectionBuiltInPlatform()
+            throws Exception {
+        assertManagedDeviceCoverageWiring(true, "device1", "device2");
+    }
+
+    private void assertManagedDeviceCoverageWiring(
+            boolean useBuiltInTestPlatform, String... deviceNames) throws Exception {
+        Project testProject =
+                TestProjects.builder(
+                                projectDirectory
+                                        .newFolder(
+                                                "managedDeviceCoverage_"
+                                                        + useBuiltInTestPlatform
+                                                        + "_"
+                                                        + String.join("_", deviceNames))
+                                        .toPath())
+                        .withPlugin(TestProjects.Plugin.APP)
+                        .withProperty("_agp_internal_test_mode_", "true")
+                        .withProperty(
+                                BooleanOption.ANDROID_BUILTIN_TEST_PLATFORM, useBuiltInTestPlatform)
+                        .withProperty(BooleanOption.REPORT_AGGREGATION_SUPPORT, true)
+                        .build();
+        ApplicationExtension android =
+                testProject.getExtensions().getByType(ApplicationExtension.class);
+        android.setCompileSdk(TestConstants.COMPILE_SDK_VERSION);
+        android.setBuildToolsVersion(TestConstants.BUILD_TOOL_VERSION);
+        android.setNamespace("com.example.namespace");
+        android.getBuildTypes()
+                .getByName(BuilderConstants.DEBUG)
+                .setEnableAndroidTestCoverage(true);
+        for (String deviceName : deviceNames) {
+            android.getTestOptions()
+                    .getManagedDevices()
+                    .getLocalDevices()
+                    .create(
+                            deviceName,
+                            device -> {
+                                device.setDevice("Pixel 2");
+                                device.setSdkVersion(33);
+                                device.setSystemImageSource("aosp");
+                            });
+        }
+
+        AppPlugin plugin = testProject.getPlugins().getPlugin(AppPlugin.class);
+        plugin.createAndroidTasks(testProject);
+
+        List<File> expectedCoverageDirs = new ArrayList<>();
+        for (String deviceName : deviceNames) {
+            expectedCoverageDirs.add(
+                    testProject
+                            .getLayout()
+                            .getBuildDirectory()
+                            .dir(
+                                    "intermediates/test_suite_code_coverage/debug/"
+                                            + deviceName
+                                            + "DebugAndroidTest")
+                            .get()
+                            .getAsFile());
+        }
+
+        TestResultsCollectionTask collectionTask =
+                (TestResultsCollectionTask)
+                        testProject.getTasks().getByName("testResultsCollectionDebug");
+        assertThat(collectionTask.getTestSuiteCoverageData().getFiles())
+                .containsAtLeastElementsIn(expectedCoverageDirs);
+
+        if (deviceNames.length == 1) {
+            JacocoReportTask reportTask =
+                    (JacocoReportTask)
+                            testProject
+                                    .getTasks()
+                                    .getByName("createManagedDeviceDebugAndroidTestCoverageReport");
+            assertThat(reportTask.getCoverageFiles().getFiles())
+                    .containsExactlyElementsIn(expectedCoverageDirs);
+        }
     }
 
     public static List<ComponentCreationConfig> getComponents(

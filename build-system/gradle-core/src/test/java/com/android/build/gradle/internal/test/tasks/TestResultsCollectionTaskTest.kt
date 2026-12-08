@@ -18,6 +18,7 @@ package com.android.build.gradle.internal.test.tasks
 
 import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask.CodeCoverageCollectionWorkerAction
 import com.android.build.gradle.internal.test.tasks.TestResultsCollectionTask.CodeCoverageCollectionWorkerAction.Companion.getTestSuiteCoverageFiles
+import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_NAME
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_FILE
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_MODULE_KEY
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.TEST_SUITE_METADATA_SUITE_KEY
@@ -475,6 +476,44 @@ class TestResultsCollectionTaskTest {
         assertThat(counters.getValue(type).first).isGreaterThan(target1Counters.getValue(type).first)
         assertThat(counters.getValue(type).first).isGreaterThan(target2Counters.getValue(type).first)
       }
+    }
+  }
+
+  @Test
+  fun testCodeCoverageCollectionWorkerAction_unionsConnectedAndManagedDeviceCoverageUnderAndroidTest() {
+    val classFolder = temporaryFolder.newFolder("jacoco_classes")
+    val connectedDir = temporaryFolder.newFolder("connected")
+    val managedDevice1Dir = createSuiteTargetDir("device1_coverage", suiteName = CONNECTED_TEST_TEST_SUITE_NAME, targetName = "device1")
+    val managedDevice2Dir = createSuiteTargetDir("device2_coverage", suiteName = CONNECTED_TEST_TEST_SUITE_NAME, targetName = "device2")
+    writeJacocoCoverage(File(connectedDir, "connected.ec"), classFolder) { it.methodA(true) }
+    writeJacocoCoverage(File(managedDevice1Dir, "device1.ec"), classFolder) { it.methodA(false) }
+    writeJacocoCoverage(File(managedDevice2Dir, "device2.ec"), classFolder) { it.methodB(true) }
+
+    val expectedUnionDir = createSuiteTargetDir("union_expected", suiteName = CONNECTED_TEST_TEST_SUITE_NAME, targetName = "all")
+    writeJacocoCoverage(File(expectedUnionDir, "all.ec"), classFolder) {
+      it.methodA(true)
+      it.methodA(false)
+      it.methodB(true)
+    }
+    val expectedOutputDir = temporaryFolder.newFolder("out_expected")
+    coverageWorker(expectedOutputDir, testSuiteCoverageData = expectedUnionDir, classFolders = listOf(classFolder)).execute()
+    val expectedCounters = readCounters(File(expectedOutputDir, "debugAppAndroidTestXmlReport.xml"))
+
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    coverageWorker(
+        reportOutputDir,
+        connectedTestCoverageDirectory = connectedDir,
+        testSuiteCoverageDataDirs = listOf(managedDevice1Dir, managedDevice2Dir),
+        classFolders = listOf(classFolder),
+      )
+      .execute()
+
+    val androidTestReport = File(reportOutputDir, "debugAppAndroidTestXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(androidTestReport.name, aggregatedReport.name)
+    assertThat(readReportProperties(androidTestReport)).containsEntry(TEST_SUITE_METADATA_SUITE_KEY, CONNECTED_TEST_TEST_SUITE_NAME)
+    for (xmlReport in listOf(androidTestReport, aggregatedReport)) {
+      assertThat(readCounters(xmlReport)).isEqualTo(expectedCounters)
     }
   }
 

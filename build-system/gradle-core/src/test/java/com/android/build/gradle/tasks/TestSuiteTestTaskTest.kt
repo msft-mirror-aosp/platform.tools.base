@@ -16,19 +16,26 @@
 
 package com.android.build.gradle.tasks
 
+import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.dsl.AgpTestSuiteInputParameters
 import com.android.build.api.testsuites.TestEngineInputProperty
 import com.android.build.api.variant.impl.BuiltArtifactsImpl
 import com.android.build.gradle.internal.BuildToolsExecutableInput
+import com.android.build.gradle.internal.component.DeviceTestCreationConfig
+import com.android.build.gradle.internal.component.TestVariantCreationConfig
 import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkAction
 import com.android.build.gradle.internal.coverage.TestSuiteCoverageWorkParameters
 import com.android.build.gradle.internal.dsl.ManagedDevices
+import com.android.build.gradle.internal.dsl.ManagedVirtualDevice
 import com.android.build.gradle.internal.fixtures.ProjectFactory
 import com.android.build.gradle.internal.resolveTargetDevices
+import com.android.build.gradle.internal.scope.InternalArtifactType
+import com.android.build.gradle.internal.scope.InternalMultipleArtifactType
 import com.android.build.gradle.internal.services.createDslServices
 import com.android.build.gradle.internal.tasks.DeviceProviderInstrumentTestTask
 import com.android.build.gradle.internal.test.report.JunitAttachmentsArgumentProvider
 import com.android.build.gradle.internal.test.report.SuiteEnvironmentMetadataExtractor
+import com.android.build.gradle.internal.testing.TestData
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_NAME
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_TARGET_NAME
 import com.android.builder.core.ComponentType
@@ -67,6 +74,7 @@ import org.gradle.workers.WorkerExecutor
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mockito.Answers.RETURNS_DEEP_STUBS
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
@@ -1172,6 +1180,90 @@ class TestSuiteTestTaskTest {
     val params = ProjectFactory.project.objects.newInstance(TestSuiteCoverageWorkParameters::class.java)
     actionCaptor.firstValue.execute(params)
     assertThat(params.classDumpDirs.files).containsExactly(dumpDir)
+  }
+
+  @Test
+  fun writeMetadata_roundTripsThroughParseMetadata() {
+    val coverageDir = File(folder.root, "nested/coverage")
+    val metadataFile =
+      TestSuiteTestTask.writeMetadata(
+        directory = coverageDir,
+        modulePath = ":app",
+        variantName = "debug",
+        suiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+        target = "pixel6",
+      )
+
+    assertThat(metadataFile).isEqualTo(File(coverageDir, TestSuiteTestTask.TEST_SUITE_METADATA_FILE))
+    assertThat(metadataFile.exists()).isTrue()
+    assertThat(TestSuiteTestTask.parseMetadata(metadataFile))
+      .containsExactlyEntriesIn(
+        mapOf(
+          TestSuiteTestTask.TEST_SUITE_METADATA_MODULE_KEY to ":app",
+          TestSuiteTestTask.TEST_SUITE_METADATA_VARIANT_KEY to "debug",
+          TestSuiteTestTask.TEST_SUITE_METADATA_SUITE_KEY to CONNECTED_TEST_TEST_SUITE_NAME,
+          TestSuiteTestTask.TEST_SUITE_METADATA_TARGET_KEY to "pixel6",
+        )
+      )
+  }
+
+  @Test
+  fun managedDeviceTestSuiteCreationAction_handleProvider_deviceTest_publishesCoverageToTestSuiteCodeCoverage() {
+    val project = ProjectBuilder.builder().withProjectDir(folder.newFolder()).build()
+    val mainVariantArtifacts = ArtifactsImpl(project, "debug")
+    val deviceTestArtifacts = ArtifactsImpl(project, "debugAndroidTest")
+    val deviceTestCreationConfig = mock<DeviceTestCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS)
+    whenever(deviceTestCreationConfig.computeTaskNameInternal(any(), any())).thenReturn("device1DebugAndroidTest")
+    whenever(deviceTestCreationConfig.artifacts).thenReturn(deviceTestArtifacts)
+    whenever(deviceTestCreationConfig.mainVariant.artifacts).thenReturn(mainVariantArtifacts)
+
+    val coverageOutputDir = folder.newFolder("coverageOutputDir")
+    val action =
+      TestSuiteTestTask.ManagedDeviceTestSuiteCreationAction(
+        creationConfig = deviceTestCreationConfig,
+        device = ManagedVirtualDevice("device1"),
+        testData = mock<TestData>(),
+        testResultOutputDir = folder.newFolder("resultsDir"),
+        testReportOutputDir = folder.newFolder("reportsDir"),
+        additionalTestOutputDir = folder.newFolder("additionalTestOutputDir"),
+        coverageOutputDir = coverageOutputDir,
+      )
+
+    val taskProvider = project.tasks.register(action.name, action.type)
+    action.handleProvider(taskProvider)
+
+    val expectedCoverageDir =
+      project.layout.buildDirectory.dir("intermediates/test_suite_code_coverage/debug/device1DebugAndroidTest").get().asFile
+    assertThat(mainVariantArtifacts.getAll(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE).get().map { it.asFile })
+      .containsExactly(expectedCoverageDir)
+    assertThat(deviceTestArtifacts.get(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE).get().asFile).isEqualTo(expectedCoverageDir)
+  }
+
+  @Test
+  fun managedDeviceTestSuiteCreationAction_handleProvider_separateTestModule_doesNotPublishToTestSuiteCodeCoverage() {
+    val project = ProjectBuilder.builder().withProjectDir(folder.newFolder()).build()
+    val testVariantArtifacts = ArtifactsImpl(project, "debug")
+    val testVariantCreationConfig = mock<TestVariantCreationConfig>(defaultAnswer = RETURNS_DEEP_STUBS)
+    whenever(testVariantCreationConfig.computeTaskNameInternal(any(), any())).thenReturn("device1DebugAndroidTest")
+    whenever(testVariantCreationConfig.artifacts).thenReturn(testVariantArtifacts)
+
+    val coverageOutputDir = folder.newFolder("coverageOutputDir")
+    val action =
+      TestSuiteTestTask.ManagedDeviceTestSuiteCreationAction(
+        creationConfig = testVariantCreationConfig,
+        device = ManagedVirtualDevice("device1"),
+        testData = mock<TestData>(),
+        testResultOutputDir = folder.newFolder("resultsDir"),
+        testReportOutputDir = folder.newFolder("reportsDir"),
+        additionalTestOutputDir = folder.newFolder("additionalTestOutputDir"),
+        coverageOutputDir = coverageOutputDir,
+      )
+
+    val taskProvider = project.tasks.register(action.name, action.type)
+    action.handleProvider(taskProvider)
+
+    assertThat(testVariantArtifacts.getAll(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE).get()).isEmpty()
+    assertThat(testVariantArtifacts.get(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE).get().asFile).isEqualTo(coverageOutputDir)
   }
 
   /**

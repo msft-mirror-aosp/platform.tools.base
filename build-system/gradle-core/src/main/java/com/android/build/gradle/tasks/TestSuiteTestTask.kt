@@ -709,15 +709,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       val testResultsDir = resultsDir.get().asFile
       val htmlOutputDirFile = this.reports.html.outputLocation.get().asFile
 
-      val metadataContent =
-        """
-              $TEST_SUITE_METADATA_MODULE_KEY=${this.modulePath.get()}
-              $TEST_SUITE_METADATA_VARIANT_KEY=${this.testedVariantName.get()}
-              $TEST_SUITE_METADATA_SUITE_KEY=${this.testSuiteName.get()}
-              $TEST_SUITE_METADATA_TARGET_KEY=${this.testSuiteTarget.get()}
-          """
-          .trimIndent()
-
       if (xmlResultsDirectory.isPresent) {
         val existingResDirs = testedVariantResDirectories.files.filter { it.exists() }
         val manifestMetadata =
@@ -776,9 +767,13 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       }
 
       // Also write metadata to coverage directory so that the coverage collection task can identify the suite
-      val coverageMetadataDir = this.coverageDir.get().asFile.also { it.mkdirs() }
-      val coverageMetadataFile = File(coverageMetadataDir, TEST_SUITE_METADATA_FILE)
-      coverageMetadataFile.writeText(metadataContent)
+      writeMetadata(
+        directory = this.coverageDir.get().asFile,
+        modulePath = this.modulePath.get(),
+        variantName = this.testedVariantName.get(),
+        suiteName = this.testSuiteName.get(),
+        target = this.testSuiteTarget.get(),
+      )
 
       if (coverageEnabled.getOrElse(false)) {
         val coverageWarnings = LinkedHashSet(extractNonDebuggableCoverageWarnings(this.logFile.get().asFile))
@@ -1676,11 +1671,6 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
     override fun handleProvider(taskProvider: TaskProvider<LegacyReportingTestSuiteTestTask>) {
       super.handleProvider(taskProvider)
 
-      creationConfig.artifacts
-        .setInitialProvider(taskProvider, LegacyReportingTestSuiteTestTask::coverageDir)
-        .atLocation(coverageOutputDir.absolutePath)
-        .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
-
       val isAdditionalAndroidTestOutputEnabled = creationConfig.services.projectOptions[BooleanOption.ENABLE_ADDITIONAL_ANDROID_TEST_OUTPUT]
       if (isAdditionalAndroidTestOutputEnabled) {
         creationConfig.artifacts
@@ -1690,11 +1680,28 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
       }
 
       if (creationConfig is DeviceTestCreationConfig) {
+        // Appending to TEST_SUITE_CODE_COVERAGE intentionally sets coverageDir to
+        // build/intermediates/test_suite_code_coverage/<variant>/<taskName> so both
+        // TestResultsCollectionTask and JacocoReportTask read the same directory.
+        creationConfig.artifacts
+          .setInitialProvider(taskProvider, LegacyReportingTestSuiteTestTask::coverageDir)
+          .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
+
+        creationConfig.mainVariant.artifacts
+          .use(taskProvider)
+          .wiredWith(TestSuiteTestTask::coverageDir)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+
         creationConfig.mainVariant.artifacts
           .use(taskProvider)
           .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
           .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
       } else {
+        creationConfig.artifacts
+          .setInitialProvider(taskProvider, LegacyReportingTestSuiteTestTask::coverageDir)
+          .atLocation(coverageOutputDir.absolutePath)
+          .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
+
         creationConfig.artifacts
           .use(taskProvider)
           .wiredWith(TestSuiteTestTask::xmlResultsDirectory)
@@ -2082,6 +2089,21 @@ abstract class TestSuiteTestTask : Test(), GlobalTask {
         return null
       }
       return computeBestOutput(deviceConfigProvider().abis, builtArtifacts, supportedAbis)
+    }
+
+    internal fun writeMetadata(directory: File, modulePath: String, variantName: String, suiteName: String, target: String): File {
+      directory.mkdirs()
+      val metadataFile = File(directory, TEST_SUITE_METADATA_FILE)
+      metadataFile.writeText(
+        """
+          $TEST_SUITE_METADATA_MODULE_KEY=$modulePath
+          $TEST_SUITE_METADATA_VARIANT_KEY=$variantName
+          $TEST_SUITE_METADATA_SUITE_KEY=$suiteName
+          $TEST_SUITE_METADATA_TARGET_KEY=$target
+        """
+          .trimIndent()
+      )
+      return metadataFile
     }
 
     fun parseMetadata(metadataFile: File): Map<String, String> {

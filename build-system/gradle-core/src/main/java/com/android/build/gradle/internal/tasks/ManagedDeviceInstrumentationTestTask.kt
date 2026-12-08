@@ -46,6 +46,7 @@ import com.android.build.gradle.internal.testing.utp.resolveDependencies
 import com.android.build.gradle.internal.utils.setDisallowChanges
 import com.android.build.gradle.options.BooleanOption
 import com.android.build.gradle.options.IntegerOption
+import com.android.build.gradle.tasks.TestSuiteTestTask
 import com.android.build.gradle.tasks.TestSuiteTestTask.Companion.CONNECTED_TEST_TEST_SUITE_NAME
 import com.android.buildanalyzer.common.TaskCategory
 import com.android.builder.model.TestOptions
@@ -251,6 +252,14 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
         }
       }
 
+    TestSuiteTestTask.writeMetadata(
+      directory = codeCoverageOutDir,
+      modulePath = projectPath.get(),
+      variantName = testedVariantName.get(),
+      suiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      target = device.name,
+    )
+
     val reportOutDir = getReportsDir().get().asFile
     FileUtils.cleanOutputDir(reportOutDir)
 
@@ -321,11 +330,6 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
     override fun handleProvider(taskProvider: TaskProvider<ManagedDeviceInstrumentationTestTask>) {
       super.handleProvider(taskProvider)
 
-      creationConfig.artifacts
-        .setInitialProvider(taskProvider, ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
-        .atLocation(coverageOutputDir.absolutePath)
-        .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
-
       val isAdditionalAndroidTestOutputEnabled = creationConfig.services.projectOptions[BooleanOption.ENABLE_ADDITIONAL_ANDROID_TEST_OUTPUT]
       if (isAdditionalAndroidTestOutputEnabled) {
         creationConfig.artifacts
@@ -335,11 +339,28 @@ abstract class ManagedDeviceInstrumentationTestTask : NonIncrementalTask(), Andr
       }
 
       if (creationConfig is DeviceTestCreationConfig) {
+        // Appending to TEST_SUITE_CODE_COVERAGE intentionally sets getCoverageDirectory() to
+        // build/intermediates/test_suite_code_coverage/<variant>/<taskName> so both
+        // TestResultsCollectionTask and JacocoReportTask read the same directory.
+        creationConfig.artifacts
+          .setInitialProvider(taskProvider, ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
+          .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
+
+        creationConfig.mainVariant.artifacts
+          .use(taskProvider)
+          .wiredWith(ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
+          .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_CODE_COVERAGE)
+
         creationConfig.mainVariant.artifacts
           .use(taskProvider)
           .wiredWith(ManagedDeviceInstrumentationTestTask::xmlResultsDirectory)
           .toAppendTo(InternalMultipleArtifactType.TEST_SUITE_RESULTS)
       } else {
+        creationConfig.artifacts
+          .setInitialProvider(taskProvider, ManagedDeviceInstrumentationTestTask::getCoverageDirectory)
+          .atLocation(coverageOutputDir.absolutePath)
+          .on(InternalArtifactType.MANAGED_DEVICE_CODE_COVERAGE)
+
         creationConfig.artifacts
           .use(taskProvider)
           .wiredWith(ManagedDeviceInstrumentationTestTask::xmlResultsDirectory)
