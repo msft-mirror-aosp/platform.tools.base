@@ -110,8 +110,7 @@ class VariantApiAndroidResourcesTest {
   @Test
   fun testResourcesAddedViaVariantAPI() {
     val build = rule.build
-    build.executor
-      .run(":kmplibrary:bundleAndroidMainAar", ":androidlibrary:bundleDebugAar")
+    build.executor.run(":kmplibrary:bundleAndroidMainAar", ":androidlibrary:bundleDebugAar")
 
     build.kotlinMultiplatformLibrary(":kmplibrary").assertAar(AarSelector.NO_BUILD_TYPE) {
       publicResFile()

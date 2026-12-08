@@ -61,8 +61,7 @@ class SettingsSdkTest {
       }
       androidKotlinMultiplatformLibrary(":library") { pluginCallbacks += KmpLibVersionCheck::class.java }
     }
-    build.executor
-      .run(":help")
+    build.executor.run(":help")
     checkDslSetUpInModel(build, "$COMPILE_SDK_VERSION.$COMPILE_SDK_MINOR_VERSION")
   }
 
@@ -106,12 +105,7 @@ class SettingsSdkTest {
     }
 
     // Then check library
-    val libModelInfo =
-      build.modelBuilder
-        .ignoreSyncIssues()
-        .fetchModels()
-        .container
-        .getProject(DEFAULT_LIB_PATH)
+    val libModelInfo = build.modelBuilder.ignoreSyncIssues().fetchModels().container.getProject(DEFAULT_LIB_PATH)
     val libAndroidDsl = libModelInfo.androidDsl ?: error("failed to fetch android DSL model")
     assertThat(libAndroidDsl.compileTarget).named("libAndroidDsl.compileTarget").isEqualTo("android-$compileSdkVersion")
     assertThat(libAndroidDsl.defaultConfig.targetSdkVersion).named("libAndroidDsl.defaultConfig.targetSdkVersion").isEqualTo(null)
