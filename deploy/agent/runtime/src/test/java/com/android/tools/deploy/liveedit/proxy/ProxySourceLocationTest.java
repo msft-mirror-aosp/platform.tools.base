@@ -21,6 +21,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -33,6 +34,16 @@ public class ProxySourceLocationTest {
     @Before
     public void before() throws Exception {
         testClass = LambdaUtils.loadClassAndLambdaClasses(InspectorLambdas.class);
+    }
+
+    @Test
+    public void testGetSourceLocationInfoIsPublic() throws Exception {
+        // Proxies.java is loaded from live_edit.dex in a different classloader than
+        // ProxyClassHandler at runtime, so package-private access throws IllegalAccessError.
+        Method method = ProxyClassHandler.class.getDeclaredMethod("getSourceLocationInfo");
+        Assert.assertTrue(
+                "ProxyClassHandler.getSourceLocationInfo() must be public",
+                Modifier.isPublic(method.getModifiers()));
     }
 
     @Test

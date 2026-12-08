@@ -70,7 +70,11 @@ public final class ProxyClassHandler implements InvocationHandler {
         this.bytecode = new VersionedBytecode(context.getClass(type.getInternalName()));
     }
 
-    Map<String, Object> getSourceLocationInfo() {
+    /**
+     * Must be public: called cross-classloader from generated proxy classes in {@code Proxies.java}
+     * (loaded from {@code live_edit.dex}).
+     */
+    public Map<String, Object> getSourceLocationInfo() {
         ProxySourceLocation location = ProxySourceLocation.findSourceLocation(bytecode.get());
         if (location != null) {
             return location.asMap();
