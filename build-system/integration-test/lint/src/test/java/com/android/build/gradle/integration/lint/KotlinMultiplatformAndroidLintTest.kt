@@ -724,7 +724,141 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
         "Remove the explicit `lint.baseline` and set `android.experimental.lint.defaultBaselineConvention=true` " +
         "to use separate target-specific baselines (`lint-baseline-android.xml` and `lint-baseline-jvm.xml`)."
     )
+    Truth.assertThat(updateResult.tasks)
+      .containsAtLeast(":kmpFirstLib:updateLintBaselineJvm", ":kmpFirstLib:updateLintBaselineAndroidMain")
+      .inOrder()
     PathSubject.assertThat(baselineFile).exists()
+
+    val standardDryRunTasks = extractDryRunTasks(getExecutor().withArgument("--dry-run").run(":kmpFirstLib:lint"))
+    Truth.assertThat(standardDryRunTasks).containsAtLeast(":kmpFirstLib:lintReportJvm", ":kmpFirstLib:lintReportAndroidMain").inOrder()
+
+    val aggregatedDryRunTasks =
+      extractDryRunTasks(getExecutor().with(BooleanOption.LINT_REPORT_AGGREGATION, true).withArgument("--dry-run").run(":kmpFirstLib:lint"))
+    Truth.assertThat(aggregatedDryRunTasks)
+      .containsAtLeast(
+        ":kmpFirstLib:createLocalLintReportJvm",
+        ":kmpFirstLib:createAggregatedLintReportJvm",
+        ":kmpFirstLib:createLocalLintReportAndroidMain",
+        ":kmpFirstLib:createAggregatedLintReportAndroidMain",
+      )
+      .inOrder()
+  }
+
+  @Test
+  fun `test custom lint outputs warn and serialize copy tasks with jvm and android targets`() {
+    Assume.assumeTrue(lintAnalysisPerComponent)
+    val kmpFirstLib = project.getSubproject("kmpFirstLib")
+    val customTextOutput = File(kmpFirstLib.projectDir, "custom-lint.txt")
+    val customHtmlOutput = File(kmpFirstLib.projectDir, "custom-lint.html")
+    val customXmlOutput = File(kmpFirstLib.projectDir, "custom-lint.xml")
+
+    // Android-only KMP project: no custom output collision warning.
+    TestFileUtils.appendToFile(
+      kmpFirstLib.ktsBuildFile,
+      """
+      lint {
+          textOutput = file("custom-lint.txt")
+      }
+      """
+        .trimIndent(),
+    )
+    getExecutor().run(":kmpFirstLib:tasks").assertOutputDoesNotContain("Configuring custom lint report outputs")
+
+    // Multi-target KMP with stdout textOutput: ignored (no collision warning and no copy tasks).
+    TestFileUtils.searchAndReplace(
+      kmpFirstLib.ktsBuildFile,
+      """textOutput = file("custom-lint.txt")""",
+      """textOutput = File("stdout")""",
+    )
+    TestFileUtils.appendToFile(
+      kmpFirstLib.ktsBuildFile,
+      """
+      kotlin {
+          jvm()
+      }
+      """
+        .trimIndent(),
+    )
+    val stdoutTasksResult = getExecutor().run(":kmpFirstLib:tasks")
+    stdoutTasksResult.assertOutputDoesNotContain("Configuring custom lint report outputs")
+    Truth.assertThat(extractLintTaskNames(stdoutTasksResult)).containsNoneOf("copyAndroidMainLintReports", "copyJvmLintReports")
+
+    // Multi-target KMP with custom textOutput and htmlOutput: warns and serializes copy tasks.
+    TestFileUtils.searchAndReplace(
+      kmpFirstLib.ktsBuildFile,
+      """textOutput = File("stdout")""",
+      """
+      textOutput = file("custom-lint.txt")
+      htmlOutput = file("custom-lint.html")
+      """
+        .trimIndent(),
+    )
+    addNewApiIssuesToKmpFirstLib(addAndroidMainIssues = true)
+    val jvmClassFile = FileUtils.join(kmpFirstLib.projectDir, "src", "jvmMain", "kotlin", "com", "example", "Foo.kt")
+    jvmClassFile.parentFile.mkdirs()
+    TestFileUtils.appendToFile(
+      jvmClassFile,
+      // language=kotlin
+      """
+      package com.example
+
+      fun getByteOrderMark(): String {
+          return "$byteOrderMark"
+      }
+      """
+        .trimIndent(),
+    )
+
+    val lintResult = getExecutor().run(":kmpFirstLib:lint")
+    lintResult.assertOutputContains(
+      "Configuring custom lint report outputs (`lint.textOutput` (${customTextOutput.path}), `lint.htmlOutput` (${customHtmlOutput.path})) " +
+        "in a Kotlin Multiplatform project with both Android and JVM targets " +
+        "causes Android and JVM lint report copy tasks (`copyAndroidMainLintReports` and `copyJvmLintReports`) to write to the same file(s), which can overwrite each other. " +
+        "Remove the custom output path(s) to use the default target-specific reports in `build/reports/`."
+    )
+    Truth.assertThat(lintResult.tasks)
+      .containsAtLeast(":kmpFirstLib:copyJvmLintReports", ":kmpFirstLib:copyAndroidMainLintReports")
+      .inOrder()
+    PathSubject.assertThat(customTextOutput).exists()
+    PathSubject.assertThat(customHtmlOutput).exists()
+    PathSubject.assertThat(File(kmpFirstLib.buildDir, "reports/lint-results.txt"))
+      .contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
+    PathSubject.assertThat(File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.txt"))
+      .contains("Error: Call requires API level 26, or core library desugaring (current min is 22): java.time.LocalDate#now [NewApi]")
+    getExecutor().run(":kmpFirstLib:lint").assertConfigurationCacheHit()
+
+    // Deprecated nested kotlin.android.lint.xmlOutput includes forwarding note in warning.
+    TestFileUtils.searchAndReplace(
+      kmpFirstLib.ktsBuildFile,
+      """
+      textOutput = file("custom-lint.txt")
+      htmlOutput = file("custom-lint.html")
+      """
+        .trimIndent(),
+      "",
+    )
+    TestFileUtils.appendToFile(
+      kmpFirstLib.ktsBuildFile,
+      """
+      kotlin {
+          android {
+              lint {
+                  xmlOutput = file("custom-lint.xml")
+              }
+          }
+      }
+      """
+        .trimIndent(),
+    )
+    getExecutor()
+      .run(":kmpFirstLib:tasks")
+      .assertOutputContains(
+        "`kotlin.android.lint.xmlOutput` now forwards to the shared top-level `lint.xmlOutput`. " +
+          "Configuring custom lint report outputs (`lint.xmlOutput` (${customXmlOutput.path})) " +
+          "in a Kotlin Multiplatform project with both Android and JVM targets " +
+          "causes Android and JVM lint report copy tasks (`copyAndroidMainLintReports` and `copyJvmLintReports`) to write to the same file(s), which can overwrite each other. " +
+          "Remove the custom output path(s) to use the default target-specific reports in `build/reports/`."
+      )
   }
 
   @Test

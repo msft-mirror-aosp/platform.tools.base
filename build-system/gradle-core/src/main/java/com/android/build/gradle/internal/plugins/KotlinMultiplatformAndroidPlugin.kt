@@ -81,6 +81,7 @@ import com.android.build.gradle.internal.ide.v2.GlobalSyncService
 import com.android.build.gradle.internal.lint.LINT_BASELINE_ANDROID_FILE_NAME
 import com.android.build.gradle.internal.lint.LINT_BASELINE_JVM_FILE_NAME
 import com.android.build.gradle.internal.lint.LintFixBuildService
+import com.android.build.gradle.internal.lint.LintTaskManager
 import com.android.build.gradle.internal.lint.maybeCreateLintChecksClasspath
 import com.android.build.gradle.internal.manifest.LazyManifestParser
 import com.android.build.gradle.internal.multiplatform.KotlinMultiplatformAndroidHandler
@@ -124,6 +125,7 @@ import com.android.builder.model.v2.ide.ProjectType
 import com.android.repository.Revision
 import com.android.utils.FileUtils
 import com.android.utils.appendCapitalized
+import com.google.common.annotations.VisibleForTesting
 import com.google.wireless.android.sdk.stats.GradleBuildProject
 import java.io.File
 import javax.inject.Inject
@@ -334,13 +336,17 @@ constructor(
     project.plugins.findPlugin(LintPlugin::class.java)?.executeDslFinalizationBlocks()
     androidExtension.lockLint()
 
-    val hasSharedExplicitBaseline =
+    val hasJvmTarget =
       if (project.plugins.hasPlugin(LINT_PLUGIN_ID)) {
-        val explicitBaseline = global.lintOptions.baseline
         val kotlinExtension = project.extensions.findByName("kotlin") as? KotlinMultiplatformExtension
-        val hasJvmTarget =
-          kotlinExtension?.targets?.any { it.platformType == KotlinPlatformType.jvm && it.name != ANDROID_TARGET_NAME } == true
-        if (explicitBaseline != null && hasJvmTarget) {
+        kotlinExtension?.targets?.any { it.platformType == KotlinPlatformType.jvm && it.name != ANDROID_TARGET_NAME } == true
+      } else {
+        false
+      }
+    val hasSharedExplicitBaseline =
+      if (hasJvmTarget) {
+        val explicitBaseline = global.lintOptions.baseline
+        if (explicitBaseline != null) {
           val nestedBaselineNote =
             if (androidExtension.deprecatedLintBaselineSet) {
               "`kotlin.$ANDROID_EXTENSION_ON_KOTLIN_EXTENSION_NAME.lint.baseline` now forwards to the shared top-level `lint.baseline`. "
@@ -353,6 +359,24 @@ constructor(
               "causes Android and JVM `:updateLintBaseline` tasks to share the same baseline file (${explicitBaseline.path}), which can overwrite each other. " +
               "Remove the explicit `lint.baseline` and set `${BooleanOption.LINT_DEFAULT_BASELINE_CONVENTION.propertyName}=true` " +
               "to use separate target-specific baselines (`$LINT_BASELINE_ANDROID_FILE_NAME` and `$LINT_BASELINE_JVM_FILE_NAME`).",
+          )
+          true
+        } else {
+          false
+        }
+      } else {
+        false
+      }
+    val hasSharedCustomReportOutputs =
+      if (hasJvmTarget) {
+        val customReportOutputs = LintTaskManager.getCustomReportOutputs(global.lintOptions)
+        if (customReportOutputs.isNotEmpty()) {
+          dslServices.issueReporter.reportWarning(
+            IssueReporter.Type.GENERIC,
+            formatSharedCustomReportOutputsWarning(
+              customReportOutputs,
+              androidExtension.deprecatedLintCustomReportOutputs,
+            ),
           )
           true
         } else {
@@ -424,11 +448,31 @@ constructor(
 
     taskManager.createTasks(project, mainVariant, unitTest, androidTest)
 
-    if (hasSharedExplicitBaseline && project.tasks.names.contains("updateLintBaselineAndroidMain")) {
-      project.tasks.named("updateLintBaselineAndroidMain").configure {
-        // Serialize concurrent writes/file locks when both targets share an explicit lint.baseline.
-        @Suppress("GradlePerformance") it.mustRunAfter("updateLintBaselineJvm")
+    if (hasSharedExplicitBaseline) {
+      // Serialize concurrent writes/file locks when both targets share an explicit lint.baseline
+      // (both during :updateLintBaseline and during :lint when auto-creating a missing baseline).
+      configureMustRunAfterIfPresent(project, "updateLintBaselineAndroidMain", "updateLintBaselineJvm")
+      configureMustRunAfterIfPresent(project, "lintReportAndroidMain", "lintReportJvm")
+      configureMustRunAfterIfPresent(
+        project,
+        "createLocalLintReportAndroidMain",
+        "createLocalLintReportJvm",
+        "createAggregatedLintReportJvm",
+      )
+      if (project.tasks.names.contains("createLocalLintReportAndroidMain")) {
+        configureMustRunAfterIfPresent(
+          project,
+          "createAggregatedLintReportAndroidMain",
+          "createLocalLintReportJvm",
+          "createLocalLintReportAndroidMain",
+        )
+      } else {
+        configureMustRunAfterIfPresent(project, "createAggregatedLintReportAndroidMain", "createLocalLintReportJvm")
       }
+    }
+    if (hasSharedCustomReportOutputs) {
+      // Serialize concurrent report copies when both targets write to the same custom lint output path(s).
+      configureMustRunAfterIfPresent(project, "copyAndroidMainLintReports", "copyJvmLintReports")
     }
 
     dependencyConfigurator.configureVariantTransforms(
@@ -446,6 +490,14 @@ constructor(
       androidExtension.androidTestOnDeviceBuilder,
       project,
     )
+  }
+
+  private fun configureMustRunAfterIfPresent(project: Project, taskName: String, vararg mustRunAfterTaskNames: String) {
+    if (project.tasks.names.contains(taskName)) {
+      project.tasks.named(taskName).configure {
+        @Suppress("GradlePerformance") it.mustRunAfter(*mustRunAfterTaskNames)
+      }
+    }
   }
 
   private fun checkForMissingConfigurations(
@@ -826,6 +878,30 @@ constructor(
 
     internal val Project.kotlinTestRegistry: KotlinTestsRegistry
       get() = extensions.getByName(KotlinTestsRegistry.PROJECT_EXTENSION_NAME) as KotlinTestsRegistry
+
+    @VisibleForTesting
+    internal fun formatSharedCustomReportOutputsWarning(
+      customReportOutputs: Map<String, File>,
+      deprecatedCustomReportOutputs: Set<String> = emptySet(),
+    ): String {
+      val deprecatedOutputs = customReportOutputs.keys.filter { it in deprecatedCustomReportOutputs }
+      val nestedOutputNote =
+        when (deprecatedOutputs.size) {
+          0 -> ""
+          1 -> {
+            val outputName = deprecatedOutputs.single()
+            "`kotlin.$ANDROID_EXTENSION_ON_KOTLIN_EXTENSION_NAME.lint.$outputName` now forwards to the shared top-level `lint.$outputName`. "
+          }
+          else -> {
+            val outputList = deprecatedOutputs.joinToString(", ") { "`$it`" }
+            "Deprecated `kotlin.$ANDROID_EXTENSION_ON_KOTLIN_EXTENSION_NAME.lint` report outputs ($outputList) now forward to the shared top-level `lint` block. "
+          }
+        }
+      val formattedOutputs = customReportOutputs.entries.joinToString(", ") { (name, file) -> "`lint.$name` (${file.path})" }
+      return "${nestedOutputNote}Configuring custom lint report outputs ($formattedOutputs) in a Kotlin Multiplatform project with both Android and JVM targets " +
+        "causes Android and JVM lint report copy tasks (`copyAndroidMainLintReports` and `copyJvmLintReports`) to write to the same file(s), which can overwrite each other. " +
+        "Remove the custom output path(s) to use the default target-specific reports in `build/reports/`."
+    }
 
     private val logger = LoggerWrapper.getLogger(KotlinMultiplatformAndroidPlugin::class.java)
   }

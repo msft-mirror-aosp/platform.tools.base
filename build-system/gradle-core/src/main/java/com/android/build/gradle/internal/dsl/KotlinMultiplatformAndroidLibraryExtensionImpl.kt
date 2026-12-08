@@ -33,6 +33,8 @@ import com.android.build.api.variant.impl.KmpAndroidCompilationType
 import com.android.build.api.variant.impl.MutableAndroidVersion
 import com.android.build.gradle.internal.coverage.JacocoOptions
 import com.android.build.gradle.internal.dsl.decorator.annotation.WithLazyInitialization
+import com.android.build.gradle.internal.lint.LintTaskManager.Companion.isLintStderr
+import com.android.build.gradle.internal.lint.LintTaskManager.Companion.isLintStdout
 import com.android.build.gradle.internal.services.DslServices
 import com.android.builder.core.LibraryRequest
 import com.android.builder.core.ToolsRevisionUtils
@@ -150,6 +152,19 @@ constructor(
 
   internal val deprecatedLintBaselineSet: Boolean
     get() = kmpForwardingLint?.baseline != null
+
+  internal val deprecatedLintCustomReportOutputs: Set<String>
+    get() =
+      kmpForwardingLint?.let { forwarding ->
+        buildSet {
+          if (forwarding.textOutput?.let { !it.isLintStdout() && !it.isLintStderr() } == true) {
+            add("textOutput")
+          }
+          if (forwarding.htmlOutput != null) add("htmlOutput")
+          if (forwarding.xmlOutput != null) add("xmlOutput")
+          if (forwarding.sarifOutput != null) add("sarifOutput")
+        }
+      } ?: emptySet()
 
   private var lintLocked = false
   private var kmpForwardingLint: KmpForwardingLint? = null

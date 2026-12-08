@@ -416,13 +416,23 @@ class LintTaskManager(
 
     internal fun File.isLintStderr() = this.path == File("stderr").path
 
-    fun needsCopyReportTask(lintOptions: Lint): Boolean {
+    internal fun getCustomReportOutputs(lintOptions: Lint): Map<String, File> = buildMap {
       val textOutput = lintOptions.textOutput
-      return (lintOptions.textReport && textOutput != null && !textOutput.isLintStdout() && !textOutput.isLintStderr()) ||
-        (lintOptions.htmlReport && lintOptions.htmlOutput != null) ||
-        (lintOptions.xmlReport && lintOptions.xmlOutput != null) ||
-        (lintOptions.sarifReport && lintOptions.sarifOutput != null)
+      if (lintOptions.textReport && textOutput != null && !textOutput.isLintStdout() && !textOutput.isLintStderr()) {
+        put("textOutput", textOutput)
+      }
+      if (lintOptions.htmlReport) {
+        lintOptions.htmlOutput?.let { put("htmlOutput", it) }
+      }
+      if (lintOptions.xmlReport) {
+        lintOptions.xmlOutput?.let { put("xmlOutput", it) }
+      }
+      if (lintOptions.sarifReport) {
+        lintOptions.sarifOutput?.let { put("sarifOutput", it) }
+      }
     }
+
+    fun needsCopyReportTask(lintOptions: Lint): Boolean = getCustomReportOutputs(lintOptions).isNotEmpty()
 
     fun shouldRegisterLintVitalTasks(variant: ComponentCreationConfig): Boolean {
       return variant.componentType.isBaseModule &&
