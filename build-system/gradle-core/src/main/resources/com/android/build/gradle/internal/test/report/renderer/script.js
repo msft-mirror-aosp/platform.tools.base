@@ -554,6 +554,7 @@ const TOOLTIP_SELECTOR = '[data-info-key], [data-tooltip], [title], [data-stored
 const Tooltip = {
   element: null,
   activeTarget: null,
+  describedTarget: null,
   hideTimeout: null,
 
   init() {
@@ -562,7 +563,13 @@ const Tooltip = {
 
     document.body.addEventListener('mouseover', (e) => {
       const target = e.target.closest(TOOLTIP_SELECTOR);
-      if (target && !target.contains(e.relatedTarget)) this.show(target);
+      if (target && !target.contains(e.relatedTarget)) {
+        const describedEl =
+          this.activeTarget === target && this.describedTarget && this.describedTarget === document.activeElement
+            ? this.describedTarget
+            : target;
+        this.show(target, describedEl);
+      }
     });
 
     document.body.addEventListener('mouseout', (e) => {
@@ -574,7 +581,7 @@ const Tooltip = {
 
     document.body.addEventListener('focusin', (e) => {
       const target = this.resolveFocusTarget(e.target);
-      if (target && !target.contains(e.relatedTarget)) this.show(target);
+      if (target && !target.contains(e.relatedTarget)) this.show(target, e.target);
     });
 
     document.body.addEventListener('focusout', (e) => {
@@ -600,8 +607,8 @@ const Tooltip = {
 
   /**
    * Focusable containers (e.g. sortable <th>, the Test Suite button) wrap a
-   * non-focusable label carrying `data-info-key`. When such a container gains
-   * focus, surface the info tooltip of its label.
+   * non-focusable label carrying `data-info-key` or `title`. When such a
+   * container gains focus, surface its descendant's tooltip.
    */
   resolveFocusTarget(el) {
     const direct = el.closest(TOOLTIP_SELECTOR);
@@ -609,7 +616,7 @@ const Tooltip = {
     if (!el.matches || !el.matches('button, th')) return null;
     // Skip labels inside hidden states (e.g. the Test Suite button swaps
     // between an "all" and a "selected" layout).
-    return [...el.querySelectorAll('[data-info-key]')].find(n => n.getClientRects().length > 0) || null;
+    return [...el.querySelectorAll('[data-info-key], [title], [data-stored-title]')].find(n => n.getClientRects().length > 0) || null;
   },
 
   /** Returns {title?, body} for an info-key target, or null. */
@@ -621,16 +628,17 @@ const Tooltip = {
     return entry || null;
   },
 
-  show(target) {
+  show(target, describedEl = target) {
     this.clearHide();
 
-    if (this.activeTarget && this.activeTarget !== target) {
+    if ((this.activeTarget && this.activeTarget !== target) ||
+        (this.describedTarget && this.describedTarget !== describedEl)) {
       this.hide();
     }
 
     const info = this.resolveInfo(target);
     if (info) {
-      this.showInfo(target, info);
+      this.showInfo(target, info, describedEl);
       return;
     }
 
@@ -646,19 +654,22 @@ const Tooltip = {
       target.removeAttribute('title');
     }
 
-    // Establish programmatic connection for ALL targets
-    if (!target.hasAttribute('aria-describedby')) {
-      target.setAttribute('aria-describedby', 'a11y-tooltip');
-      target.dataset.addedAriaDescribedby = 'true';
+    // Establish programmatic connection on the focused/hovered element
+    const descTarget = describedEl || target;
+    if (!descTarget.hasAttribute('aria-describedby')) {
+      descTarget.setAttribute('aria-describedby', 'a11y-tooltip');
+      descTarget.dataset.addedAriaDescribedby = 'true';
     }
 
-    // Ensure accessible name is preserved if no other source exists
-    if (!target.hasAttribute('aria-label') && !target.hasAttribute('aria-labelledby')) {
+    // Preserve accessible name for icon-only, non-generic controls without visible text
+    const isGenericElement = (target.tagName === 'SPAN' || target.tagName === 'DIV') && !target.hasAttribute('role');
+    if (!isGenericElement && !target.textContent.trim() && !target.hasAttribute('aria-label') && !target.hasAttribute('aria-labelledby')) {
       target.setAttribute('aria-label', text);
       target.dataset.addedAriaLabel = 'true';
     }
 
     this.activeTarget = target;
+    this.describedTarget = descTarget;
     this.element.classList.remove('info');
     this.element.textContent = text;
     this.position(target);
@@ -669,13 +680,15 @@ const Tooltip = {
    * the target keeps its visible label as its accessible name; the
    * explanation is only exposed as a description via aria-describedby.
    */
-  showInfo(target, info) {
-    if (!target.hasAttribute('aria-describedby')) {
-      target.setAttribute('aria-describedby', 'a11y-tooltip');
-      target.dataset.addedAriaDescribedby = 'true';
+  showInfo(target, info, describedEl = target) {
+    const descTarget = describedEl || target;
+    if (!descTarget.hasAttribute('aria-describedby')) {
+      descTarget.setAttribute('aria-describedby', 'a11y-tooltip');
+      descTarget.dataset.addedAriaDescribedby = 'true';
     }
 
     this.activeTarget = target;
+    this.describedTarget = descTarget;
     this.element.classList.add('info');
     this.element.textContent = '';
     if (info.title) {
@@ -738,19 +751,20 @@ const Tooltip = {
         this.activeTarget.setAttribute('title', this.activeTarget.dataset.storedTitle);
         delete this.activeTarget.dataset.storedTitle;
       }
-      if (this.activeTarget.dataset.addedAriaDescribedby) {
-        this.activeTarget.removeAttribute('aria-describedby');
-        delete this.activeTarget.dataset.addedAriaDescribedby;
-      }
       if (this.activeTarget.dataset.addedAriaLabel) {
         // Keep aria-label intact to ensure permanent accessible name
         delete this.activeTarget.dataset.addedAriaLabel;
       }
     }
+    if (this.describedTarget && this.describedTarget.dataset.addedAriaDescribedby) {
+      this.describedTarget.removeAttribute('aria-describedby');
+      delete this.describedTarget.dataset.addedAriaDescribedby;
+    }
 
     this.element.classList.remove('visible', 'top', 'bottom');
     this.element.setAttribute('aria-hidden', 'true');
     this.activeTarget = null;
+    this.describedTarget = null;
   }
 };
 
@@ -1005,6 +1019,7 @@ const TestReportApp = {
 
       reportViewControls: document.getElementById('report-view-controls'),
       filterControlsGroup: document.querySelector('.flex-start-gap-4'),
+      skipLink: document.querySelector('.skip-link'),
       reportView: document.getElementById('report-view'),
       stackTraceView: document.getElementById('stack-trace-view'),
       detailTopbarActions: document.getElementById('detail-topbar-actions'),
@@ -1369,8 +1384,22 @@ const TestReportApp = {
 
   // --- EVENT BINDING & HANDLING ---
   bindEvents() {
+    if (this.elements.skipLink) {
+      this.elements.skipLink.addEventListener('click', (e) => {
+        const href = this.elements.skipLink.getAttribute('href') || '';
+        if (!href.startsWith('#')) return;
+        const target = document.getElementById(href.slice(1));
+        if (!target) return;
+        e.preventDefault();
+        target.focus();
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (document.getElementById('help-hub-panel')?.classList.contains('open')) {
+          return;
+        }
         if (Tooltip.activeTarget) {
           Tooltip.hide();
           return;
@@ -3782,6 +3811,10 @@ const TestReportApp = {
   },
 
   showStackTraceView(testCase, context) {
+    Tooltip.hide();
+    const enteringDetailView =
+      this.state.currentView !== 'stack-trace' ||
+      Boolean(this.elements.stackTraceView?.classList.contains('hidden-view'));
     this.state.currentView = 'stack-trace';
     this.state.currentTestCase = testCase;
     this.state.currentStackTraceContext = context;
@@ -3791,6 +3824,9 @@ const TestReportApp = {
     this.renderHeaderAndToolbar();
     this.elements.reportView.classList.add('hidden-view');
     this.elements.stackTraceView.classList.remove('hidden-view');
+    if (this.elements.skipLink) {
+      this.elements.skipLink.setAttribute('href', '#detail-main-content');
+    }
     if (this.elements.filterControlsGroup) {
       this.elements.filterControlsGroup.classList.add('hidden');
     }
@@ -3804,6 +3840,17 @@ const TestReportApp = {
     window.scrollTo(0, 0);
     if (detailTarget.mode === 'rich' && this.elements.stackTraceView) {
       this.elements.stackTraceView.scrollTop = 0;
+    }
+    if (enteringDetailView) {
+      const detailFocusTarget =
+        this.elements.stackTraceGrid?.querySelector('.detail-title, h2') ||
+        this.elements.stackTraceView?.querySelector('main');
+      if (detailFocusTarget && typeof detailFocusTarget.focus === 'function') {
+        if (!detailFocusTarget.hasAttribute('tabindex')) {
+          detailFocusTarget.setAttribute('tabindex', '-1');
+        }
+        detailFocusTarget.focus({ preventScroll: true });
+      }
     }
   },
 
@@ -4062,12 +4109,6 @@ const TestReportApp = {
       variantView.appendChild(container);
       grid.appendChild(variantView);
     });
-
-    // Auto-focus the first stack trace for keyboard users
-    const firstContainer = grid.querySelector('.code-container');
-    if (firstContainer) {
-      setTimeout(() => firstContainer.focus(), 100);
-    }
   },
 
   /**
@@ -4194,6 +4235,7 @@ const TestReportApp = {
   },
 
   showReportView(fromDetailView = false, willRender = false) {
+    Tooltip.hide();
     this.announce("Returning to report view");
     document.title = this.baseTitle;
     const wasDetailView = fromDetailView || this.state.currentView === 'stack-trace';
@@ -4208,6 +4250,9 @@ const TestReportApp = {
     this.elements.stackTraceView.classList.remove('rich-detail-active');
     this.elements.stackTraceView.classList.add('hidden-view');
     this.elements.reportView.classList.remove('hidden-view');
+    if (this.elements.skipLink) {
+      this.elements.skipLink.setAttribute('href', '#main-content');
+    }
     if (this.elements.detailTopbarActions) {
       this.elements.detailTopbarActions.innerHTML = '';
     }
@@ -4709,23 +4754,48 @@ document.addEventListener('DOMContentLoaded', () => {
  */
 function initHelpHub() {
   const helpHubFab = document.getElementById("help-hub-fab");
+  const helpHubBackdrop = document.getElementById("help-hub-backdrop");
   const helpHubPanel = document.getElementById("help-hub-panel");
   const closeHelpHubBtn = document.getElementById("close-help-hub");
 
   if (!helpHubFab || !helpHubPanel) return;
 
+  const getBackgroundContainers = () => [
+    document.querySelector('.skip-link'),
+    document.querySelector('header'),
+    document.getElementById('report-view'),
+    document.getElementById('stack-trace-view'),
+    document.getElementById('screenshot-lightbox'),
+    helpHubFab,
+  ].filter(Boolean);
+
   function togglePanel(open) {
-    const isOpening = typeof open === 'boolean' ? open : !helpHubPanel.classList.contains("open");
-    helpHubPanel.classList.toggle("open", isOpening);
-    helpHubFab.setAttribute("aria-expanded", isOpening);
-    helpHubPanel.setAttribute("aria-hidden", !isOpening);
+    const wasOpen = helpHubPanel.classList.contains("open");
+    const isOpening = typeof open === 'boolean' ? open : !wasOpen;
+    helpHubFab.setAttribute("aria-expanded", String(isOpening));
 
     if (isOpening) {
-      requestAnimationFrame(() => {
-        closeHelpHubBtn?.focus();
+      helpHubPanel.inert = false;
+      helpHubPanel.setAttribute("aria-hidden", "false");
+      helpHubPanel.classList.add("open");
+      helpHubBackdrop?.classList.add("open");
+      Tooltip.hide();
+      void helpHubPanel.offsetWidth;
+      closeHelpHubBtn?.focus();
+      getBackgroundContainers().forEach(el => {
+        el.inert = true;
       });
     } else {
-      helpHubFab.focus();
+      getBackgroundContainers().forEach(el => {
+        el.inert = false;
+      });
+      if (wasOpen) {
+        helpHubFab.focus();
+      }
+      helpHubPanel.setAttribute("aria-hidden", "true");
+      helpHubPanel.inert = true;
+      helpHubPanel.classList.remove("open");
+      helpHubBackdrop?.classList.remove("open");
     }
   }
 
@@ -4763,6 +4833,13 @@ function initHelpHub() {
     });
   }
 
+  if (helpHubBackdrop) {
+    helpHubBackdrop.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePanel(false);
+    });
+  }
+
   document.addEventListener("click", (e) => {
     if (helpHubPanel.classList.contains("open") && !helpHubPanel.contains(e.target) && !helpHubFab.contains(e.target)) {
       togglePanel(false);
@@ -4792,14 +4869,6 @@ function initHelpHub() {
     header.addEventListener("click", (e) => {
       e.stopPropagation();
       toggle();
-    });
-
-    header.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        e.stopPropagation();
-        toggle();
-      }
     });
   });
 }

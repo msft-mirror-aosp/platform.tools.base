@@ -439,6 +439,15 @@ class MiniElement {
     else this._attrs.delete('disabled');
   }
 
+  get inert() {
+    return this._attrs.has('inert');
+  }
+
+  set inert(val) {
+    if (val) this._attrs.set('inert', '');
+    else this._attrs.delete('inert');
+  }
+
   setAttribute(name, val) {
     this._attrs.set(String(name).toLowerCase(), String(val ?? ''));
   }
@@ -621,6 +630,7 @@ class MiniElement {
   }
 
   focus() {
+    if (this.closest('[inert]')) return;
     if (this.ownerDocument) {
       this.ownerDocument.activeElement = this;
     }
@@ -630,6 +640,15 @@ class MiniElement {
 
   getBoundingClientRect() {
     return { top: 20, left: 20, bottom: 60, right: 220, width: 200, height: 40 };
+  }
+
+  getClientRects() {
+    let cur = this;
+    while (cur && cur.nodeType === 1) {
+      if (cur.classList.contains('hidden') || cur.classList.contains('hidden-view')) return [];
+      cur = cur.parentElement;
+    }
+    return [this.getBoundingClientRect()];
   }
 }
 
@@ -3729,4 +3748,339 @@ test('sorting by name, status tie-breaking, dynamic attributes, and filter optio
     ':feature10|com.example.pkg2|pixel2',
     ':feature10|com.example.pkg2|pixel10',
   ]);
+});
+
+test('accessibility: report shell skip link, detail focus, tooltip ARIA, and Help Hub modal', async () => {
+  const backupData = {
+    projectName: 'ShellA11yApp',
+    variants: ['debug'],
+    testSuites: ['backupTest'],
+    targets: ['pixel8'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    suiteDescriptors: {
+      backupTest: {
+        adapterId: 'backupRestore',
+        title: 'Backup & Restore',
+        summaryColumns: [{ key: 'transport', label: 'Transport' }],
+      },
+    },
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+        packages: [
+          {
+            name: 'com.example.a11y',
+            testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+            classes: [
+              {
+                name: 'BackupA11yTest',
+                testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+                testCases: [
+                  {
+                    name: 'cloudRestoreTest',
+                    targets: [
+                      {
+                        name: 'pixel8',
+                        testSuiteSummaries: [summary('backupTest', 'debug', { total: 1, pass: 0, fail: 1, durationMs: 500 })],
+                        commonStackTraces: [
+                          {
+                            id: 'st_shell_1',
+                            stackTrace: 'java.lang.AssertionError: auth.xml missing',
+                            occurrences: { backupTest: ['debug'] },
+                          },
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'backupTest',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                adapterId: 'backupRestore',
+                                durationMs: 500,
+                                stackTraceId: 'st_shell_1',
+                                detailId: 'shell_fail_1',
+                                steps: [{ n: 1, name: 'Restore', status: 'FAILED', durationMs: 500 }],
+                                summaryAttributes: {
+                                  transport: { label: 'Transport', value: 'CLOUD', displayValue: 'Cloud' },
+                                },
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const { sandbox, document, app, flushAsync } = createReportHarness(backupData, { shell_fail_1: { logs: [] } });
+
+  // 1. Tooltip attaches aria-describedby to the focused element and avoids aria-label on generic elements.
+  const hostBtn = document.createElement('button');
+  const innerSpan = document.createElement('span');
+  innerSpan.setAttribute('title', 'Full test name');
+  innerSpan.textContent = 'Full test name';
+  hostBtn.appendChild(innerSpan);
+  document.body.appendChild(hostBtn);
+  hostBtn.focus();
+  hostBtn.dispatchEvent({ type: 'focusin', bubbles: true });
+  assert.equal(document.getElementById('a11y-tooltip')?.textContent, 'Full test name');
+  assert.equal(innerSpan.getAttribute('aria-label'), null);
+  assert.equal(hostBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
+  assert.equal(innerSpan.getAttribute('aria-describedby'), null);
+  innerSpan.dispatchEvent({ type: 'mouseover', bubbles: true });
+  assert.equal(hostBtn.getAttribute('aria-describedby'), 'a11y-tooltip');
+  assert.equal(innerSpan.getAttribute('aria-describedby'), null);
+  hostBtn.dispatchEvent({ type: 'focusout', bubbles: true });
+  assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
+  assert.equal(hostBtn.getAttribute('aria-describedby'), null);
+
+  const filterIcon = document.querySelector('.filter-icon');
+  assert.ok(filterIcon);
+  assert.equal(filterIcon.textContent.trim(), '');
+  filterIcon.dispatchEvent({ type: 'mouseover', bubbles: true });
+  assert.equal(document.getElementById('a11y-tooltip')?.textContent, 'Filter Options');
+  assert.equal(filterIcon.getAttribute('aria-label'), null);
+  sandbox.Tooltip.hide();
+  assert.equal(filterIcon.getAttribute('title'), 'Filter Options');
+
+  // 2. Skip link focuses main without pushing a hash history entry, and entering Level 2 updates skip link and focuses the detail heading.
+  const skipLink = document.querySelector('.skip-link');
+  assert.equal(skipLink.getAttribute('href'), '#main-content');
+  assert.equal(skipLink.dispatchEvent({ type: 'click', bubbles: true }), false);
+  assert.equal(document.activeElement?.id, 'main-content');
+
+  const trigger = document.getElementById('results-data').querySelector('.stack-trace-trigger');
+  assert.ok(trigger);
+  trigger.click();
+  await flushAsync();
+
+  assert.equal(skipLink.getAttribute('href'), '#detail-main-content');
+  assert.equal(document.activeElement?.tagName, 'H2');
+  assert.equal(document.activeElement?.classList.contains('detail-title'), true);
+  assert.equal(document.activeElement?.getAttribute('tabindex'), '-1');
+  assert.equal(skipLink.dispatchEvent({ type: 'click', bubbles: true }), false);
+  assert.equal(document.activeElement?.id, 'detail-main-content');
+
+  // 3. Help Hub modal semantics, inert background isolation, accordion toggle, Tab wrap, Escape on Level 2, and backdrop click.
+  const helpPanel = document.getElementById('help-hub-panel');
+  const helpBackdrop = document.getElementById('help-hub-backdrop');
+  const helpFab = document.getElementById('help-hub-fab');
+  const closeHelpBtn = document.getElementById('close-help-hub');
+  assert.ok(helpBackdrop);
+  assert.equal(helpBackdrop.inert, false);
+  assert.equal(helpPanel.inert, true);
+  assert.equal(helpPanel.getAttribute('aria-modal'), 'true');
+  assert.equal(helpPanel.querySelectorAll('h3.help-section-title').length, 4);
+  const accordionBtns = helpPanel.querySelectorAll('button.legend-item-header');
+  assert.equal(accordionBtns.length, 9);
+  const helpSvgs = helpPanel.querySelectorAll('svg');
+  assert.ok(helpSvgs.length > 0);
+  assert.equal(helpSvgs.every(svg => svg.getAttribute('aria-hidden') === 'true'), true);
+
+  helpFab.click();
+  assert.equal(helpPanel.classList.contains('open'), true);
+  assert.equal(helpPanel.inert, false);
+  assert.equal(document.activeElement, closeHelpBtn);
+  assert.equal(document.getElementById('report-view').inert, true);
+  assert.equal(document.getElementById('stack-trace-view').inert, true);
+  assert.equal(helpFab.inert, true);
+
+  accordionBtns[0].click();
+  assert.equal(accordionBtns[0].getAttribute('aria-expanded'), 'true');
+  accordionBtns[0].click();
+  assert.equal(accordionBtns[0].getAttribute('aria-expanded'), 'false');
+
+  const panelFocusables = helpPanel.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  panelFocusables[panelFocusables.length - 1].focus();
+  helpPanel.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: false, bubbles: true });
+  assert.equal(document.activeElement, panelFocusables[0]);
+  helpPanel.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: true, bubbles: true });
+  assert.equal(document.activeElement, panelFocusables[panelFocusables.length - 1]);
+
+  document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(helpPanel.classList.contains('open'), false);
+  assert.equal(helpBackdrop.classList.contains('open'), false);
+  assert.equal(helpPanel.inert, true);
+  assert.equal(app.state.currentView, 'stack-trace');
+  assert.equal(document.getElementById('report-view').inert, false);
+  assert.equal(document.getElementById('stack-trace-view').inert, false);
+  assert.equal(helpFab.inert, false);
+  assert.equal(document.activeElement, helpFab);
+
+  sandbox.ScreenshotSuitePlugin.openLightbox('diff.png', 'Zoom');
+  const lightbox = document.getElementById('screenshot-lightbox');
+  assert.ok(lightbox);
+  helpFab.click();
+  assert.equal(helpPanel.classList.contains('open'), true);
+  assert.equal(helpBackdrop.classList.contains('open'), true);
+  assert.equal(helpBackdrop.inert, false);
+  assert.equal(lightbox.inert, true);
+  helpBackdrop.click();
+  assert.equal(helpPanel.classList.contains('open'), false);
+  assert.equal(helpBackdrop.classList.contains('open'), false);
+  assert.equal(helpPanel.inert, true);
+  assert.equal(document.getElementById('report-view').inert, false);
+  assert.equal(lightbox.inert, false);
+  assert.equal(document.activeElement, helpFab);
+  sandbox.ScreenshotSuitePlugin.closeLightbox();
+
+  // 4. Returning to Level 1 hides active detail tooltips and restores skip link; popstate forward restores Level 2 heading focus.
+  const detailTooltipTarget = document.createElement('span');
+  detailTooltipTarget.setAttribute('title', 'Shared prerequisite step');
+  detailTooltipTarget.textContent = 'SHARED';
+  document.getElementById('stack-trace-grid').appendChild(detailTooltipTarget);
+  detailTooltipTarget.dispatchEvent({ type: 'mouseover', bubbles: true });
+  assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), true);
+  assert.equal(detailTooltipTarget.getAttribute('aria-describedby'), 'a11y-tooltip');
+  const detailNavState = structuredClone(sandbox.history.state);
+  app.returnFromDetailView();
+  assert.equal(document.getElementById('a11y-tooltip')?.classList.contains('visible'), false);
+  assert.equal(detailTooltipTarget.getAttribute('aria-describedby'), null);
+  assert.equal(detailTooltipTarget.getAttribute('title'), 'Shared prerequisite step');
+  assert.equal(skipLink.getAttribute('href'), '#main-content');
+
+  sandbox.Navigation.applyState(detailNavState);
+  await flushAsync();
+  assert.equal(app.state.currentView, 'stack-trace');
+  assert.equal(document.activeElement?.tagName, 'H2');
+  assert.equal(document.activeElement?.classList.contains('detail-title'), true);
+
+  // 5. Screenshot detail view focuses #detail-main-content instead of the footer <h3>.
+  const screenshotData = {
+    projectName: 'ScreenshotA11yApp',
+    variants: ['debug'],
+    testSuites: ['screenshotTest'],
+    targets: ['default'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: [summary('screenshotTest', 'debug', { total: 1, fail: 1 })],
+        packages: [
+          {
+            name: 'com.example.ss',
+            testSuiteSummaries: [summary('screenshotTest', 'debug', { total: 1, fail: 1 })],
+            classes: [
+              {
+                name: 'CardPreviewTest',
+                testSuiteSummaries: [summary('screenshotTest', 'debug', { total: 1, fail: 1 })],
+                testCases: [
+                  {
+                    name: 'cardRenders',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [summary('screenshotTest', 'debug', { total: 1, fail: 1 })],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'screenshotTest',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                refImagePath: 'ref.png',
+                                newImagePath: 'new.png',
+                                diffImagePath: 'diff.png',
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const ssHarness = createReportHarness(screenshotData);
+  const ssTrigger = ssHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
+  assert.ok(ssTrigger);
+  ssTrigger.click();
+  assert.equal(ssHarness.document.activeElement?.id, 'detail-main-content');
+
+  // 6. Classic stack-trace detail view focuses #detail-main-content without a deferred focus steal.
+  const classicData = {
+    projectName: 'ClassicA11yApp',
+    variants: ['debug'],
+    testSuites: ['unitTest'],
+    targets: ['default'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: [summary('unitTest', 'debug', { total: 1, fail: 1 })],
+        packages: [
+          {
+            name: 'com.example.unit',
+            testSuiteSummaries: [summary('unitTest', 'debug', { total: 1, fail: 1 })],
+            classes: [
+              {
+                name: 'SampleUnitTest',
+                testSuiteSummaries: [summary('unitTest', 'debug', { total: 1, fail: 1 })],
+                testCases: [
+                  {
+                    name: 'failsCleanly',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [summary('unitTest', 'debug', { total: 1, fail: 1 })],
+                        commonStackTraces: [
+                          {
+                            id: 'st_classic_1',
+                            stackTrace: 'java.lang.AssertionError: boom',
+                            occurrences: { unitTest: ['debug'] },
+                          },
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'unitTest',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                stackTraceId: 'st_classic_1',
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  const classicHarness = createReportHarness(classicData);
+  const scheduledTimers = [];
+  classicHarness.sandbox.setTimeout = (fn) => {
+    scheduledTimers.push(fn);
+    return scheduledTimers.length;
+  };
+  const classicTrigger = classicHarness.document.getElementById('results-data').querySelector('.stack-trace-trigger');
+  assert.ok(classicTrigger);
+  classicTrigger.click();
+  assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
+  assert.ok(classicHarness.document.getElementById('stack-trace-grid').querySelector('.code-container'));
+  scheduledTimers.forEach(fn => fn());
+  assert.equal(classicHarness.document.activeElement?.id, 'detail-main-content');
 });
