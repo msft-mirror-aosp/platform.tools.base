@@ -60,11 +60,14 @@ import java.io.PrintWriter
 import java.io.StringWriter
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.util.Scanner
 import java.util.concurrent.TimeoutException
 import java.util.regex.Matcher
@@ -1558,30 +1561,51 @@ private constructor(
 
 /**
  * Writes a .ini file from a set of properties, using UTF-8 encoding. The keys are sorted. The file should be read back later by
- * [.parseIniFile].
+ * [.parseIniFile]. The file is written to a temporary sibling file and atomically moved into place so concurrent readers never observe a
+ * truncated or partially written file.
  *
  * @param iniFile The file to generate.
  * @param values The properties to place in the ini file. If a value is null, the key will be omitted.
  * @param addEncoding When true, add a property [ConfigKey.ENCODING] indicating the encoding used to write the file.
- * @throws IOException if [FileWriter] fails to open, write or close the file.
+ * @throws IOException if writing or moving the file fails.
  */
 @Throws(IOException::class)
 internal fun writeIniFile(iniFile: Path, values: Map<String, String?>, addEncoding: Boolean) {
+  if (Files.exists(iniFile) && !Files.isWritable(iniFile)) {
+    throw AccessDeniedException(iniFile.toString())
+  }
   val charset = StandardCharsets.UTF_8
-  OutputStreamWriter(Files.newOutputStream(iniFile), charset).use { writer ->
-    val finalValues =
-      if (addEncoding) {
-        // Write down the charset we're using in case we want to use it later.
-        values + (ConfigKey.ENCODING to charset.name())
-      } else {
-        values
-      }
+  val parent = iniFile.toAbsolutePath().parent
+  val prefix = "${iniFile.fileName}.".padEnd(3, '_')
+  val tempFile = Files.createTempFile(parent, prefix, ".tmp")
+  try {
+    OutputStreamWriter(Files.newOutputStream(tempFile), charset).use { writer ->
+      val finalValues =
+        if (addEncoding) {
+          // Write down the charset we're using in case we want to use it later.
+          values + (ConfigKey.ENCODING to charset.name())
+        } else {
+          values
+        }
 
-    for (key in finalValues.keys.sorted()) {
-      val value = finalValues[key]
-      if (value != null) {
-        writer.write("$key=$value\n")
+      for (key in finalValues.keys.sorted()) {
+        val value = finalValues[key]
+        if (value != null) {
+          writer.write("$key=$value\n")
+        }
       }
     }
+    try {
+      Files.move(tempFile, iniFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (_: AtomicMoveNotSupportedException) {
+      Files.move(tempFile, iniFile, StandardCopyOption.REPLACE_EXISTING)
+    }
+  } catch (t: Throwable) {
+    try {
+      tempFile.deleteIfExists()
+    } catch (e: IOException) {
+      t.addSuppressed(e)
+    }
+    throw t
   }
 }
