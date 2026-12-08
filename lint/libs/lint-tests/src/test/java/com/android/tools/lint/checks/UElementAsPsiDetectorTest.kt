@@ -181,6 +181,33 @@ src/test/pkg/MyKotlinLintDetector.kt:34: Warning: Do not use UElement as PsiElem
       )
   }
 
+  fun testWithoutUastOnClasspath() {
+    // Without UAST on the classpath (as in app and library modules) the check has nothing to
+    // report; it returns no UAST handler in that case.
+    lint()
+      .files(
+        kotlin(
+            """
+            package pkg.k
+
+            class UClass
+            open class PsiClass
+
+            fun processUClass(uClass: UClass, other: PsiClass): PsiClass {
+              val copy: PsiClass = other
+              processPsiClass(copy)
+              return copy
+            }
+
+            fun processPsiClass(psiClass: PsiClass) { }
+            """
+          )
+          .indented()
+      )
+      .run()
+      .expectClean()
+  }
+
   fun testArgumentPass() {
     lint()
       .files(
@@ -753,7 +780,7 @@ src/pkg/k/test.kt:10: Warning: Do not use UElement as PsiElement [UElementAsPsi]
   }
 
   fun testContractLambda() {
-    // b/463436546
+    // b/463436546. Needs UAST on the classpath, otherwise the check skips the file.
     lint()
       .files(
         kotlin(
@@ -791,7 +818,8 @@ src/pkg/k/test.kt:10: Warning: Do not use UElement as PsiElement [UElementAsPsi]
             }
           """
           )
-          .indented()
+          .indented(),
+        *getLintClassPath(),
       )
       .run()
       .expectClean()

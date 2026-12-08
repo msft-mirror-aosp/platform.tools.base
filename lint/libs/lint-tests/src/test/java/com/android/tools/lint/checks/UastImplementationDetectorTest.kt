@@ -25,6 +25,36 @@ class UastImplementationDetectorTest : AbstractCheckTest() {
     return UastImplementationDetector()
   }
 
+  fun testWithoutUastOnClasspath() {
+    // Without UAST on the classpath (as in app and library modules) the check has nothing to
+    // report; it returns no UAST handler in that case, even for a class in a UAST package.
+    lint()
+      .files(
+        kotlin(
+            """
+            package org.jetbrains.uast.kotlin
+
+            class KotlinUFoo
+            """
+          )
+          .indented(),
+        kotlin(
+            """
+            package test.pkg
+
+            import org.jetbrains.uast.kotlin.KotlinUFoo
+
+            class Holder(val foo: KotlinUFoo) {
+              val type = KotlinUFoo::class.java
+            }
+            """
+          )
+          .indented(),
+      )
+      .run()
+      .expectClean()
+  }
+
   fun testDocumentationExample() {
     lint()
       .files(

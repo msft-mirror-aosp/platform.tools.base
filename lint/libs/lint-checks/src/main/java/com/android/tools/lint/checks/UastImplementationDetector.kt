@@ -23,6 +23,7 @@ import com.android.tools.lint.detector.api.Implementation
 import com.android.tools.lint.detector.api.Issue
 import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.Platform.Companion.JDK_SET
+import com.android.tools.lint.detector.api.Project
 import com.android.tools.lint.detector.api.Scope
 import com.android.tools.lint.detector.api.Severity
 import com.android.tools.lint.detector.api.SourceCodeScanner
@@ -93,8 +94,27 @@ class UastImplementationDetector : Detector(), SourceCodeScanner {
   override fun getApplicableUastTypes(): List<Class<out UElement>> =
     listOf(UClassLiteralExpression::class.java, UImportStatement::class.java, UTypeReferenceExpression::class.java)
 
-  override fun createUastHandler(context: JavaContext): UElementHandler =
-    object : UElementHandler() {
+  /**
+   * Whether UAST is on the classpath. This detector checks lint check implementations, which always
+   * depend on UAST; without it (as in plain Kotlin/Java library modules) there is nothing to report.
+   */
+  private fun hasUastOnClasspath(context: JavaContext): Boolean =
+    context.evaluator.findClass(UElement::class.java.name) != null
+
+  /** The project [hasUast] was computed for. */
+  private var uastProject: Project? = null
+  private var hasUast = false
+
+  override fun createUastHandler(context: JavaContext): UElementHandler? {
+    if (context.project !== uastProject) {
+      uastProject = context.project
+      hasUast = hasUastOnClasspath(context)
+    }
+    // Skip the file rather than resolve every import and type reference when nothing can be reported.
+    if (!hasUast) {
+      return null
+    }
+    return object : UElementHandler() {
       override fun visitClassLiteralExpression(node: UClassLiteralExpression) {
         val fqName = node.type?.canonicalText ?: return
         if (isNotAllowedUastImplementation(fqName)) {
@@ -157,4 +177,5 @@ class UastImplementationDetector : Detector(), SourceCodeScanner {
         context.report(ISSUE, node, context.getLocation(node), message)
       }
     }
+  }
 }

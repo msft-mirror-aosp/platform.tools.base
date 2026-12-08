@@ -32,8 +32,6 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiMethod
 import com.intellij.psi.PsiModifierListOwner
 import com.intellij.psi.PsiType
-import com.intellij.psi.PsiTypes
-import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.util.TypeConversionUtil.isAssignable
 import com.intellij.psi.util.TypeConversionUtil.isNullType
 import org.jetbrains.uast.UBinaryExpression
@@ -111,28 +109,29 @@ class UElementAsPsiDetector : Detector(), SourceCodeScanner {
       UReturnExpression::class.java,
     )
 
-  private var uElementType: PsiType = PsiTypes.voidType()
-  private var psiElementType: PsiType = PsiTypes.voidType()
-
-  override fun beforeCheckRootProject(context: Context) {
-    val scope = GlobalSearchScope.projectScope(context.project.ideaProject ?: return)
-    psiClassType(UElement::class.java.name, scope)?.let { uElementType = it }
-    psiClassType(PsiElement::class.java.name, scope)?.let { psiElementType = it }
-  }
-
-  private fun psiClassType(fqn: String, searchScope: GlobalSearchScope): PsiClassType? {
-    val project = searchScope.project ?: return null
-    return PsiType.getTypeByName(fqn, project, searchScope)
-  }
-
   private val reportedElements = mutableSetOf<PsiElement>()
 
   override fun afterCheckFile(context: Context) {
     reportedElements.clear()
   }
 
-  override fun createUastHandler(context: JavaContext): UElementHandler =
-    object : UElementHandler() {
+  /**
+   * Whether UAST is on the classpath. This detector checks lint check implementations, which always
+   * depend on UAST; without it (as in plain Kotlin/Java library modules) there is nothing to report.
+   */
+  private fun hasUastOnClasspath(context: JavaContext): Boolean =
+    context.evaluator.findClass(UElement::class.java.name) != null
+
+  override fun createUastHandler(context: JavaContext): UElementHandler? {
+    // Skip the file rather than resolve the type of every expression when nothing can be reported.
+    if (!hasUastOnClasspath(context)) {
+      return null
+    }
+    // Looked up per file rather than cached, since PSI types shouldn't outlive the read action.
+    val evaluator = context.evaluator
+    val uElementType = evaluator.getClassType(evaluator.findClass(UElement::class.java.name)) ?: return null
+    val psiElementType = evaluator.getClassType(evaluator.findClass(PsiElement::class.java.name)) ?: return null
+    return object : UElementHandler() {
       override fun visitBinaryExpression(node: UBinaryExpression) {
         if (node.operator != UastBinaryOperator.ASSIGN) return
         if (getDimIfUElementType(node.rightOperand.getExpressionType()) == getDimIfPsiElementType(node.leftOperand.getExpressionType())) {
@@ -245,4 +244,5 @@ class UElementAsPsiDetector : Detector(), SourceCodeScanner {
         context.report(ISSUE, node, context.getLocation(node), MSG)
       }
     }
+  }
 }
