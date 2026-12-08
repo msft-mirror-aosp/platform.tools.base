@@ -568,6 +568,7 @@ internal class GradleBuildDefinitionImpl(
     subProjectList
       .flatMap { it.pluginCallbacks }
       .forEach {
+        validatePluginCallbackClass(it)
         val callBackInstance = it.getDeclaredConstructor().newInstance()
         val requiresOldVariantApi = callBackInstance.requiresOldVariantApi
         if (requiresOldVariantApi) {

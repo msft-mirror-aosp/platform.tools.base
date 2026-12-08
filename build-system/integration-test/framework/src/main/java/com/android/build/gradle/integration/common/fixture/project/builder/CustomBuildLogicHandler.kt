@@ -133,8 +133,11 @@ class CustomBuildLogicHandler(path: Path) : AutoCloseable {
    * returns the name of the plugin that needs to be applied
    */
   fun addCallback(callbackClass: Class<out PluginCallback>): String {
-    // write the callback class
-    zipOutputStream.writeWithReferences(callbackClass)
+    // fail early with a clear message if the callback cannot be instantiated inside the Gradle build
+    validatePluginCallbackClass(callbackClass)
+
+    // write the callback class, validating that it does not reference test classes
+    zipOutputStream.writeWithReferences(callbackClass, callbackClass)
 
     // get the information about the required classes (Plugin class, parent callback class, etc...)
     val pluginData = getPluginData(callbackClass)
@@ -258,7 +261,7 @@ class CustomBuildLogicHandler(path: Path) : AutoCloseable {
    * The references are only classes in the com.android.build.gradle.integration.* package in order to exclude java/kotlin/gradle/AGP
    * classes
    */
-  private fun ZipOutputStream.writeWithReferences(theClass: Class<*>) {
+  private fun ZipOutputStream.writeWithReferences(theClass: Class<*>, callbackClass: Class<*>? = null) {
     if (writtenClasses.contains(theClass.binaryName)) {
       return
     }
@@ -273,12 +276,14 @@ class CustomBuildLogicHandler(path: Path) : AutoCloseable {
 
     writtenClasses += theClass.typeName.replace('.', '/')
 
-    writeReferences(theClass)
+    writeReferences(theClass, callbackClass)
 
-    // write nested classes as well
+    // write nested classes as well. The nest of a Java class also contains its nest host and the other classes nested in it, which are
+    // only written if they are referenced.
     for (nestedClass in theClass.nestMembers) {
-      if (nestedClass == theClass) continue
-      writeWithReferences(nestedClass)
+      if (nestedClass == theClass || !nestedClass.isEnclosedBy(theClass)) continue
+      callbackClass?.let { validatePluginCallbackReference(it, theClass, nestedClass, nestedClass.toBytes()) }
+      writeWithReferences(nestedClass, callbackClass)
     }
   }
 
@@ -292,8 +297,13 @@ class CustomBuildLogicHandler(path: Path) : AutoCloseable {
     writtenClasses += classBinaryName
   }
 
-  /** Search the provided class for references to other classes and write those to the jar. */
-  private fun writeReferences(theClass: Class<*>) {
+  /**
+   * Search the provided class for references to other classes and write those to the jar.
+   *
+   * @param callbackClass the plugin callback that (transitively) requires [theClass], if any. When provided, the referenced classes are
+   *   validated with [validatePluginCallbackReference].
+   */
+  private fun writeReferences(theClass: Class<*>, callbackClass: Class<*>?) {
     // search for the references inside this class
     val references = findReferences(theClass)
 
@@ -301,7 +311,9 @@ class CustomBuildLogicHandler(path: Path) : AutoCloseable {
     for (ref in references) {
       // written is updated recursively so we need to keep checking it on each iteration
       if (!writtenClasses.contains(ref)) {
-        zipOutputStream.writeWithReferences(theClass.classLoader.loadClass(ref.replace('/', '.')))
+        val referencedClass = theClass.classLoader.loadClass(ref.replace('/', '.'))
+        callbackClass?.let { validatePluginCallbackReference(it, theClass, referencedClass, referencedClass.toBytes()) }
+        zipOutputStream.writeWithReferences(referencedClass, callbackClass)
       }
     }
   }
@@ -327,6 +339,9 @@ class CustomBuildLogicHandler(path: Path) : AutoCloseable {
     val resources = classLoader.getResource(resPath)
     return resources?.readBytes()
   }
+
+  private fun Class<*>.isEnclosedBy(outerClass: Class<*>): Boolean =
+    generateSequence(enclosingClass) { it.enclosingClass }.any { it == outerClass }
 
   private val Class<*>.binaryName: String
     get() = typeName.replace('.', '/')

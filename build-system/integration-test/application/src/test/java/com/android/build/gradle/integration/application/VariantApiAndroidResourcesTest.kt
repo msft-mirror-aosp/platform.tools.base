@@ -79,34 +79,6 @@ class VariantApiAndroidResourcesTest {
     }
   }
 
-  companion object {
-    private fun configureGeneratedResourcesTask(project: Project, variant: Variant) {
-      val generateRes = project.tasks.register("generate${variant.name}Res", GenerateResourcesTask::class.java)
-      generateRes.configure { it.outputDir.set(project.layout.buildDirectory.dir("generated/generate${variant.name}Res")) }
-
-      // use addGeneratedSourceDirectory to add generated directories
-      variant.sources.res?.addGeneratedSourceDirectory(generateRes, GenerateResourcesTask::outputDir)
-    }
-
-    private fun configureStaticResourcesTask(project: Project, variant: Variant) {
-      val staticResourcesPath = "src/${variant.name}/staticRes"
-      val stringXmlFile = File(File(project.projectDir, staticResourcesPath), "values/strings.xml")
-      stringXmlFile.parentFile.mkdirs()
-      stringXmlFile.writeText(
-        """
-        <?xml version="1.0" encoding="utf-8"?>
-        <resources>
-            <string name="static_string">foobar</string>
-        </resources>
-        """
-          .trimIndent()
-      )
-
-      // use addStaticSourceDirectory to add static directories
-      variant.sources.res?.addStaticSourceDirectory(staticResourcesPath)
-    }
-  }
-
   @Test
   fun testResourcesAddedViaVariantAPI() {
     val build = rule.build
@@ -142,6 +114,32 @@ class VariantApiAndroidResourcesTest {
         )
     }
   }
+}
+
+private fun configureGeneratedResourcesTask(project: Project, variant: Variant) {
+  val generateRes = project.tasks.register("generate${variant.name}Res", GenerateResourcesTask::class.java)
+  generateRes.configure { it.outputDir.set(project.layout.buildDirectory.dir("generated/generate${variant.name}Res")) }
+
+  // use addGeneratedSourceDirectory to add generated directories
+  variant.sources.res?.addGeneratedSourceDirectory(generateRes, GenerateResourcesTask::outputDir)
+}
+
+private fun configureStaticResourcesTask(project: Project, variant: Variant) {
+  val staticResourcesPath = "src/${variant.name}/staticRes"
+  val stringXmlFile = File(File(project.projectDir, staticResourcesPath), "values/strings.xml")
+  stringXmlFile.parentFile.mkdirs()
+  stringXmlFile.writeText(
+    """
+    <?xml version="1.0" encoding="utf-8"?>
+    <resources>
+        <string name="static_string">foobar</string>
+    </resources>
+    """
+      .trimIndent()
+  )
+
+  // use addStaticSourceDirectory to add static directories
+  variant.sources.res?.addStaticSourceDirectory(staticResourcesPath)
 }
 
 abstract class GenerateResourcesTask : DefaultTask() {

@@ -47,15 +47,6 @@ class ScreenshotFeaturesTestSuiteTest {
   fun runPreviewScreenshotTestWithReportEntrySettingEnabled() {
     val build = rule.build {
       androidApplication {
-        class EnableEntrySettingCallback : GenericCallback {
-          override fun handleProject(project: Project) {
-            project.afterEvaluate {
-              project.tasks.named(getTestSuiteValidateTaskName(projectName = ""), org.gradle.api.tasks.testing.Test::class.java) {
-                it.jvmArgs("-DPreviewScreenshotTestEngineInput.ReportEntrySetting.redirectToStdout=true")
-              }
-            }
-          }
-        }
         pluginCallbacks += EnableEntrySettingCallback::class.java
       }
     }
@@ -452,5 +443,15 @@ class ScreenshotFeaturesTestSuiteTest {
         taskSpan.durationInMs
       }
       .first { durationInMs -> durationInMs > 0L }
+  }
+
+  class EnableEntrySettingCallback : GenericCallback {
+    override fun handleProject(project: Project) {
+      project.afterEvaluate {
+        project.tasks.named(getTestSuiteValidateTaskName(projectName = ""), org.gradle.api.tasks.testing.Test::class.java) {
+          it.jvmArgs("-DPreviewScreenshotTestEngineInput.ReportEntrySetting.redirectToStdout=true")
+        }
+      }
+    }
   }
 }

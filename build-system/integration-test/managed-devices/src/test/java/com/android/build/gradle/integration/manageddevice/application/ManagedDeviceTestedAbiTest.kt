@@ -166,12 +166,12 @@ class ManagedDeviceTestedAbiTest(private val runWithBuiltInPlatform: Boolean) {
 
   companion object {
     @JvmStatic @Parameterized.Parameters(name = "runWithBuiltInPlatform={0}") fun parameters() = listOf(false, true)
-
-    private const val DEVICE_NAME = "device1"
-    private const val ABI_X86 = "x86"
-    private const val ABI_X86_64 = "x86_64"
-    private const val ABI_ARM64 = "arm64-v8a"
-    private val ABI_VERSION_CODES = mapOf(ABI_X86 to 1008, ABI_X86_64 to 1009)
-    private const val UNSPECIFIED_TESTED_ABI_WARNING = "The device \"$DEVICE_NAME\" does not specify a \"testedAbi\"."
   }
 }
+
+private const val DEVICE_NAME = "device1"
+private const val ABI_X86 = "x86"
+private const val ABI_X86_64 = "x86_64"
+private const val ABI_ARM64 = "arm64-v8a"
+private val ABI_VERSION_CODES = mapOf(ABI_X86 to 1008, ABI_X86_64 to 1009)
+private const val UNSPECIFIED_TESTED_ABI_WARNING = "The device \"$DEVICE_NAME\" does not specify a \"testedAbi\"."
