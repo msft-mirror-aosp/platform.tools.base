@@ -307,6 +307,33 @@ class NavigationPlaceholderTest {
     ScannerSubject.assertThat(result.stderr).contains("The file name must end with .xml")
   }
 
+  @Test
+  fun testProcessNavigationResourcesOnlyTracksNavigationFiles() {
+    val taskName = ":app:processDebugNavigationResources"
+    val app = project.getSubproject("app")
+    executor.run(taskName).assertTask(taskName).didWork()
+
+    // Changing a non-navigation resource does not invalidate the task.
+    val strings = app.file("src/main/res/values/strings.xml")
+    strings.parentFile.mkdirs()
+    strings.writeText("""<resources><string name="app_name">App</string></resources>""")
+    executor.run(taskName).assertTask(taskName).wasUpToDate()
+
+    // Changing a navigation resource does invalidate the task.
+    TestFileUtils.searchAndReplace(app.file("src/main/res/navigation/nav_app.xml"), appIdPlaceholder, "newPath")
+    executor.run(taskName).assertTask(taskName).didWork()
+    val navigation = project.file("app/build/${SdkConstants.FD_GENERATED}/updated_navigation_xml/debug/navigation/nav_app.xml")
+    PathSubject.assertThat(navigation).contains("app:uri=\"appScheme://app.example.com/newPath\" />")
+
+    // Adding a navigation file in a higher priority source set overrides the main one.
+    val debugNavigation = app.file("src/debug/res/navigation/nav_app.xml")
+    debugNavigation.parentFile.mkdirs()
+    app.file("src/main/res/navigation/nav_app.xml").copyTo(debugNavigation)
+    TestFileUtils.searchAndReplace(debugNavigation, "newPath", "debugPath")
+    executor.run(taskName).assertTask(taskName).didWork()
+    PathSubject.assertThat(navigation).contains("app:uri=\"appScheme://app.example.com/debugPath\" />")
+  }
+
   private fun getExpectedMergedManifestContent(
     expectedLibScheme: String,
     expectedLibHost: String,
