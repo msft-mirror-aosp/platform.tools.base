@@ -428,10 +428,9 @@ abstract class TestResultsCollectionTask : NonIncrementalTask() {
           return onDeviceCoverage
         }
 
-        // The coverage data of each test suite. Each target of a test suite writes to its own directory, and so does each device when the
-        // test task gives the devices their own. It is all gathered under the name of the suite, which gets a single report of what they
-        // cover together: the reports that read these XML reports expect one for each module, variant and test suite. Devices that share
-        // a directory overwrite each other's data before this task runs, so only one of them is reported.
+        // The coverage data of each test suite. Each target of a test suite writes to its own directory, and each device of a target to its
+        // own subdirectory of it. It is all gathered under the name of the suite, which gets a single report of what they cover together:
+        // the reports that read these XML reports expect one for each module, variant and test suite.
         val suites = LinkedHashMap<String, SuiteCoverage>()
         fun suite(testSuiteName: String) = suites.getOrPut(testSuiteName) { SuiteCoverage() }
 

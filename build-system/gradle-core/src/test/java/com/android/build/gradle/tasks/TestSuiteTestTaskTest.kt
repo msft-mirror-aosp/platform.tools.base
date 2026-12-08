@@ -1024,6 +1024,42 @@ class TestSuiteTestTaskTest {
   }
 
   @Test
+  fun executeTests_jacocoCoverageOfSeveralDevices_reportsTheCoverageOfEveryDevice() {
+    assertReportsCoverageOfEveryDevice("testJacocoDevicesSuiteDebugTest", "coverage.ec")
+  }
+
+  @Test
+  fun executeTests_onDeviceCoverageOfSeveralDevices_reportsTheCoverageOfEveryDevice() {
+    assertReportsCoverageOfEveryDevice("testOnDeviceDevicesSuiteDebugTest", "coverage_metadata.pb", "coverage_hits.pb")
+  }
+
+  /**
+   * Asserts that the task reports the coverage of the files with [coverageFileNames] of every device of a run. The test engine gives each
+   * device of a run a subdirectory of the coverage directory, which the device pulls its coverage files into.
+   */
+  private fun assertReportsCoverageOfEveryDevice(taskName: String, vararg coverageFileNames: String) {
+    val coverageDir = folder.newFolder("coverage")
+    val task = createConfiguredCoverageTask(taskName, coverageDir, folder.newFolder("report"))
+    task.rootProjectName.set("root")
+    val workQueue = mock<WorkQueue>()
+    whenever(task.workerExecutor.classLoaderIsolation(any())).thenReturn(workQueue)
+    val coverageFiles =
+      listOf("device-1", "device-2").flatMap { device -> coverageFileNames.map { File(coverageDir, "$device/coverage_data/$it") } }
+    // The task checks the header of JaCoCo's execution data files and doesn't read the files of the on-device agent, so the header is
+    // enough for the files of both.
+    val jacocoHeader = byteArrayOf(0x01, 0xC0.toByte(), 0xC0.toByte(), 0x10, 0x07)
+    task.onRun = { coverageFiles.forEach { it.apply { parentFile.mkdirs() }.writeBytes(jacocoHeader) } }
+
+    task.executeTests()
+
+    val setParameters = argumentCaptor<Action<TestSuiteCoverageWorkParameters>>()
+    verify(workQueue).submit(any<Class<TestSuiteCoverageWorkAction>>(), setParameters.capture())
+    val parameters = ProjectFactory.project.objects.newInstance(TestSuiteCoverageWorkParameters::class.java)
+    setParameters.firstValue.execute(parameters)
+    assertThat(parameters.coverageFiles.files).containsExactlyElementsIn(coverageFiles)
+  }
+
+  @Test
   fun buildNoCoverageWarning_explainsConfigApiAndFallbackReasons() {
     assertThat(TestSuiteTestTask.containsInstrumentationArgKey("""foo=bar\\,tests_regex=.*""", "tests_regex")).isTrue()
     val task = ProjectFactory.project.tasks.register("testSuite", TestSuiteTestTask::class.java).get()

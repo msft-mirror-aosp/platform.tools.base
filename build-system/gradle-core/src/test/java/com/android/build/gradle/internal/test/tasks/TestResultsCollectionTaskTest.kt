@@ -518,6 +518,41 @@ class TestResultsCollectionTaskTest {
   }
 
   @Test
+  fun testCodeCoverageCollectionWorkerAction_unionsJacocoCoverageOfTheDevicesOfATestSuite() {
+    val classFolder = temporaryFolder.newFolder("jacoco_classes")
+    fun coverageFile(targetDir: File, path: String) = File(targetDir, path).apply { parentFile.mkdirs() }
+    // The test engine gives each device of a test task a subdirectory of the coverage directory of the task. The devices take different
+    // branches of methodA(), and only the second one runs methodB().
+    val devicesDir = createSuiteTargetDir("suite_devices", suiteName = "mySuite", targetName = "t1")
+    writeJacocoCoverage(coverageFile(devicesDir, "device-1/coverage_data/coverage.ec"), classFolder) { it.methodA(true) }
+    writeJacocoCoverage(coverageFile(devicesDir, "device-2/coverage_data/coverage.ec"), classFolder) {
+      it.methodA(false)
+      it.methodB(true)
+    }
+    val singleDeviceDir = createSuiteTargetDir("suite_single_device", suiteName = "mySuite", targetName = "t1")
+    writeJacocoCoverage(coverageFile(singleDeviceDir, "coverage_data/coverage.ec"), classFolder) {
+      it.methodA(true)
+      it.methodA(false)
+      it.methodB(true)
+    }
+    val singleDeviceOutputDir = temporaryFolder.newFolder("out_single_device")
+    coverageWorker(singleDeviceOutputDir, testSuiteCoverageData = singleDeviceDir, classFolders = listOf(classFolder)).execute()
+    val singleDeviceCounters = readCounters(File(singleDeviceOutputDir, "debugAppMySuiteXmlReport.xml"))
+
+    val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
+    coverageWorker(reportOutputDir, testSuiteCoverageData = devicesDir, classFolders = listOf(classFolder)).execute()
+
+    // The test suite has a single report, with the same counters as a single device that runs what the two devices ran.
+    val suiteReport = File(reportOutputDir, "debugAppMySuiteXmlReport.xml")
+    val aggregatedReport = File(reportOutputDir, "debugAppAggregatedXmlReport.xml")
+    assertThat(reportOutputDir.list()?.toList()).containsExactly(suiteReport.name, aggregatedReport.name)
+    assertThat(singleDeviceCounters.getValue("BRANCH").first).isGreaterThan(0)
+    for (xmlReport in listOf(suiteReport, aggregatedReport)) {
+      assertThat(readCounters(xmlReport)).isEqualTo(singleDeviceCounters)
+    }
+  }
+
+  @Test
   fun testCodeCoverageCollectionWorkerAction_unionsOnDeviceCoverageOfTheTargetsOfATestSuite() {
     val reportOutputDir = temporaryFolder.newFolder("coverage_output_dir")
     val target1Dir = createSuiteTargetDir("suite_connected", suiteName = "mySuite", targetName = "connected")

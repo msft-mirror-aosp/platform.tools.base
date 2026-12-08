@@ -186,8 +186,6 @@ class AndroidTestEngineConnectedTest {
     }
     val result =
       build.executor
-        // Run on one device only: the devices of a suite run share one coverage folder.
-        .withArgument("-Dandroid-test.device-serials=emulator-5554")
         .with(BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE, true)
         .withEnableInfoLogging(true)
         .run(":app:testDebugMyAndroidTestSuiteT1TestSuite")
@@ -200,14 +198,14 @@ class AndroidTestEngineConnectedTest {
     result.assertOutputContains(",com/example/android,")
     result.assertOutputDoesNotContain(",com/example/android/debug,")
 
-    // Verify binary artifacts were pulled to the host.
+    // Verify binary artifacts were pulled to the host, into a directory for each of the two emulators.
     val coverageSearchDir = rule.build.directory.resolve("app/build/intermediates/test_suite_code_coverage").toFile()
     assertThat(coverageSearchDir.exists()).named("Coverage directory exists").isTrue()
 
-    val hitsFile = coverageSearchDir.walkTopDown().find { it.name == "coverage_hits.pb" }
-    val metadataFile = coverageSearchDir.walkTopDown().find { it.name == "coverage_metadata.pb" }
+    val hitsDirs = coverageSearchDir.walkTopDown().filter { it.name == "coverage_hits.pb" }.map { it.parentFile }.toList()
+    val metadataDirs = coverageSearchDir.walkTopDown().filter { it.name == "coverage_metadata.pb" }.map { it.parentFile }.toList()
 
-    assertThat(hitsFile).named("coverage_hits.pb in $coverageSearchDir").isNotNull()
-    assertThat(metadataFile).named("coverage_metadata.pb in $coverageSearchDir").isNotNull()
+    assertThat(hitsDirs).named("directories with coverage_hits.pb in $coverageSearchDir").hasSize(2)
+    assertThat(metadataDirs).named("directories with coverage_metadata.pb in $coverageSearchDir").containsExactlyElementsIn(hitsDirs)
   }
 }
