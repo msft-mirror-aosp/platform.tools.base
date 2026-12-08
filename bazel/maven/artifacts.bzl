@@ -142,7 +142,6 @@ ARTIFACTS = [
     "io.grpc:protoc-gen-grpc-java:exe:windows-x86_64:1.57.0",
     "io.ktor:ktor-client-core-jvm:3.1.3",
     "io.ktor:ktor-serialization-kotlinx-json-jvm:3.1.3",
-    "io.modelcontextprotocol:kotlin-sdk:0.5.0",
     "io.netty:netty-all:4.2.17.Final",
     "io.netty:netty-buffer:4.2.17.Final",
     "io.netty:netty-codec:4.2.17.Final",
