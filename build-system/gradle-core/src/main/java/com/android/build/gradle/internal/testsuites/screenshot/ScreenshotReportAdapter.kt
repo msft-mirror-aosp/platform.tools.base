@@ -41,6 +41,15 @@ internal object ScreenshotReportAdapter : SuiteReportAdapter {
   private const val KEY_NEW_IMAGE_PATH = "PreviewScreenshot.newImagePath"
   private const val KEY_DIFF_IMAGE_PATH = "PreviewScreenshot.diffImagePath"
 
+  override fun disambiguationKey(rawProperties: Map<String, String>): String? {
+    val rawImagePath =
+      rawProperties[KEY_REF_IMAGE_PATH]?.takeIf { it.isNotBlank() } ?: rawProperties[KEY_NEW_IMAGE_PATH]?.takeIf { it.isNotBlank() }
+    val imageFileName = rawImagePath?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }
+    val previewName = rawProperties[KEY_PREVIEW_NAME]?.takeIf { it.isNotBlank() }
+    if (imageFileName == null && previewName == null) return null
+    return "${imageFileName.orEmpty()}\u0000${previewName.orEmpty()}"
+  }
+
   override fun matches(context: SuiteAdapterContext): Boolean = context.rawProperties.keys.any { it.startsWith(SCREENSHOT_PROPERTY_PREFIX) }
 
   override fun adapt(context: SuiteAdapterContext): AdaptedTestCase {

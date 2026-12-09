@@ -4431,3 +4431,148 @@ test('accessibility: rich single-suite controls, tablist keyboard nav, and Backu
   assert.match(defaultHtml, /role="region" aria-label="suite_config\.yaml contents"/);
   assert.match(defaultHtml, /aria-label="Download extra\.json"/);
 });
+
+test('Disambiguated screenshot test cases render 3/3 in matrix and switch independently in ScreenshotSuitePlugin sidebar', () => {
+  const mkScreenshotCase = (name, refImagePath, newImagePath, durationMs) => ({
+    name,
+    targets: [
+      {
+        name: 'default',
+        testSuiteSummaries: [summary('screenshotTest', 'debug', { total: 1, pass: 1, durationMs })],
+        testSuiteResults: [
+          {
+            testSuiteName: 'screenshotTest',
+            variantResults: {
+              debug: {
+                status: 'pass',
+                adapterId: 'screenshot',
+                methodName: 'testLeakScreenPreview',
+                previewName: name,
+                refImagePath,
+                newImagePath,
+              },
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  const threeSummary = [summary('screenshotTest', 'debug', { total: 3, pass: 3, durationMs: 1650 })];
+  const screenshotReport = {
+    projectName: ':app',
+    relativeRootDir: '',
+    variants: ['debug'],
+    testSuites: ['screenshotTest'],
+    targets: ['default'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    suiteDescriptors: {
+      screenshotTest: {
+        adapterId: 'screenshot',
+        title: 'Screenshot Test',
+        summaryColumns: [],
+      },
+    },
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: threeSummary,
+        packages: [
+          {
+            name: 'com.example.ui',
+            testSuiteSummaries: threeSummary,
+            classes: [
+              {
+                name: 'LeakScreenScreenshotTest',
+                testSuiteSummaries: threeSummary,
+                testCases: [
+                  mkScreenshotCase('testLeakScreenPreview [1]', 'golden/leak_1.png', 'actual/leak_1.png', 500),
+                  mkScreenshotCase('testLeakScreenPreview [2]', 'golden/leak_2.png', 'actual/leak_2.png', 650),
+                  mkScreenshotCase(
+                    'testLeakScreenPreview_{device=spec:width=411dp}',
+                    'golden/leak_device.png',
+                    'actual/leak_device.png',
+                    500
+                  ),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const { document, app } = createReportHarness(screenshotReport);
+
+  // Active summary stats show 3/3 passed.
+  const activeStats = app.computeActiveSummaryStats();
+  assert.equal(activeStats.total, 3);
+  assert.equal(activeStats.passed, 3);
+  assert.equal(activeStats.failed, 0);
+
+  // Class-grouped matrix row renders 3/3 for LeakScreenScreenshotTest.
+  const groupByClassItem = document
+    .getElementById('group-by-dropdown')
+    .querySelector('.dropdown-item[data-value="classes"]');
+  assert.ok(groupByClassItem, 'Expected class grouping option');
+  groupByClassItem.click();
+  const classResultsText = document.getElementById('results-data').textContent;
+  assert.match(classResultsText, /LeakScreenScreenshotTest/);
+  assert.match(classResultsText, /3\/3/);
+
+  // Test-case view lists all 3 distinct rows.
+  const groupByTestCasesItem = document
+    .getElementById('group-by-dropdown')
+    .querySelector('.dropdown-item[data-value="testCases"]');
+  assert.ok(groupByTestCasesItem, 'Expected testCases grouping option');
+  groupByTestCasesItem.click();
+  const resultsText = document.getElementById('results-data').textContent;
+  assert.match(resultsText, /testLeakScreenPreview \[1\]/);
+  assert.match(resultsText, /testLeakScreenPreview \[2\]/);
+  assert.match(resultsText, /testLeakScreenPreview_\{device=spec:width=411dp\}/);
+
+  // Clicking the first disambiguated entry opens its own reference/actual images.
+  const firstTrigger = document
+    .getElementById('results-data')
+    .querySelectorAll('.stack-trace-trigger')
+    .find(el => el.dataset.testCase === 'testLeakScreenPreview [1]');
+  assert.ok(firstTrigger, 'Expected clickable trigger for testLeakScreenPreview [1]');
+  firstTrigger.click();
+
+  assert.equal(app.state.detailViewMode, 'screenshot');
+  const layout = document.getElementById('stack-trace-grid').querySelector('.screenshot-layout');
+  assert.ok(layout, 'Expected ScreenshotSuitePlugin .screenshot-layout');
+  assert.equal(layout.querySelector('.sidebar-count-badge').textContent.trim(), '3 tests');
+
+  const mainContent = layout.querySelector('.screenshot-main-content');
+  assert.match(mainContent.textContent, /testLeakScreenPreview \[1\]/);
+  assert.deepEqual(
+    mainContent.querySelectorAll('img.preview-img').map(img => img.getAttribute('src')),
+    ['golden/leak_1.png', 'actual/leak_1.png']
+  );
+
+  // Sidebar lists all 3 test cases and switching to [2] updates active item and rendered images.
+  const sidebarItems = layout.querySelectorAll('.sidebar-test-item');
+  assert.deepEqual(
+    sidebarItems.map(el => el.dataset.testCase),
+    [
+      'testLeakScreenPreview [1]',
+      'testLeakScreenPreview [2]',
+      'testLeakScreenPreview_{device=spec:width=411dp}',
+    ]
+  );
+  assert.equal(sidebarItems[0].classList.contains('active'), true);
+  assert.equal(sidebarItems[1].classList.contains('active'), false);
+
+  sidebarItems[1].click();
+  assert.equal(sidebarItems[0].classList.contains('active'), false);
+  assert.equal(sidebarItems[1].classList.contains('active'), true);
+  assert.match(mainContent.textContent, /testLeakScreenPreview \[2\]/);
+  assert.deepEqual(
+    mainContent.querySelectorAll('img.preview-img').map(img => img.getAttribute('src')),
+    ['golden/leak_2.png', 'actual/leak_2.png']
+  );
+});

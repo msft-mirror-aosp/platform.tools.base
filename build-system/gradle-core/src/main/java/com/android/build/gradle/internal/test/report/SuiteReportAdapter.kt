@@ -86,6 +86,12 @@ internal interface SuiteReportAdapter {
   val keepsFailureStreams: Boolean
     get() = false
 
+  /**
+   * Returns a deterministic, variant-independent identity key distinguishing separate logical test cases that share the same JUnit
+   * `<testcase>` name (for example, distinct Compose previews), or `null` when duplicate names should be merged as reruns.
+   */
+  fun disambiguationKey(rawProperties: Map<String, String>): String? = null
+
   /** Returns `true` when this adapter handles [context]. */
   fun matches(context: SuiteAdapterContext): Boolean
 

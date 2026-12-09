@@ -685,6 +685,7 @@ internal constructor(
             adaptedResult = adapted.result,
             rawLogs = enrichedLogs,
             rawArtifacts = detailRecord?.artifacts,
+            disambiguationKey = adapter.disambiguationKey(rawProperties),
           )
         )
     } catch (e: Exception) {
@@ -1006,12 +1007,71 @@ internal constructor(
     fun getOrAddTestCase(name: String) = testCases.getOrPut(name) { TestCaseBuilder(name) }
 
     fun build(collector: ArtifactCollector): ClassType {
-      val testCasesList = testCases.values.sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.name }).map { it.build(collector) }
+      val resolvedTestCases = resolveTestCases()
+      val testCasesList = resolvedTestCases.sortedWith(compareBy(NATURAL_NAME_COMPARATOR) { it.name }).map { it.build(collector) }
       return ClassType(
         name = name,
-        testSuiteSummaries = summarizeClassExecutions(testCases.values.map { it.executions }),
+        testSuiteSummaries = summarizeClassExecutions(resolvedTestCases.map { it.executions }),
         testCases = testCasesList,
       )
+    }
+
+    /**
+     * Splits any [TestCaseBuilder] whose executions carry two or more distinct non-null [TestCaseExecution.disambiguationKey] values (for
+     * example, distinct Compose previews sharing a JUnit `<testcase>` name) into deterministic `[1]`, `[2]`, ... entries across all XML
+     * files, shards, variants, and targets in this class.
+     *
+     * Entries with zero or one distinct non-null key (including in-file and cross-file reruns or render failures missing preview metadata)
+     * remain merged under their raw name.
+     */
+    private fun resolveTestCases(): List<TestCaseBuilder> {
+      val distinctKeysByRawName = LinkedHashMap<String, List<String>>()
+      for ((rawName, builder) in testCases) {
+        val keys = builder.executions.mapNotNullTo(HashSet()) { it.disambiguationKey }.sortedWith(NATURAL_NAME_COMPARATOR)
+        if (keys.size > 1) {
+          distinctKeysByRawName[rawName] = keys
+        }
+      }
+      if (distinctKeysByRawName.isEmpty()) {
+        return testCases.values.toList()
+      }
+
+      val usedNames = HashSet<String>()
+      for ((rawName, builder) in testCases) {
+        if (rawName !in distinctKeysByRawName || builder.executions.any { it.disambiguationKey == null }) {
+          usedNames.add(rawName)
+        }
+      }
+
+      val resolved = ArrayList<TestCaseBuilder>(testCases.size)
+      for (rawName in testCases.keys.sortedWith(NATURAL_NAME_COMPARATOR)) {
+        val builder = testCases.getValue(rawName)
+        val distinctKeys = distinctKeysByRawName[rawName]
+        if (distinctKeys == null) {
+          resolved.add(builder)
+          continue
+        }
+
+        var suffix = 1
+        val nameByKey = HashMap<String, String>(distinctKeys.size)
+        for (key in distinctKeys) {
+          var candidate = "$rawName [$suffix]"
+          while (!usedNames.add(candidate)) {
+            suffix++
+            candidate = "$rawName [$suffix]"
+          }
+          nameByKey[key] = candidate
+          suffix++
+        }
+
+        val grouped = LinkedHashMap<String, TestCaseBuilder>()
+        for (exec in builder.executions) {
+          val resolvedName = exec.disambiguationKey?.let { nameByKey.getValue(it) } ?: rawName
+          grouped.getOrPut(resolvedName) { TestCaseBuilder(resolvedName) }.addResult(exec)
+        }
+        resolved.addAll(grouped.values)
+      }
+      return resolved
     }
   }
 

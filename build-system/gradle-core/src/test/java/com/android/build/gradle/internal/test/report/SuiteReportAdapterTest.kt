@@ -110,6 +110,121 @@ class SuiteReportAdapterTest {
   }
 
   @Test
+  fun screenshotAdapter_preservesDistinctImageMetadataForDuplicateTestCaseNames() {
+    val xml =
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="2" failures="1" errors="0" skipped="0" time="0.84">
+        <properties>
+          <property name="modulePath" value=":app"/>
+          <property name="testedVariantName" value="debug"/>
+          <property name="testSuiteName" value="screenshotTest"/>
+          <property name="testTarget" value="default"/>
+        </properties>
+        <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.32">
+          <properties>
+            <property name="PreviewScreenshot.previewName" value="Light"/>
+            <property name="PreviewScreenshot.methodName" value="LeakScreenPreview"/>
+            <property name="PreviewScreenshot.refImagePath" value="src/screenshotTestDebug/reference/leak_light.png"/>
+            <property name="PreviewScreenshot.newImagePath" value="build/outputs/screenshotTest/rendered/leak_light.png"/>
+          </properties>
+        </testcase>
+        <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.52">
+          <properties>
+            <property name="PreviewScreenshot.diffPercent" value="2.50"/>
+            <property name="PreviewScreenshot.previewName" value="Dark"/>
+            <property name="PreviewScreenshot.methodName" value="LeakScreenPreview"/>
+            <property name="PreviewScreenshot.refImagePath" value="src/screenshotTestDebug/reference/leak_dark.png"/>
+            <property name="PreviewScreenshot.newImagePath" value="build/outputs/screenshotTest/rendered/leak_dark.png"/>
+            <property name="PreviewScreenshot.diffImagePath" value="build/outputs/screenshotTest/diff/leak_dark.png"/>
+          </properties>
+          <failure message="Image mismatch">Image mismatch by 2.50%</failure>
+        </testcase>
+      </testsuite>
+      """
+        .trimIndent()
+    File(inputDir, "TEST-LeakScreenScreenshotTest.xml").writeText(xml, Charsets.UTF_8)
+
+    val aggregator = XMLReportAggregator(listOf(inputDir), "ScreenshotApp", rootDir)
+    aggregator.writeReport(outputDir)
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(report.suiteDescriptors["screenshotTest"]).isEqualTo(SuiteDescriptor(adapterId = "screenshot"))
+    assertThat(aggregator.getTestCount()).isEqualTo(2)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(1)
+
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testLeakScreenPreview [1]", "testLeakScreenPreview [2]").inOrder()
+
+    val firstResult = checkNotNull(testCases[0].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(firstResult.adapterId).isEqualTo("screenshot")
+    assertThat(firstResult.status).isEqualTo("fail")
+    assertThat(firstResult.durationMs).isEqualTo(520L)
+    assertThat(firstResult.previewName).isEqualTo("Dark")
+    assertThat(firstResult.methodName).isEqualTo("LeakScreenPreview")
+    assertThat(firstResult.refImagePath).isEqualTo("src/screenshotTestDebug/reference/leak_dark.png")
+    assertThat(firstResult.newImagePath).isEqualTo("build/outputs/screenshotTest/rendered/leak_dark.png")
+    assertThat(firstResult.diffImagePath).isEqualTo("build/outputs/screenshotTest/diff/leak_dark.png")
+    assertThat(firstResult.diffPercent).isEqualTo("2.50")
+
+    val secondResult = checkNotNull(testCases[1].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(secondResult.adapterId).isEqualTo("screenshot")
+    assertThat(secondResult.status).isEqualTo("pass")
+    assertThat(secondResult.durationMs).isEqualTo(320L)
+    assertThat(secondResult.previewName).isEqualTo("Light")
+    assertThat(secondResult.methodName).isEqualTo("LeakScreenPreview")
+    assertThat(secondResult.refImagePath).isEqualTo("src/screenshotTestDebug/reference/leak_light.png")
+    assertThat(secondResult.newImagePath).isEqualTo("build/outputs/screenshotTest/rendered/leak_light.png")
+    assertThat(secondResult.diffImagePath).isNull()
+    assertThat(secondResult.diffPercent).isNull()
+  }
+
+  @Test
+  fun screenshotAdapter_disambiguationKeyIsStableAcrossRetriesAndVariants() {
+    val firstAttempt =
+      mapOf(
+        "PreviewScreenshot.previewName" to "Light",
+        "PreviewScreenshot.refImagePath" to "src/screenshotTestDebug/reference/leak_light.png",
+        "PreviewScreenshot.newImagePath" to "build/outputs/screenshotTest/rendered/leak_light.png",
+        "PreviewScreenshot.diffImagePath" to "build/outputs/screenshotTest/diff/leak_light.png",
+        "PreviewScreenshot.diffPercent" to "2.50",
+      )
+    val retryWithoutNewImage =
+      mapOf(
+        "PreviewScreenshot.previewName" to "Light",
+        "PreviewScreenshot.refImagePath" to "src/screenshotTestDebug/reference/leak_light.png",
+      )
+    val releaseVariant =
+      mapOf(
+        "PreviewScreenshot.previewName" to "Light",
+        "PreviewScreenshot.refImagePath" to "src/screenshotTestRelease/reference/leak_light.png",
+        "PreviewScreenshot.newImagePath" to "build/outputs/screenshotTest/rendered/release/leak_light.png",
+      )
+    val newImageFallbackOnly =
+      mapOf(
+        "PreviewScreenshot.previewName" to "Light",
+        "PreviewScreenshot.newImagePath" to "build/outputs/screenshotTest/rendered/leak_light.png",
+      )
+    val differentPreview =
+      mapOf(
+        "PreviewScreenshot.previewName" to "Dark",
+        "PreviewScreenshot.refImagePath" to "src/screenshotTestDebug/reference/leak_dark.png",
+        "PreviewScreenshot.newImagePath" to "build/outputs/screenshotTest/rendered/leak_dark.png",
+      )
+
+    assertThat(ScreenshotReportAdapter.disambiguationKey(firstAttempt)).isNotNull()
+    assertThat(ScreenshotReportAdapter.disambiguationKey(firstAttempt))
+      .isEqualTo(ScreenshotReportAdapter.disambiguationKey(retryWithoutNewImage))
+    assertThat(ScreenshotReportAdapter.disambiguationKey(firstAttempt)).isEqualTo(ScreenshotReportAdapter.disambiguationKey(releaseVariant))
+    assertThat(ScreenshotReportAdapter.disambiguationKey(firstAttempt))
+      .isEqualTo(ScreenshotReportAdapter.disambiguationKey(newImageFallbackOnly))
+    assertThat(ScreenshotReportAdapter.disambiguationKey(firstAttempt))
+      .isNotEqualTo(ScreenshotReportAdapter.disambiguationKey(differentPreview))
+    assertThat(ScreenshotReportAdapter.disambiguationKey(emptyMap())).isNull()
+    assertThat(DefaultSuiteReportAdapter.disambiguationKey(firstAttempt)).isNull()
+  }
+
+  @Test
   fun backupRestoreAdapter_aggregatesEntriesEnvironmentRulesLogsAndSelfContainedAttachments() {
     val hash = "0123456789abcdef0123456789abcdef"
     val fullBackupXml = "<full-backup-content>\n  <include domain=\"sharedpref\" path=\".\"/>\n</full-backup-content>"

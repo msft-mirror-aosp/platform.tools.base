@@ -35,6 +35,7 @@ internal data class TestCaseExecution(
   val adaptedResult: VariantTestResult,
   val rawLogs: List<LogRecord>?,
   val rawArtifacts: List<ArtifactRecord>?,
+  val disambiguationKey: String? = null,
 )
 
 /** Prioritizes execution statuses (`Fail > Pass > Skipped`) across duplicate runs. */

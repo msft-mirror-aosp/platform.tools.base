@@ -1814,4 +1814,663 @@ class XMLReportAggregatorTest {
     assertThat(cmp.compare("alpha", "Beta")).isLessThan(0)
     assertThat(cmp.compare("Foo", "foo")).isLessThan(0)
   }
+
+  @Test
+  fun testGenerateReport_disambiguatesDuplicateScreenshotTestCaseNames() {
+    createXmlReport(
+      inputDir1,
+      "TEST-LeakScreenScreenshotTest.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="3" failures="0" errors="0" skipped="0" time="1.65">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.50">
+      |        <properties>
+      |            <property name="PreviewScreenshot.methodName" value="testLeakScreenPreview"/>
+      |            <property name="PreviewScreenshot.refImagePath" value="app/src/screenshotTestDebug/reference/leak_1.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="app/build/outputs/rendered/leak_1.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.65">
+      |        <properties>
+      |            <property name="PreviewScreenshot.methodName" value="testLeakScreenPreview"/>
+      |            <property name="PreviewScreenshot.refImagePath" value="app/src/screenshotTestDebug/reference/leak_2.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="app/build/outputs/rendered/leak_2.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview_{device=spec:width=411dp}" classname="com.example.ui.LeakScreenScreenshotTest" time="0.50">
+      |        <properties>
+      |            <property name="PreviewScreenshot.methodName" value="testLeakScreenPreview"/>
+      |            <property name="PreviewScreenshot.refImagePath" value="app/src/screenshotTestDebug/reference/leak_device.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="app/build/outputs/rendered/leak_device.png"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "ScreenshotDuplicatesProject")
+    aggregator.writeReport(outputDir, writeMarkdown = true)
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(3)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(0)
+
+    val module = report.modules.single()
+    val pkg = module.packages.single()
+    val clazz = pkg.classes.single()
+
+    for (summaries in listOf(module.testSuiteSummaries, pkg.testSuiteSummaries, clazz.testSuiteSummaries)) {
+      for (suiteName in listOf("screenshotTest", AGGREGATED_TEST_SUITE_NAME)) {
+        val debugSummary = checkNotNull(summaries.find { it.name == suiteName }?.variantSummaries?.find { it.name == "debug" })
+        assertThat(debugSummary.total).isEqualTo(3)
+        assertThat(debugSummary.passed).isEqualTo(3)
+        assertThat(debugSummary.failed).isEqualTo(0)
+        assertThat(debugSummary.skipped).isEqualTo(0)
+        assertThat(debugSummary.rate).isEqualTo(100.0)
+        assertThat(debugSummary.durationMs).isEqualTo(1650L)
+      }
+    }
+
+    assertThat(clazz.testCases.map { it.name })
+      .containsExactly(
+        "testLeakScreenPreview [1]",
+        "testLeakScreenPreview [2]",
+        "testLeakScreenPreview_{device=spec:width=411dp}",
+      )
+      .inOrder()
+
+    val resultsByName =
+      clazz.testCases.associate { tc ->
+        tc.name to checkNotNull(tc.targets.single().testSuiteResults.single().variantResults["debug"])
+      }
+    assertThat(resultsByName.getValue("testLeakScreenPreview [1]").refImagePath)
+      .isEqualTo("app/src/screenshotTestDebug/reference/leak_1.png")
+    assertThat(resultsByName.getValue("testLeakScreenPreview [1]").newImagePath).isEqualTo("app/build/outputs/rendered/leak_1.png")
+    assertThat(resultsByName.getValue("testLeakScreenPreview [1]").durationMs).isEqualTo(500L)
+
+    assertThat(resultsByName.getValue("testLeakScreenPreview [2]").refImagePath)
+      .isEqualTo("app/src/screenshotTestDebug/reference/leak_2.png")
+    assertThat(resultsByName.getValue("testLeakScreenPreview [2]").newImagePath).isEqualTo("app/build/outputs/rendered/leak_2.png")
+    assertThat(resultsByName.getValue("testLeakScreenPreview [2]").durationMs).isEqualTo(650L)
+
+    assertThat(resultsByName.getValue("testLeakScreenPreview_{device=spec:width=411dp}").refImagePath)
+      .isEqualTo("app/src/screenshotTestDebug/reference/leak_device.png")
+    assertThat(resultsByName.getValue("testLeakScreenPreview_{device=spec:width=411dp}").durationMs).isEqualTo(500L)
+
+    val markdown = File(outputDir, MARKDOWN_REPORT_FILE_NAME).readText()
+    assertThat(markdown).contains("total: 3")
+    assertThat(markdown).contains("passed: 3")
+    assertThat(markdown).contains("failed: 0")
+    assertThat(markdown).contains("| :app | screenshotTest | debug | 3 | 3 | 0 | 0 |")
+  }
+
+  @Test
+  fun testGenerateReport_duplicateTestCaseNamesPreserveMixedPassAndFailResults() {
+    createXmlReport(
+      inputDir1,
+      "TEST-MixedDuplicates.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="2" failures="1" errors="0" skipped="0" time="0.50">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.20">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_1.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/leak_1.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.30">
+      |        <properties>
+      |            <property name="PreviewScreenshot.diffPercent" value="0.045"/>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_2.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/leak_2.png"/>
+      |            <property name="PreviewScreenshot.diffImagePath" value="diff/leak_2.png"/>
+      |        </properties>
+      |        <failure message="Image mismatch">com.android.tools.screenshot.ImageComparisonAssertionError: Image mismatch</failure>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "MixedDuplicatesProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(2)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(1)
+
+    val clazz = report.modules.single().packages.single().classes.single()
+    val debugSummary =
+      checkNotNull(clazz.testSuiteSummaries.find { it.name == "screenshotTest" }?.variantSummaries?.find { it.name == "debug" })
+    assertThat(debugSummary.total).isEqualTo(2)
+    assertThat(debugSummary.passed).isEqualTo(1)
+    assertThat(debugSummary.failed).isEqualTo(1)
+    assertThat(debugSummary.rate).isEqualTo(50.0)
+    assertThat(debugSummary.durationMs).isEqualTo(500L)
+
+    assertThat(clazz.testCases.map { it.name }).containsExactly("testLeakScreenPreview [1]", "testLeakScreenPreview [2]").inOrder()
+
+    val firstTarget = clazz.testCases[0].targets.single()
+    val firstResult = checkNotNull(firstTarget.testSuiteResults.single().variantResults["debug"])
+    assertThat(firstResult.status).isEqualTo("pass")
+    assertThat(firstResult.stackTraceId).isNull()
+    assertThat(firstResult.diffImagePath).isNull()
+    assertThat(firstResult.refImagePath).isEqualTo("ref/leak_1.png")
+    assertThat(firstTarget.commonStackTraces).isEmpty()
+
+    val secondTarget = clazz.testCases[1].targets.single()
+    val secondResult = checkNotNull(secondTarget.testSuiteResults.single().variantResults["debug"])
+    assertThat(secondResult.status).isEqualTo("fail")
+    assertThat(secondResult.stackTraceId).isNotNull()
+    assertThat(secondResult.diffImagePath).isEqualTo("diff/leak_2.png")
+    assertThat(secondResult.diffPercent).isEqualTo("0.045")
+    assertThat(secondResult.refImagePath).isEqualTo("ref/leak_2.png")
+    assertThat(secondTarget.commonStackTraces.single().stackTrace).contains("ImageComparisonAssertionError: Image mismatch")
+  }
+
+  @Test
+  fun testGenerateReport_duplicateTestCaseNamesAlignAcrossVariants() {
+    fun screenshotVariantXml(variant: String, firstFile: String, secondFile: String) =
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="2" failures="0" errors="0" skipped="0" time="0.40">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="$variant"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.15">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/$variant/$firstFile"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.25">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/$variant/$secondFile"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin()
+
+    // Emit release previews in reversed order to verify key-based alignment across variants.
+    createXmlReport(inputDir1, "TEST-Debug.xml", screenshotVariantXml("debug", "leak_1.png", "leak_2.png"))
+    createXmlReport(inputDir1, "TEST-Release.xml", screenshotVariantXml("release", "leak_2.png", "leak_1.png"))
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "MultiVariantDuplicatesProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(4)
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testLeakScreenPreview [1]", "testLeakScreenPreview [2]").inOrder()
+
+    val firstVariants = testCases[0].targets.single().testSuiteResults.single().variantResults
+    assertThat(firstVariants.keys).containsExactly("debug", "release")
+    assertThat(firstVariants.getValue("debug").refImagePath).isEqualTo("ref/debug/leak_1.png")
+    assertThat(firstVariants.getValue("release").refImagePath).isEqualTo("ref/release/leak_1.png")
+
+    val secondVariants = testCases[1].targets.single().testSuiteResults.single().variantResults
+    assertThat(secondVariants.keys).containsExactly("debug", "release")
+    assertThat(secondVariants.getValue("debug").refImagePath).isEqualTo("ref/debug/leak_2.png")
+    assertThat(secondVariants.getValue("release").refImagePath).isEqualTo("ref/release/leak_2.png")
+  }
+
+  @Test
+  fun testGenerateReport_duplicateTestCaseNamesAvoidPreExistingSuffixCollision() {
+    createXmlReport(
+      inputDir1,
+      "TEST-SuffixCollision.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.CollisionTest" tests="3" failures="0" errors="0" skipped="0" time="0.6">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testFoo" classname="com.example.app.CollisionTest" time="0.1">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/foo_1.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testFoo" classname="com.example.app.CollisionTest" time="0.2">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/foo_2.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testFoo [1]" classname="com.example.app.CollisionTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/foo_existing.png"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "SuffixCollisionProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(3)
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testFoo [1]", "testFoo [2]", "testFoo [3]").inOrder()
+
+    val durationsByName = testCases.associate { tc ->
+      tc.name to checkNotNull(tc.targets.single().testSuiteResults.single().variantResults["debug"]).durationMs
+    }
+    assertThat(durationsByName["testFoo [1]"]).isEqualTo(300L)
+    assertThat(durationsByName["testFoo [2]"]).isEqualTo(100L)
+    assertThat(durationsByName["testFoo [3]"]).isEqualTo(200L)
+  }
+
+  @Test
+  fun testGenerateReport_inFileFailThenPassRerunMergesWithFailurePriority() {
+    createXmlReport(
+      inputDir1,
+      "TEST-InFileFlaky.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.FlakyTest" tests="2" failures="1" errors="0" skipped="0" time="0.3">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="unitTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testFlaky" classname="com.example.app.FlakyTest" time="0.2">
+      |        <failure message="flaked">java.lang.AssertionError: flaked</failure>
+      |    </testcase>
+      |    <testcase name="testFlaky" classname="com.example.app.FlakyTest" time="0.1"/>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "InFileRerunProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(1)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(1)
+
+    val clazz = report.modules.single().packages.single().classes.single()
+    val debugSummary = checkNotNull(clazz.testSuiteSummaries.find { it.name == "unitTest" }?.variantSummaries?.find { it.name == "debug" })
+    assertThat(debugSummary.total).isEqualTo(1)
+    assertThat(debugSummary.passed).isEqualTo(0)
+    assertThat(debugSummary.failed).isEqualTo(1)
+    assertThat(debugSummary.rate).isEqualTo(0.0)
+
+    assertThat(clazz.testCases.map { it.name }).containsExactly("testFlaky")
+    val target = clazz.testCases.single().targets.single()
+    val result = checkNotNull(target.testSuiteResults.single().variantResults["debug"])
+    assertThat(result.status).isEqualTo("fail")
+    assertThat(target.commonStackTraces.single().stackTrace).contains("AssertionError: flaked")
+  }
+
+  @Test
+  fun testGenerateReport_inFileScreenshotRerunMergesWhileDistinctPreviewsDisambiguate() {
+    createXmlReport(
+      inputDir1,
+      "TEST-ScreenshotRerun.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="5" failures="2" errors="0" skipped="0" time="1.5">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_1.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/leak_1.png"/>
+      |            <property name="PreviewScreenshot.diffImagePath" value="diff/leak_1.png"/>
+      |            <property name="PreviewScreenshot.diffPercent" value="0.05"/>
+      |        </properties>
+      |        <failure message="Image mismatch">ImageComparisonAssertionError: mismatch</failure>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_1.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/leak_1.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_2.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/leak_2.png"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testSingleRetriedPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/single.png"/>
+      |            <property name="PreviewScreenshot.diffImagePath" value="diff/single.png"/>
+      |        </properties>
+      |        <failure message="Image mismatch">ImageComparisonAssertionError: single mismatch</failure>
+      |    </testcase>
+      |    <testcase name="testSingleRetriedPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/single.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/single.png"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "ScreenshotRerunProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(3)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(2)
+
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name })
+      .containsExactly("testLeakScreenPreview [1]", "testLeakScreenPreview [2]", "testSingleRetriedPreview")
+      .inOrder()
+
+    val firstResult = checkNotNull(testCases[0].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(firstResult.status).isEqualTo("fail")
+    assertThat(firstResult.refImagePath).isEqualTo("ref/leak_1.png")
+    assertThat(firstResult.diffImagePath).isEqualTo("diff/leak_1.png")
+
+    val secondResult = checkNotNull(testCases[1].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(secondResult.status).isEqualTo("pass")
+    assertThat(secondResult.refImagePath).isEqualTo("ref/leak_2.png")
+
+    val singleResult = checkNotNull(testCases[2].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(singleResult.status).isEqualTo("fail")
+    assertThat(singleResult.refImagePath).isEqualTo("ref/single.png")
+    assertThat(singleResult.diffImagePath).isEqualTo("diff/single.png")
+  }
+
+  @Test
+  fun testGenerateReport_crossFileDuplicatePreviewsAndRerunsDisambiguateDeterministically() {
+    createXmlReport(
+      inputDir1,
+      "TEST-Shard1.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="1" failures="1" errors="0" skipped="0" time="0.2">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.2">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_1.png"/>
+      |            <property name="PreviewScreenshot.diffImagePath" value="diff/leak_1.png"/>
+      |        </properties>
+      |        <failure message="Image mismatch">ImageComparisonAssertionError: mismatch</failure>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+    createXmlReport(
+      inputDir1,
+      "TEST-Shard2.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="1" failures="0" errors="0" skipped="0" time="0.3">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_2.png"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+    createXmlReport(
+      inputDir1,
+      "TEST-Shard3Rerun.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.1">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_1.png"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "CrossFileShardProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(2)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(1)
+
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testLeakScreenPreview [1]", "testLeakScreenPreview [2]").inOrder()
+
+    val firstResult = checkNotNull(testCases[0].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(firstResult.status).isEqualTo("fail")
+    assertThat(firstResult.refImagePath).isEqualTo("ref/leak_1.png")
+
+    val secondResult = checkNotNull(testCases[1].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(secondResult.status).isEqualTo("pass")
+    assertThat(secondResult.refImagePath).isEqualTo("ref/leak_2.png")
+  }
+
+  @Test
+  fun testGenerateReport_inFileRenderFailureThenPassRetryMergesWithoutSplitting() {
+    createXmlReport(
+      inputDir1,
+      "TEST-RenderFailureRetry.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.ui.LeakScreenScreenshotTest" tests="2" failures="1" errors="0" skipped="0" time="0.5">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.2">
+      |        <failure message="Screenshot rendering failed">com.android.tools.screenshot.ScreenshotRenderException: boom</failure>
+      |    </testcase>
+      |    <testcase name="testLeakScreenPreview" classname="com.example.ui.LeakScreenScreenshotTest" time="0.3">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/leak_1.png"/>
+      |            <property name="PreviewScreenshot.newImagePath" value="new/leak_1.png"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "RenderFailureRetryProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(1)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(1)
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testLeakScreenPreview")
+    val result = checkNotNull(testCases.single().targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(result.status).isEqualTo("fail")
+  }
+
+  @Test
+  fun testGenerateReport_crossFileDuplicateStillDeduplicatesWithFailurePriority() {
+    createXmlReport(
+      inputDir1,
+      "TEST-FlakyRun1.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.FlakyTest" tests="1" failures="1" errors="0" skipped="0" time="0.2">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="unitTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testFlaky" classname="com.example.app.FlakyTest" time="0.2">
+      |        <failure message="flaked">java.lang.AssertionError: flaked</failure>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+    createXmlReport(
+      inputDir1,
+      "TEST-FlakyRun2.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.FlakyTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="unitTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testFlaky" classname="com.example.app.FlakyTest" time="0.1"/>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "CrossFileDedupeProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(1)
+    assertThat(aggregator.getFailedTestCount()).isEqualTo(1)
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testFlaky")
+    val result = checkNotNull(testCases.single().targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(result.status).isEqualTo("fail")
+  }
+
+  @Test
+  fun testGenerateReport_tenDuplicateTestCaseNamesOrderNaturally() {
+    val repeatedCases =
+      (1..10).joinToString("\n") {
+        """
+        |    <testcase name="testDup" classname="com.example.app.RepeatedTest" time="0.1">
+        |        <properties>
+        |            <property name="PreviewScreenshot.refImagePath" value="ref/dup_$it.png"/>
+        |        </properties>
+        |    </testcase>
+        """
+          .trimMargin()
+      }
+    createXmlReport(
+      inputDir1,
+      "TEST-RepeatedTest.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.RepeatedTest" tests="10" failures="0" errors="0" skipped="0" time="1.0">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |$repeatedCases
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "RepeatedTestProject")
+    val report = aggregator.generateReport(outputDir)
+
+    assertThat(aggregator.getTestCount()).isEqualTo(10)
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactlyElementsIn((1..10).map { "testDup [$it]" }).inOrder()
+  }
+
+  @Test
+  fun testGenerateReport_duplicateTestCaseNamesPreserveRawSourceLocationMethodName() {
+    createXmlReport(
+      inputDir1,
+      "TEST-SourceLocationDuplicates.xml",
+      """
+      |<?xml version="1.0" encoding="UTF-8"?>
+      |<testsuite name="com.example.app.SourceLocationTest" tests="2" failures="0" errors="0" skipped="0" time="0.2">
+      |    <properties>
+      |        <property name="modulePath" value=":app"/>
+      |        <property name="testedVariantName" value="debug"/>
+      |        <property name="testSuiteName" value="screenshotTest"/>
+      |        <property name="testTarget" value="default"/>
+      |    </properties>
+      |    <testcase name="testFlow()" classname="com.example.app.SourceLocationTest" time="0.1">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/flow_1.png"/>
+      |            <property name="androidx.report.schemaVersion" value="1"/>
+      |            <property name="androidx.report.source" value="SourceLocationTest.kt:42"/>
+      |        </properties>
+      |    </testcase>
+      |    <testcase name="testFlow()" classname="com.example.app.SourceLocationTest" time="0.1">
+      |        <properties>
+      |            <property name="PreviewScreenshot.refImagePath" value="ref/flow_2.png"/>
+      |            <property name="androidx.report.schemaVersion" value="1"/>
+      |            <property name="androidx.report.source" value="SourceLocationTest.kt:55"/>
+      |        </properties>
+      |    </testcase>
+      |</testsuite>
+      """
+        .trimMargin(),
+    )
+
+    val aggregator = createAggregator(files = listOf(inputDir1), projectName = "SourceLocationProject")
+    val report = aggregator.generateReport(outputDir)
+
+    val testCases = report.modules.single().packages.single().classes.single().testCases
+    assertThat(testCases.map { it.name }).containsExactly("testFlow() [1]", "testFlow() [2]").inOrder()
+
+    val firstResult = checkNotNull(testCases[0].targets.single().testSuiteResults.single().variantResults["debug"])
+    val secondResult = checkNotNull(testCases[1].targets.single().testSuiteResults.single().variantResults["debug"])
+    assertThat(firstResult.sourceLocation)
+      .isEqualTo(
+        SourceLocationInfo(
+          file = "SourceLocationTest.kt",
+          line = 42,
+          className = "com.example.app.SourceLocationTest",
+          methodName = "testFlow",
+        )
+      )
+    assertThat(secondResult.sourceLocation)
+      .isEqualTo(
+        SourceLocationInfo(
+          file = "SourceLocationTest.kt",
+          line = 55,
+          className = "com.example.app.SourceLocationTest",
+          methodName = "testFlow",
+        )
+      )
+  }
 }
