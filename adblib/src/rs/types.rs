@@ -347,6 +347,289 @@ impl<E> ListWithErrors<E> {
 /// List of devices returned by `AdbHostServices::devices` / `track_devices`.
 pub type DeviceList = ListWithErrors<DeviceInfo>;
 
+/// Abstraction over a device network address, typically `host:port`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DeviceAddress(pub String);
+
+impl DeviceAddress {
+    pub fn new(address: impl Into<String>) -> Self {
+        Self(address.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for DeviceAddress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<String> for DeviceAddress {
+    fn from(s: String) -> Self {
+        Self(s)
+    }
+}
+
+impl From<&str> for DeviceAddress {
+    fn from(s: &str) -> Self {
+        Self(s.to_string())
+    }
+}
+
+/// Format specification of a socket used in `forward` / `reverse` commands.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SocketSpec {
+    Tcp(i32),
+    VSock { cid: i32, port: i32 },
+    AcceptFd(i32),
+    Local(String),
+    LocalAbstract(String),
+    LocalReserved(String),
+    LocalFileSystem(String),
+    Jdwp(i32),
+    Service(String),
+    PassThrough(String),
+}
+
+impl SocketSpec {
+    /// Returns the ADB wire string for this socket specification.
+    pub fn to_query_string(&self) -> String {
+        match self {
+            SocketSpec::Tcp(port) => format!("tcp:{port}"),
+            SocketSpec::VSock { cid, port } => format!("vsock:{cid}:{port}"),
+            SocketSpec::AcceptFd(fd) => format!("acceptfd:{fd}"),
+            SocketSpec::Local(path) => format!("local:{path}"),
+            SocketSpec::LocalAbstract(name) => format!("localabstract:{name}"),
+            SocketSpec::LocalReserved(name) => format!("localreserved:{name}"),
+            SocketSpec::LocalFileSystem(name) => format!("localfilesystem:{name}"),
+            SocketSpec::Jdwp(pid) => format!("jdwp:{pid}"),
+            SocketSpec::Service(service) => service.clone(),
+            SocketSpec::PassThrough(raw) => raw.clone(),
+        }
+    }
+
+    /// Parses an ADB socket specification string, mirroring Kotlin's `SocketSpec.fromQueryString`.
+    pub fn from_query_string(value: &str) -> Self {
+        let Some((prefix, suffix)) = value.split_once(':') else {
+            return SocketSpec::PassThrough(value.to_string());
+        };
+        match prefix {
+            "tcp" => suffix
+                .parse::<i32>()
+                .map(SocketSpec::Tcp)
+                .unwrap_or_else(|_| SocketSpec::PassThrough(value.to_string())),
+            "vsock" => {
+                if let Some((cid_str, port_str)) = suffix.split_once(':')
+                    && let (Ok(cid), Ok(port)) = (cid_str.parse::<i32>(), port_str.parse::<i32>())
+                {
+                    return SocketSpec::VSock { cid, port };
+                }
+                SocketSpec::PassThrough(value.to_string())
+            }
+            "acceptfd" => suffix
+                .parse::<i32>()
+                .map(SocketSpec::AcceptFd)
+                .unwrap_or_else(|_| SocketSpec::PassThrough(value.to_string())),
+            "local" => SocketSpec::Local(suffix.to_string()),
+            "localabstract" => SocketSpec::LocalAbstract(suffix.to_string()),
+            "localreserved" => SocketSpec::LocalReserved(suffix.to_string()),
+            "localfilesystem" => SocketSpec::LocalFileSystem(suffix.to_string()),
+            "jdwp" => suffix
+                .parse::<i32>()
+                .map(SocketSpec::Jdwp)
+                .unwrap_or_else(|_| SocketSpec::PassThrough(value.to_string())),
+            _ => SocketSpec::PassThrough(value.to_string()),
+        }
+    }
+}
+
+impl fmt::Display for SocketSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "socket-spec: {}", self.to_query_string())
+    }
+}
+
+/// Entry returned by `AdbHostServices::list_forward`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForwardSocketInfo {
+    pub device_serial: String,
+    pub local: SocketSpec,
+    pub remote: SocketSpec,
+}
+
+/// List of forwarded sockets returned by `AdbHostServices::list_forward`.
+pub type ForwardSocketList = ListWithErrors<ForwardSocketInfo>;
+
+/// USB backend reported by `host:server-status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum UsbBackend {
+    #[default]
+    Unknown,
+    Libusb,
+    Native,
+    UsbDisabled,
+    Libadbusb,
+}
+
+/// mDNS backend reported by `host:server-status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum MdnsBackend {
+    #[default]
+    Unknown,
+    Bonjour,
+    Openscreen,
+    Libadbmdns,
+    MdnsDisabled,
+}
+
+/// Status of the ADB server returned by `AdbHostServices::server_status`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerStatus {
+    pub usb_backend: UsbBackend,
+    pub usb_backend_forced: bool,
+    pub mdns_backend: MdnsBackend,
+    pub mdns_backend_forced: bool,
+    pub version: String,
+    pub build: String,
+    pub absolute_log_path: String,
+    pub absolute_executable_path: String,
+    pub os: String,
+    pub trace_level: Option<String>,
+    pub burst_mode: Option<bool>,
+    pub mdns_enabled: Option<bool>,
+    pub keystore_path: Option<String>,
+    pub known_hosts_path: Option<String>,
+}
+
+/// Whether mDNS is enabled on the ADB host (`host:mdns:check`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MdnsStatus {
+    Enabled,
+    Disabled,
+}
+
+/// Result of `AdbHostServices::mdns_check`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdnsCheckResult {
+    pub status: MdnsStatus,
+    pub raw_text: String,
+}
+
+/// Entry returned by `AdbHostServices::mdns_services`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MdnsServiceInfo {
+    pub instance_name: String,
+    pub service_name: String,
+    pub device_address: DeviceAddress,
+}
+
+/// List of mDNS services returned by `AdbHostServices::mdns_services`.
+pub type MdnsServiceList = ListWithErrors<MdnsServiceInfo>;
+
+/// Qualified mDNS service instance name from `host:track-mdns-services`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceInstanceName {
+    pub instance: String,
+    pub service: String,
+    pub domain: String,
+}
+
+/// Detailed mDNS service metadata from `host:track-mdns-services`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdnsTrackServiceInfo {
+    pub service_instance_name: ServiceInstanceName,
+    pub ipv4: String,
+    pub ipv6: Vec<String>,
+    pub port: i32,
+    pub device_model: Option<String>,
+    pub build_version_sdk_full: Option<String>,
+    pub given_name: Option<String>,
+    pub serial: Option<String>,
+    pub mdns_service_version: Option<String>,
+    pub hostname: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdnsTcpService {
+    pub mdns_service: MdnsTrackServiceInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdnsTlsService {
+    pub service: MdnsTrackServiceInfo,
+    pub known_device: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdnsPairingService {
+    pub mdns_service: MdnsTrackServiceInfo,
+}
+
+/// Snapshot emitted by `AdbHostServices::track_mdns_services`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MdnsServices {
+    pub tcp_mdns_services: Vec<MdnsTcpService>,
+    pub tls_mdns_services: Vec<MdnsTlsService>,
+    pub pairing_mdns_services: Vec<MdnsPairingService>,
+}
+
+/// Result of `AdbHostServices::pair`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairResult {
+    pub success: bool,
+    pub raw_text: String,
+    pub device_address: Option<DeviceAddress>,
+    pub service_guid: Option<String>,
+}
+
+/// Target device state for `AdbHostServices::wait_for`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WaitForState {
+    Online,
+    Recovery,
+    Rescue,
+    Sideload,
+    Bootloader,
+    Any,
+    Disconnect,
+}
+
+impl WaitForState {
+    pub fn to_query_string(self) -> &'static str {
+        match self {
+            WaitForState::Online => "device",
+            WaitForState::Recovery => "recovery",
+            WaitForState::Rescue => "rescue",
+            WaitForState::Sideload => "sideload",
+            WaitForState::Bootloader => "bootloader",
+            WaitForState::Any => "any",
+            WaitForState::Disconnect => "disconnect",
+        }
+    }
+}
+
+/// Target transport filter for `AdbHostServices::wait_for`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum WaitForTransport {
+    Usb,
+    Local,
+    #[default]
+    Any,
+}
+
+impl WaitForTransport {
+    pub fn to_query_string(self) -> &'static str {
+        match self {
+            WaitForTransport::Usb => "usb",
+            WaitForTransport::Local => "local",
+            WaitForTransport::Any => "any",
+        }
+    }
+}
+
 /// Well-known ADB host and daemon feature identifiers, mirroring Kotlin `AdbFeatures`.
 pub mod features {
     pub const ABB: &str = "abb";

@@ -235,6 +235,11 @@ impl AdbChannel {
         self.cancel_handle.clone()
     }
 
+    /// Returns the remote socket address of this channel, if available.
+    pub fn peer_addr(&self) -> Option<SocketAddr> {
+        self.stream.peer_addr().ok()
+    }
+
     /// Clones the underlying socket handle, sharing the same [`CancelHandle`].
     pub fn try_clone(&self) -> Result<Self> {
         Ok(Self {
@@ -563,6 +568,31 @@ impl AdbServerSocket {
     }
 }
 
+/// Whether a length-prefixed payload is expected after an `OKAY` response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OkayDataExpectation {
+    Expected,
+    NotExpected,
+    Optional,
+}
+
+impl AdbChannel {
+    pub(crate) fn read_okay_string(
+        &mut self,
+        expectation: OkayDataExpectation,
+    ) -> Result<Option<String>> {
+        match expectation {
+            OkayDataExpectation::Expected => self.read_length_prefixed_string().map(Some),
+            OkayDataExpectation::NotExpected => Ok(None),
+            OkayDataExpectation::Optional => match self.read_length_prefixed_string() {
+                Ok(s) => Ok(Some(s)),
+                Err(err) if err.is_eof() => Ok(None),
+                Err(err) => Err(err),
+            },
+        }
+    }
+}
+
 /// Opens a channel, sends `service`, consumes `OKAY`/`FAIL`, and returns the open channel.
 pub(crate) fn start_host_query(
     provider: &dyn ChannelProvider,
@@ -585,12 +615,29 @@ pub(crate) fn run_host_query(
     timeout: Duration,
     cancel: &CancelHandle,
 ) -> Result<String> {
+    run_host_query_with_expectation(
+        provider,
+        service,
+        timeout,
+        cancel,
+        OkayDataExpectation::Expected,
+    )?
+    .ok_or_else(|| AdbError::Protocol("Data segment expected after OKAY response".to_string()))
+}
+
+/// Runs a unary host query with configurable post-`OKAY` payload expectation.
+pub(crate) fn run_host_query_with_expectation(
+    provider: &dyn ChannelProvider,
+    service: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+    expectation: OkayDataExpectation,
+) -> Result<Option<String>> {
     let mut channel = start_host_query(provider, None, service, service, timeout, cancel)?;
-    channel.read_length_prefixed_string()
+    channel.read_okay_string(expectation)
 }
 
 /// Runs a unary host query expecting a length-prefixed binary payload after `OKAY`.
-#[allow(dead_code)]
 pub(crate) fn run_host_query_binary(
     provider: &dyn ChannelProvider,
     service: &str,
@@ -599,6 +646,40 @@ pub(crate) fn run_host_query_binary(
 ) -> Result<Vec<u8>> {
     let mut channel = start_host_query(provider, None, service, service, timeout, cancel)?;
     channel.read_length_prefixed_bytes()
+}
+
+/// Runs a device-scoped host query (`<host_prefix>:<query>`) expecting a single `OKAY` + string.
+pub(crate) fn run_host_device_query(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    query: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+) -> Result<String> {
+    let service = format!("{}:{query}", device.host_prefix());
+    let mut channel =
+        start_host_query(provider, Some(device), &service, &service, timeout, cancel)?;
+    channel
+        .read_okay_string(OkayDataExpectation::Expected)?
+        .ok_or_else(|| AdbError::Protocol("Data segment expected after OKAY response".to_string()))
+}
+
+/// Runs a device-scoped host query that expects TWO `OKAY` responses (connect + status),
+/// matching Kotlin's `AdbServiceRunner.runHostDeviceQuery2`.
+pub(crate) fn run_host_device_query2(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    query: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+    expectation: OkayDataExpectation,
+) -> Result<Option<String>> {
+    let service = format!("{}:{query}", device.host_prefix());
+    let mut channel =
+        start_host_query(provider, Some(device), &service, &service, timeout, cancel)?;
+    // 2nd OKAY/FAIL reports `query` (without hostPrefix) to match Kotlin AdbServiceRunner.kt:97.
+    channel.consume_okay_fail(Some(device), query)?;
+    channel.read_okay_string(expectation)
 }
 
 #[cfg(test)]

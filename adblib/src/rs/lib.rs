@@ -21,6 +21,7 @@ pub mod config;
 pub mod error;
 pub mod host_services;
 pub mod protocol;
+pub mod server_controller;
 pub mod session;
 pub mod types;
 
@@ -30,12 +31,20 @@ pub use channel::{
 };
 pub use config::{AdbConfig, DEFAULT_BUFFER_SIZE};
 pub use error::{AdbError, Result};
-pub use host_services::AdbHostServices;
+pub use host_services::{AdbHostServices, DeviceTrackerIter, MdnsServicesTrackerIter};
+pub use server_controller::{
+    AdbServerConfiguration, AdbServerController, AdbServerStartup,
+    ChannelProviderWithServerStartup, DEFAULT_ADB_HOST_PORT, DefaultAdbServerStartup,
+    ProcessResult, ProcessRunner, SystemProcessRunner, find_adb_on_path, find_adb_on_path_with,
+};
 pub use session::AdbSession;
 pub use types::{
-    DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceSelector,
-    DeviceSelectorKind, DeviceState, ErrorLine, ListWithErrors, RAW_DEVICE_STATE_VALUE_KEY,
-    features,
+    DeviceAddress, DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceSelector,
+    DeviceSelectorKind, DeviceState, ErrorLine, ForwardSocketInfo, ForwardSocketList,
+    ListWithErrors, MdnsBackend, MdnsCheckResult, MdnsPairingService, MdnsServiceInfo,
+    MdnsServiceList, MdnsServices, MdnsStatus, MdnsTcpService, MdnsTlsService,
+    MdnsTrackServiceInfo, PairResult, RAW_DEVICE_STATE_VALUE_KEY, ServerStatus,
+    ServiceInstanceName, SocketSpec, UsbBackend, WaitForState, WaitForTransport, features,
 };
 
 #[cfg(test)]
@@ -331,5 +340,65 @@ mod tests {
 
         let caps = Capabilities::new();
         assert_eq!(Capabilities::parse(&caps.serialize().unwrap()).unwrap().values().len(), 0);
+    }
+
+    #[test]
+    fn socket_spec_round_trips_all_variants() {
+        let cases = [
+            ("tcp:0", SocketSpec::Tcp(0)),
+            ("tcp:8080", SocketSpec::Tcp(8080)),
+            ("vsock:2:5555", SocketSpec::VSock { cid: 2, port: 5555 }),
+            ("acceptfd:7", SocketSpec::AcceptFd(7)),
+            ("local:/tmp/sock", SocketSpec::Local("/tmp/sock".to_string())),
+            ("localabstract:my_abs", SocketSpec::LocalAbstract("my_abs".to_string())),
+            ("localreserved:my_res", SocketSpec::LocalReserved("my_res".to_string())),
+            ("localfilesystem:/dev/fs", SocketSpec::LocalFileSystem("/dev/fs".to_string())),
+            ("jdwp:1234", SocketSpec::Jdwp(1234)),
+            ("tcp:notanumber", SocketSpec::PassThrough("tcp:notanumber".to_string())),
+            ("unknown", SocketSpec::PassThrough("unknown".to_string())),
+        ];
+        for (wire, expected) in cases {
+            let parsed = SocketSpec::from_query_string(wire);
+            assert_eq!(parsed, expected);
+            assert_eq!(parsed.to_query_string(), wire);
+        }
+    }
+
+    #[test]
+    fn forward_mdns_and_pair_parsers() {
+        use crate::protocol::forward::parse_forward_socket_list;
+        use crate::protocol::mdns::{
+            parse_mdns_check, parse_mdns_services_text, parse_pair_result,
+        };
+
+        let fwd = parse_forward_socket_list("1234 tcp:5000 tcp:6000\nbadline\n");
+        assert_eq!(fwd.entries.len(), 1);
+        assert_eq!(fwd.entries[0].device_serial, "1234");
+        assert_eq!(fwd.entries[0].local, SocketSpec::Tcp(5000));
+        assert_eq!(fwd.entries[0].remote, SocketSpec::Tcp(6000));
+        assert_eq!(fwd.errors.len(), 1);
+
+        let chk_ok = parse_mdns_check("mdns daemon version [Bonjour 1.0]\n");
+        assert_eq!(chk_ok.status, MdnsStatus::Enabled);
+        let chk_off = parse_mdns_check("mdns disabled\n");
+        assert_eq!(chk_off.status, MdnsStatus::Disabled);
+
+        let mdns = parse_mdns_services_text(
+            "inst1\t_adb._tcp.\t192.168.1.2:5555\n\
+             inst1\t_adb._tcp.\t192.168.1.2:5555\n\
+             inst2\t_adb._tcp.\t0.0.0.0:5555\n\
+             malformed\n",
+        );
+        assert_eq!(mdns.entries.len(), 1);
+        assert_eq!(mdns.errors.len(), 3);
+
+        let paired = parse_pair_result("Successfully paired to 192.168.1.2:37000 [guid=adb-123]\n");
+        assert!(paired.success);
+        assert_eq!(paired.device_address, Some(DeviceAddress::new("192.168.1.2:37000")));
+        assert_eq!(paired.service_guid.as_deref(), Some("adb-123"));
+
+        let failed_pair = parse_pair_result("Failed: Wrong password");
+        assert!(!failed_pair.success);
+        assert_eq!(failed_pair.device_address, None);
     }
 }
