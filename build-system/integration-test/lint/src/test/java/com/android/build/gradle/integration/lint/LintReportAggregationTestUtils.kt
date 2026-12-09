@@ -84,4 +84,33 @@ fun lintTextReportPaths(variant: String, aggregateReports: Boolean, textOutputPa
   if (aggregateReports) add(lintAggregatedTextReportPath(variant))
 }
 
+/**
+ * The module-relative path of the aggregated text report written by the standalone lint plugin (`com.android.lint`).
+ *
+ * Unlike [lintAggregatedTextReportPath], the standalone plugin doesn't append a variant name to the report file name.
+ */
+const val LINT_STANDALONE_AGGREGATED_TEXT_REPORT_PATH = "build/reports/aggregated-lint-results.txt"
+
+/**
+ * Returns the extra build arguments for a build in which every task in [lintTasks] is expected to fail.
+ *
+ * With lint report aggregation, `lint` depends on both `lint<Variant>` and `lintAggregated<Variant>`, so this is `--continue`: that way
+ * both tasks run (and write their reports) regardless of which one Gradle schedules first. Because `--continue` also lets the build fail if
+ * only one of them fails, callers should assert exactly which tasks failed, e.g. with
+ * `assertThat(result.failedTasks).containsExactlyElementsIn(lintTasks(...))`. Without aggregation, there's only one failing lint task, so
+ * no extra arguments are needed.
+ */
+fun failingLintTasksArguments(aggregateReports: Boolean): List<String> = if (aggregateReports) listOf("--continue") else emptyList()
+
+/**
+ * Returns every combination of [parameters] with `aggregateReports` set to false and to true, appending `aggregateReports` as the last
+ * parameter of each combination.
+ *
+ * Use this rather than hand-picking which combinations also run with lint report aggregation: lint runs (in or out of process) in the
+ * report tasks, so options like `RUN_LINT_IN_PROCESS` affect the aggregated report task as much as the local one.
+ */
+fun withAndWithoutReportAggregation(parameters: List<Array<out Any>>): List<Array<Any>> = parameters.flatMap { params ->
+  listOf(false, true).map { aggregateReports -> arrayOf(*params, aggregateReports) }
+}
+
 private fun taskPath(projectPath: String, taskName: String): String = "${projectPath.trimEnd(':')}:$taskName"

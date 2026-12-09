@@ -33,18 +33,24 @@ import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
 
 /** Integration test for lint analyzing Kotlin code from Gradle. */
 @RunWith(FilterableParameterized.class)
 public class LintKotlinTest {
 
-    @Parameterized.Parameters(name = "runLintInProcess = {0}")
-    public static Object[] getParameters() {
-        return new Object[] {true, false};
+    @Parameterized.Parameters(name = "runLintInProcess = {0}, aggregateReports = {1}")
+    public static List<Object[]> getParameters() {
+        return LintReportAggregationTestUtils.withAndWithoutReportAggregation(
+                List.of(new Object[] {true}, new Object[] {false}));
     }
 
     @Parameterized.Parameter(0)
     public boolean runLintInProcess;
+
+    @Parameterized.Parameter(1)
+    public boolean aggregateReports;
 
     @Rule
     public final GradleTestProject project =
@@ -56,9 +62,12 @@ public class LintKotlinTest {
     public void checkFindErrors() throws Exception {
         getExecutor().expectFailure().run("clean", ":app:lintDebug");
         GradleBuildResult result = getExecutor().expectFailure().run(":app:lintDebug");
+        String reportTask =
+                LintReportAggregationTestUtils.lintLocalReportTask(
+                        "Debug", aggregateReports, ":app");
         assertThat(result.getFailedTasks()).contains(":app:lintDebug");
-        assertThat(result.getUpToDateTasks()).contains(":app:lintReportDebug");
-        assertThat(result.getFailedTasks()).doesNotContain(":app:lintReportDebug");
+        assertThat(result.getUpToDateTasks()).contains(reportTask);
+        assertThat(result.getFailedTasks()).doesNotContain(reportTask);
 
         Throwable exception = result.getException();
         while (exception.getCause() != null && exception.getCause() != exception) {
@@ -84,9 +93,49 @@ public class LintKotlinTest {
 
         File lintResults = project.file("app/build/reports/lint-results.txt");
         assertThat(lintResults).contains("9 errors, 4 warnings");
+        // lib_activity_layout.xml is only in the library module, which the local report excludes
+        // because checkDependencies is false.
+        assertThat(lintResults).doesNotContain("lib_activity_layout.xml");
+
+        if (aggregateReports) {
+            checkAggregatedReport();
+        }
+    }
+
+    /**
+     * Checks that the aggregated report fails the build like the local one, and that it contains
+     * both the app's and the library's issues.
+     */
+    private void checkAggregatedReport() throws Exception {
+        GradleBuildResult result = getExecutor().expectFailure().run(":app:lintAggregatedDebug");
+        String reportTask =
+                LintReportAggregationTestUtils.lintAggregatedReportTask("Debug", ":app");
+        result.assertTask(":app:lintAggregatedDebug").failed();
+        result.assertTask(reportTask).didWork();
+        assertThat(result.getFailedTasks()).doesNotContain(reportTask);
+        result.assertErrorContains("Lint found errors in the project; aborting build.");
+
+        File reportFile =
+                project.file(
+                        LintReportAggregationTestUtils.lintAggregatedTextReportPath(
+                                "Debug", "app"));
+        assertThat(reportFile)
+                .contains(
+                        "AndroidManifest.xml:5: Error: Class referenced in the manifest,"
+                                + " com.example.android.lint.kotlin.MainActivity, was not found"
+                                + " in the project or the libraries [MissingClass]");
+        String report = Files.readString(reportFile.toPath());
+        // SampleFragment.java is only in the app module.
+        assertThat(report)
+                .containsMatch("SampleFragment\\.java:\\d+: Error: .*\\[ValidFragment\\]");
+        // lib_activity_layout.xml is only in the library module.
+        assertThat(report)
+                .containsMatch("lib_activity_layout\\.xml:\\d+: Warning: .*\\[HardcodedText\\]");
     }
 
     private GradleTaskExecutor getExecutor() {
-        return project.executor().with(BooleanOption.RUN_LINT_IN_PROCESS, runLintInProcess);
+        return project.executor()
+                .with(BooleanOption.RUN_LINT_IN_PROCESS, runLintInProcess)
+                .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports);
     }
 }

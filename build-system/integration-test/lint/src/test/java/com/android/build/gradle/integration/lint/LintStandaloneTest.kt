@@ -38,12 +38,16 @@ import org.junit.runners.Parameterized
  * </pre>
  */
 @RunWith(FilterableParameterized::class)
-class LintStandaloneTest(private val runLintInProcess: Boolean, private val lintAnalysisPerComponent: Boolean) {
+class LintStandaloneTest(
+  private val runLintInProcess: Boolean,
+  private val lintAnalysisPerComponent: Boolean,
+  private val aggregateReports: Boolean,
+) {
 
   companion object {
-    @Parameterized.Parameters(name = "runLintInProcess_{0}_lintAnalysisPerComponent_{1}")
+    @Parameterized.Parameters(name = "runLintInProcess_{0}_lintAnalysisPerComponent_{1}_aggregateReports_{2}")
     @JvmStatic
-    fun params() = listOf(arrayOf(true, true), arrayOf(true, false), arrayOf(false, false))
+    fun params() = withAndWithoutReportAggregation(listOf(arrayOf(true, true), arrayOf(true, false), arrayOf(false, false)))
   }
 
   @get:Rule val project = GradleTestProject.builder().fromTestProject("lintStandalone").create()
@@ -75,12 +79,12 @@ class LintStandaloneTest(private val runLintInProcess: Boolean, private val lint
   @Test
   fun checkStandaloneLintFailure() {
     TestFileUtils.appendToFile(project.buildFile, "\n\nlintOptions.error 'UseValueOf'\n\n")
-    getExecutor().expectFailure().run(":lint").apply {
+    // With lint report aggregation, :lint depends on both :lintJvm and :lintAggregatedJvm, and both fail.
+    getExecutor().withArguments(failingLintTasksArguments(aggregateReports)).expectFailure().run(":lint").apply {
       assertErrorContains("Lint found errors in the project; aborting build.")
-      assertTask(":lintJvm").failed()
-      assertTask(":lintReportJvm").didWork()
+      assertThat(failedTasks).containsExactlyElementsIn(lintTasks("Jvm", aggregateReports))
+      lintReportTasks("Jvm", aggregateReports).forEach { assertTask(it).didWork() }
     }
-    assertThat(project.buildResult.failedTasks).doesNotContain(":lintReportJvm")
   }
 
   /** Regression test for b/253219347 */
@@ -134,6 +138,11 @@ class LintStandaloneTest(private val runLintInProcess: Boolean, private val lint
     val lintReport = project.file("lint-results.txt")
     assertThat(lintReport).exists()
     assertThat(lintReport).doesNotContain("DuplicatePlatformClasses")
+    val aggregatedLintReport = project.file(LINT_STANDALONE_AGGREGATED_TEXT_REPORT_PATH)
+    if (aggregateReports) {
+      assertThat(aggregatedLintReport).exists()
+      assertThat(aggregatedLintReport).doesNotContain("DuplicatePlatformClasses")
+    }
 
     // We expect a DuplicatePlatformClasses issue for implementation dependency.
     TestFileUtils.appendToFile(
@@ -145,9 +154,15 @@ class LintStandaloneTest(private val runLintInProcess: Boolean, private val lint
       """
         .trimIndent(),
     )
-    getExecutor().expectFailure().run(":lint")
+    // With lint report aggregation, :lintAggregatedJvm also fails, and :lintJvm must still run to write lint-results.txt.
+    getExecutor().withArguments(failingLintTasksArguments(aggregateReports)).expectFailure().run(":lint").apply {
+      assertThat(failedTasks).containsExactlyElementsIn(lintTasks("Jvm", aggregateReports))
+    }
     assertThat(lintReport).exists()
     assertThat(lintReport).contains("DuplicatePlatformClasses")
+    if (aggregateReports) {
+      assertThat(aggregatedLintReport).contains("DuplicatePlatformClasses")
+    }
   }
 
   /** Regression test for b/330911660 */
@@ -173,4 +188,5 @@ class LintStandaloneTest(private val runLintInProcess: Boolean, private val lint
       .executor()
       .with(BooleanOption.RUN_LINT_IN_PROCESS, runLintInProcess)
       .with(BooleanOption.LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
 }

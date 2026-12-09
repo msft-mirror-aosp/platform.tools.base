@@ -58,8 +58,13 @@ class UpdateLintBaselineTest {
       androidApplication(":app") { android { namespace = "com.example.android.lint.kotlin.noissues" } }
     }
 
-  @Test
-  fun checkUpdateLintBaseline() {
+  @Test fun checkUpdateLintBaseline() = checkUpdateLintBaseline(aggregateReports = false)
+
+  /** Like [checkUpdateLintBaseline], but with lint report aggregation, which also changes how updateLintBaseline is configured. */
+  @Test fun checkUpdateLintBaselineWithReportAggregation() = checkUpdateLintBaseline(aggregateReports = true)
+
+  private fun checkUpdateLintBaseline(aggregateReports: Boolean) {
+    fun executor() = project.executor(aggregateReports)
     // This test runs updateLintBaseline in 7 scenarios:
     //   (1)  when there is no existing baseline,
     //   (2)  when there is already a correct existing baseline, and there are no changes since
@@ -74,7 +79,7 @@ class UpdateLintBaselineTest {
     // First test the case when there is no existing baseline.
     val baselineFile = project.build.androidApplication(":app").resolve("lint-baseline.xml").toFile()
     PathSubject.assertThat(baselineFile).doesNotExist()
-    project.build.executor.run(":app:updateLintBaseline").apply {
+    executor().run(":app:updateLintBaseline").apply {
       assertTask(":app:lintAnalyzeDebug").didWork()
       assertTask(":app:updateLintBaselineDebug").didWork()
     }
@@ -85,7 +90,7 @@ class UpdateLintBaselineTest {
     // Then test the case when there is already a correct existing baseline, and there are no
     // changes since the last run. updateLintBaseline should still do work because it is never
     // UP-TO-DATE.
-    project.build.executor.run(":app:updateLintBaseline").apply {
+    executor().run(":app:updateLintBaseline").apply {
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":app:updateLintBaselineDebug").didWork()
     }
@@ -94,10 +99,10 @@ class UpdateLintBaselineTest {
 
     // Then test the case when there is already a correct existing baseline, and there was a
     // clean since the last run.
-    project.build.executor.run("clean")
+    executor().run("clean")
     PathSubject.assertThat(baselineFile).exists()
     assertThat(baselineFile.readBytes()).isEqualTo(baselineFileContents)
-    project.build.executor.run(":app:updateLintBaseline").apply {
+    executor().run(":app:updateLintBaseline").apply {
       assertTask(":app:lintAnalyzeDebug").didWork()
       assertTask(":app:updateLintBaselineDebug").didWork()
     }
@@ -109,7 +114,7 @@ class UpdateLintBaselineTest {
     TestFileUtils.searchAndReplace(baselineFile, Version.ANDROID_GRADLE_PLUGIN_VERSION, "7.3.0")
     val previousVersionsBaselineFileContents = baselineFile.readBytes()
     assertThat(previousVersionsBaselineFileContents).isNotEqualTo(baselineFileContents)
-    project.build.executor.run(":app:updateLintBaseline").apply {
+    executor().run(":app:updateLintBaseline").apply {
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":app:updateLintBaselineDebug").didWork()
     }
@@ -119,7 +124,7 @@ class UpdateLintBaselineTest {
     // Then test the case when there is already an incorrect existing baseline.
     baselineFile.writeText("invalid")
     assertThat(baselineFile.readBytes()).isNotEqualTo(baselineFileContents)
-    project.build.executor.run(":app:updateLintBaseline").apply {
+    executor().run(":app:updateLintBaseline").apply {
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":app:updateLintBaselineDebug").didWork()
     }
@@ -127,10 +132,11 @@ class UpdateLintBaselineTest {
     assertThat(baselineFile.readBytes()).isEqualTo(baselineFileContents)
 
     // Then test the case when a user runs updateLintBaseline and lint at the same time.
-    project.build.executor.run("updateLintBaseline", "lint").apply {
+    executor().run("updateLintBaseline", "lint").apply {
       assertOutputDoesNotContain("Gradle detected a problem")
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":app:updateLintBaselineDebug").didWork()
+      lintReportTasks("Debug", aggregateReports, ":app").forEach { assertTask(it).didWork() }
     }
     PathSubject.assertThat(baselineFile).exists()
     assertThat(baselineFile.readBytes()).isEqualTo(baselineFileContents)
@@ -157,7 +163,7 @@ class UpdateLintBaselineTest {
       }
     }
 
-    project.build.executor.run(":app:updateLintBaseline").apply {
+    executor().run(":app:updateLintBaseline").apply {
       assertTask(":app:lintAnalyzeDebug").didWork()
       assertTask(":app:updateLintBaselineDebug").didWork()
       assertOutputContains(
@@ -180,8 +186,13 @@ class UpdateLintBaselineTest {
     PathSubject.assertThat(baselineFile).doesNotExist()
   }
 
-  @Test
-  fun testMissingBaselineIsEmptyBaseline() {
+  @Test fun testMissingBaselineIsEmptyBaseline() = testMissingBaselineIsEmptyBaseline(aggregateReports = false)
+
+  /** Like [testMissingBaselineIsEmptyBaseline], but also checks the aggregated report task. */
+  @Test fun testMissingBaselineIsEmptyBaselineWithReportAggregation() = testMissingBaselineIsEmptyBaseline(aggregateReports = true)
+
+  private fun testMissingBaselineIsEmptyBaseline(aggregateReports: Boolean) {
+    fun executor() = projectWithoutIssues.executor(aggregateReports)
     // Test that android.experimental.lint.missingBaselineIsEmptyBaseline has the desired
     // effects when running the updateLintBaseline and lint tasks.
     projectWithoutIssues.build.androidApplication(":app").reconfigure {
@@ -195,23 +206,24 @@ class UpdateLintBaselineTest {
     // file is written.
     val baselineFile = projectWithoutIssues.build.androidApplication(":app").resolve("lint-baseline.xml").toFile()
     PathSubject.assertThat(baselineFile).doesNotExist()
-    projectWithoutIssues.build.executor.run("updateLintBaseline")
+    executor().run("updateLintBaseline")
     PathSubject.assertThat(baselineFile).exists()
     PathSubject.assertThat(baselineFile).doesNotContain("</issue>")
 
     // Then run updateLinBaseline with the boolean flag and check that the baseline file is
     // deleted.
-    projectWithoutIssues.build.executor.with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true).run("updateLintBaseline")
+    executor().with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true).run("updateLintBaseline")
     PathSubject.assertThat(baselineFile).doesNotExist()
 
     // Then run lint twice with the boolean flag and check that the lint reporting task is
     // up-to-date the second time. Regression test for b/237813416.
-    projectWithoutIssues.build.executor.with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true).run("lint").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    val reportTasks = lintReportTasks("Debug", aggregateReports, ":app")
+    executor().with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true).run("lint").apply {
+      reportTasks.forEach { assertTask(it).didWork() }
     }
     PathSubject.assertThat(baselineFile).doesNotExist()
-    projectWithoutIssues.build.executor.with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true).run("lint").apply {
-      assertTask(":app:lintReportDebug").wasUpToDate()
+    executor().with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true).run("lint").apply {
+      reportTasks.forEach { assertTask(it).wasUpToDate() }
     }
 
     // Finally, run lint with the boolean flag and without a baseline file when there is an
@@ -225,13 +237,15 @@ class UpdateLintBaselineTest {
         disable -= "GradleDependency"
       }
     }
-    projectWithoutIssues.build.executor
+    // With lint report aggregation, both lintDebug and lintAggregatedDebug fail.
+    executor()
       .with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true)
+      .withArguments(failingLintTasksArguments(aggregateReports))
       .expectFailure()
       .run("lint")
       .apply {
         assertErrorContains("MissingApplicationIcon")
-        assertTask(":app:lintDebug").failed()
+        assertThat(failedTasks).containsExactlyElementsIn(lintTasks("Debug", aggregateReports, ":app"))
       }
   }
 
@@ -277,4 +291,7 @@ class UpdateLintBaselineTest {
     PathSubject.assertThat(defaultBaselineFile).exists()
     PathSubject.assertThat(defaultBaselineFile).contains("MissingApplicationIcon")
   }
+
+  /** Returns a new executor for each build, because executors are mutable. */
+  private fun GradleRule.executor(aggregateReports: Boolean) = build.executor.with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
 }

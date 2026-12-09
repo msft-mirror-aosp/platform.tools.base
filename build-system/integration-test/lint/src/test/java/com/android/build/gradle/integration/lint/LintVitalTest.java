@@ -23,6 +23,7 @@ import com.android.build.gradle.integration.common.fixture.GradleTestProject;
 import com.android.build.gradle.integration.common.fixture.TestVersions;
 import com.android.build.gradle.integration.common.fixture.app.HelloWorldApp;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
+import com.android.build.gradle.options.BooleanOption;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -77,15 +78,35 @@ public class LintVitalTest {
      */
     @Test
     public void runningLintSkipsLintVital() throws Exception {
+        runningLintSkipsLintVital(false);
+    }
+
+    /** Like {@link #runningLintSkipsLintVital()}, but with lint report aggregation. */
+    @Test
+    public void runningLintSkipsLintVitalWithReportAggregation() throws Exception {
+        runningLintSkipsLintVital(true);
+    }
+
+    private void runningLintSkipsLintVital(boolean aggregateReports) throws Exception {
+        // With lint report aggregation, lint depends on both lintDebug and lintAggregatedDebug, and
+        // both fail.
         GradleBuildResult result =
-                project.executor().expectFailure().run("lintVitalRelease", "lint");
+                project.executor()
+                        .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
+                        .withArguments(
+                                LintReportAggregationTestUtils.failingLintTasksArguments(
+                                        aggregateReports))
+                        .expectFailure()
+                        .run("lintVitalRelease", "lint");
         result.assertErrorContains("Lint found errors in the project; aborting build.");
         result.assertTask(":lintVitalRelease").wasSkipped();
 
         // We make this assertion to ensure that lint is actually run and runs as expected. Without
         // this, it's possible that we break the execution in some other way and the test still
         // passes.
-        result.assertTask(":lintDebug").failed();
+        assertThat(result.getFailedTasks())
+                .containsExactlyElementsIn(
+                        LintReportAggregationTestUtils.lintTasks("Debug", aggregateReports));
     }
 
     @Test
