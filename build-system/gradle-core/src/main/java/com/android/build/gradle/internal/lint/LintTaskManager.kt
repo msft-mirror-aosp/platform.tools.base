@@ -294,6 +294,11 @@ class LintTaskManager(
       }
     }
 
+    // No lint-vital tasks to disable, so there is no need to register a task graph listener.
+    if (variantLintTaskToLintVitalTask.isEmpty()) {
+      return
+    }
+
     val lintTaskPath = getTaskPath("lint")
 
     project.gradle.taskGraph.whenReady { taskGraph ->
