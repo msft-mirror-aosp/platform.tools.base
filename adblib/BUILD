@@ -60,6 +60,7 @@ maven_library(
     version = BUILD_VERSION,
     visibility = [
         "//tools/base/adb-proxy:__subpackages__",
+        "//tools/base/adblib:__subpackages__",
         "//tools/base/adblib-ddmlibcompatibility:__subpackages__",
         "//tools/base/adblib-tools:__subpackages__",
         "//tools/base/backup:__subpackages__",

@@ -1,0 +1,510 @@
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package android.adblib.conformance;
+
+option java_package = "com.android.adblib.conformance.proto";
+option java_outer_classname = "AdblibHarnessProto";
+option java_multiple_files = true;
+
+// Multiplexed request envelope sent from the conformance test runner to a
+// library harness (`kotlin_harness` or `rust_harness`) framed as
+// `[u32 little-endian length][serialized HarnessRequest]` over raw binary stdio.
+message HarnessRequest {
+  uint64 request_id = 1;
+  uint64 session_id = 2;
+
+  oneof op {
+    // Session & request lifecycle (10-19)
+    OpenSessionRequest open_session = 10;
+    UpdateSessionPortRequest update_session_port = 11;
+    CloseSessionRequest close_session = 12;
+    CancelRequest cancel = 13;
+
+    // AdbHostServices (20-49)
+    HostVersionRequest host_version = 20;
+    HostFeaturesRequest host_features = 21;
+    HostServerStatusRequest host_server_status = 22;
+    HostDevicesRequest host_devices = 23;
+    HostTrackDevicesRequest host_track_devices = 24;
+    HostKillRequest host_kill = 25;
+    HostMdnsCheckRequest host_mdns_check = 26;
+    HostMdnsServicesRequest host_mdns_services = 27;
+    HostTrackMdnsServicesRequest host_track_mdns_services = 28;
+    HostPairRequest host_pair = 29;
+    HostGetStateRequest host_get_state = 30;
+    HostGetSerialNoRequest host_get_serial_no = 31;
+    HostGetDevPathRequest host_get_dev_path = 32;
+    HostDeviceFeaturesRequest host_device_features = 33;
+    HostAvailableFeaturesRequest host_available_features = 34;
+    HostHasAvailableFeatureRequest host_has_available_feature = 35;
+    HostIsKnownDeviceRequest host_is_known_device = 36;
+    HostListForwardRequest host_list_forward = 37;
+    HostForwardRequest host_forward = 38;
+    HostKillForwardRequest host_kill_forward = 39;
+    HostKillForwardAllRequest host_kill_forward_all = 40;
+    HostConnectRequest host_connect = 41;
+    HostDisconnectRequest host_disconnect = 42;
+    HostWaitForRequest host_wait_for = 43;
+
+    // Reserved for Milestone C2:
+    // 50-79: AdbDeviceServices, Shell, ABB
+    // 80-99: AdbDeviceSyncServices
+    // 100-119: ActivityManager & PackageManager
+    // 120-139: ConnectedDevicesTracker & ConnectedDevice
+  }
+}
+
+// Event envelope emitted from a harness back to the conformance test runner.
+// Unary requests emit a single `ok` or `error` event.
+// Streaming requests emit 0..N `stream_item` events followed by `stream_end` or `error`.
+message HarnessEvent {
+  uint64 request_id = 1;
+
+  oneof payload {
+    OkResponse ok = 2;
+    HarnessError error = 3;
+    StreamItem stream_item = 4;
+    StreamEnd stream_end = 5;
+  }
+}
+
+message OkResponse {
+  oneof result {
+    EmptyResponse empty = 1;
+    OpenSessionResponse open_session = 2;
+    Int32Response int32_value = 3;
+    BoolResponse bool_value = 4;
+    StringResponse string_value = 5;
+    OptionalStringResponse optional_string = 6;
+    StringListResponse string_list = 7;
+
+    // AdbHostServices results (20-49)
+    ServerStatus server_status = 20;
+    DeviceList device_list = 21;
+    MdnsCheckResult mdns_check = 22;
+    MdnsServiceList mdns_service_list = 23;
+    PairResult pair_result = 24;
+    DeviceStateResponse device_state = 25;
+    ForwardSocketList forward_socket_list = 26;
+  }
+}
+
+message StreamItem {
+  oneof item {
+    DeviceList device_list = 1;
+    MdnsServices mdns_services = 2;
+  }
+}
+
+message StreamEnd {}
+
+// Structured, language-neutral error representation.
+// Conformance diffing compares `kind` and all structured domain fields strictly,
+// while `debug_message` is diagnostic-only (not diffed across languages).
+message HarnessError {
+  ErrorKind kind = 1;
+  string service = 2;
+  DeviceSelector device = 3;
+  string fail_message = 4;
+  string command = 5;
+  string error_output = 6;
+  bool is_command_not_supported = 7;
+  int32 exit_code = 8;
+  string debug_message = 9;
+}
+
+enum ErrorKind {
+  ERROR_KIND_UNSPECIFIED = 0;
+  ERROR_KIND_HOST_FAIL = 1;
+  ERROR_KIND_DEVICE_FAIL = 2;
+  ERROR_KIND_PROTOCOL = 3;
+  ERROR_KIND_TIMEOUT = 4;
+  ERROR_KIND_CANCELLED = 5;
+  ERROR_KIND_CLOSED_SESSION = 6;
+  ERROR_KIND_PROTO_DECODE = 7;
+  ERROR_KIND_INVALID_ARGUMENT = 8;
+  ERROR_KIND_ACTIVITY_MANAGER = 9;
+  ERROR_KIND_PACKAGE_MANAGER = 10;
+  ERROR_KIND_IO = 11;
+  ERROR_KIND_OTHER = 12;
+}
+
+// --- Primitive responses ---
+
+message EmptyResponse {}
+
+message Int32Response {
+  int32 value = 1;
+}
+
+message BoolResponse {
+  bool value = 1;
+}
+
+message StringResponse {
+  string value = 1;
+}
+
+message OptionalStringResponse {
+  optional string value = 1;
+}
+
+message StringListResponse {
+  repeated string values = 1;
+}
+
+// --- Session & lifecycle ---
+
+message OpenSessionRequest {
+  uint32 adb_port = 1;
+  // Optional socket connect timeout override (0 means library default).
+  uint64 connect_timeout_ms = 2;
+}
+
+message OpenSessionResponse {
+  uint64 session_id = 1;
+}
+
+message UpdateSessionPortRequest {
+  uint32 adb_port = 1;
+}
+
+message CloseSessionRequest {}
+
+message CancelRequest {
+  uint64 target_request_id = 1;
+}
+
+// --- Shared ADB value types ---
+
+message DeviceSelector {
+  oneof kind {
+    string serial_number = 1;
+    int64 transport_id = 2;
+    bool usb = 3;
+    bool local = 4;
+    bool any = 5;
+  }
+  bool with_transport_id = 6;
+}
+
+message SocketSpec {
+  oneof kind {
+    int32 tcp_port = 1;
+    string local_path = 2;
+    string local_abstract = 3;
+    string local_reserved = 4;
+    string local_filesystem = 5;
+    int32 jdwp_pid = 6;
+    VsockSpec vsock = 7;
+    int32 accept_fd = 8;
+    string service = 9;
+    string pass_through = 10;
+  }
+}
+
+message VsockSpec {
+  int32 cid = 1;
+  int32 port = 2;
+}
+
+enum DeviceInfoFormat {
+  DEVICE_INFO_FORMAT_UNSPECIFIED = 0;
+  DEVICE_INFO_FORMAT_SHORT = 1;
+  DEVICE_INFO_FORMAT_LONG = 2;
+  DEVICE_INFO_FORMAT_BINARY_PROTO = 3;
+}
+
+enum DeviceState {
+  DEVICE_STATE_UNSPECIFIED = 0;
+  DEVICE_STATE_ONLINE = 1;
+  DEVICE_STATE_OFFLINE = 2;
+  DEVICE_STATE_BOOTLOADER = 3;
+  DEVICE_STATE_HOST = 4;
+  DEVICE_STATE_RECOVERY = 5;
+  DEVICE_STATE_RESCUE = 6;
+  DEVICE_STATE_NO_PERMISSIONS = 7;
+  DEVICE_STATE_SIDELOAD = 8;
+  DEVICE_STATE_UNAUTHORIZED = 9;
+  DEVICE_STATE_AUTHORIZING = 10;
+  DEVICE_STATE_CONNECTING = 11;
+  DEVICE_STATE_UNKNOWN = 12;
+  DEVICE_STATE_FASTBOOTD = 13;
+  DEVICE_STATE_DETACHED = 14;
+  DEVICE_STATE_DISCONNECTED = 15;
+}
+
+enum DeviceConnectionType {
+  DEVICE_CONNECTION_TYPE_UNSPECIFIED = 0;
+  DEVICE_CONNECTION_TYPE_USB = 1;
+  DEVICE_CONNECTION_TYPE_SOCKET = 2;
+}
+
+message ErrorLine {
+  string message = 1;
+  int32 line_index = 2;
+  string raw_line_text = 3;
+}
+
+message DeviceInfo {
+  string serial_number = 1;
+  DeviceState device_state = 2;
+  optional string product = 3;
+  optional string model = 4;
+  optional string device = 5;
+  optional string transport_id = 6;
+  DeviceConnectionType connection_type = 7;
+  optional int64 negotiated_speed = 8;
+  optional int64 max_speed = 9;
+  map<string, string> additional_fields = 10;
+}
+
+message DeviceList {
+  repeated DeviceInfo entries = 1;
+  repeated ErrorLine errors = 2;
+}
+
+message DeviceStateResponse {
+  DeviceState state = 1;
+}
+
+enum UsbBackend {
+  USB_BACKEND_UNSPECIFIED = 0;
+  USB_BACKEND_UNKNOWN = 1;
+  USB_BACKEND_LIBUSB = 2;
+  USB_BACKEND_NATIVE = 3;
+  USB_BACKEND_USB_DISABLED = 4;
+  USB_BACKEND_LIBADBUSB = 5;
+}
+
+enum MdnsBackend {
+  MDNS_BACKEND_UNSPECIFIED = 0;
+  MDNS_BACKEND_UNKNOWN = 1;
+  MDNS_BACKEND_BONJOUR = 2;
+  MDNS_BACKEND_OPENSCREEN = 3;
+  MDNS_BACKEND_LIBADBMDNS = 4;
+  MDNS_BACKEND_MDNS_DISABLED = 5;
+}
+
+message ServerStatus {
+  UsbBackend usb_backend = 1;
+  bool usb_backend_forced = 2;
+  MdnsBackend mdns_backend = 3;
+  bool mdns_backend_forced = 4;
+  string version = 5;
+  string build = 6;
+  string absolute_log_path = 7;
+  string absolute_executable_path = 8;
+  string os = 9;
+  optional string trace_level = 10;
+  optional bool burst_mode = 11;
+  optional bool mdns_enabled = 12;
+  optional string keystore_path = 13;
+  optional string known_hosts_path = 14;
+}
+
+enum MdnsStatus {
+  MDNS_STATUS_UNSPECIFIED = 0;
+  MDNS_STATUS_ENABLED = 1;
+  MDNS_STATUS_DISABLED = 2;
+}
+
+message MdnsCheckResult {
+  MdnsStatus status = 1;
+  string raw_text = 2;
+}
+
+message MdnsServiceInfo {
+  string instance_name = 1;
+  string service_name = 2;
+  string device_address = 3;
+}
+
+message MdnsServiceList {
+  repeated MdnsServiceInfo entries = 1;
+  repeated ErrorLine errors = 2;
+}
+
+message ServiceInstanceName {
+  string instance = 1;
+  string service = 2;
+  string domain = 3;
+}
+
+message MdnsTrackServiceInfo {
+  ServiceInstanceName service_instance_name = 1;
+  string ipv4 = 2;
+  repeated string ipv6 = 3;
+  int32 port = 4;
+  optional string device_model = 5;
+  optional string build_version_sdk_full = 6;
+  optional string given_name = 7;
+  optional string serial = 8;
+  optional string mdns_service_version = 9;
+  optional string hostname = 10;
+}
+
+message MdnsTcpService {
+  MdnsTrackServiceInfo mdns_service = 1;
+}
+
+message MdnsTlsService {
+  MdnsTrackServiceInfo service = 1;
+  bool known_device = 2;
+}
+
+message MdnsPairingService {
+  MdnsTrackServiceInfo mdns_service = 1;
+}
+
+message MdnsServices {
+  repeated MdnsTcpService tcp_mdns_services = 1;
+  repeated MdnsTlsService tls_mdns_services = 2;
+  repeated MdnsPairingService pairing_mdns_services = 3;
+}
+
+message PairResult {
+  bool success = 1;
+  string raw_text = 2;
+  optional string device_address = 3;
+  optional string service_guid = 4;
+}
+
+message ForwardSocketInfo {
+  string device_serial = 1;
+  string local = 2;
+  string remote = 3;
+}
+
+message ForwardSocketList {
+  repeated ForwardSocketInfo entries = 1;
+  repeated ErrorLine errors = 2;
+}
+
+enum WaitForState {
+  WAIT_FOR_STATE_UNSPECIFIED = 0;
+  WAIT_FOR_STATE_ONLINE = 1;
+  WAIT_FOR_STATE_RECOVERY = 2;
+  WAIT_FOR_STATE_RESCUE = 3;
+  WAIT_FOR_STATE_SIDELOAD = 4;
+  WAIT_FOR_STATE_BOOTLOADER = 5;
+  WAIT_FOR_STATE_ANY = 6;
+  WAIT_FOR_STATE_DISCONNECT = 7;
+}
+
+enum WaitForTransport {
+  WAIT_FOR_TRANSPORT_UNSPECIFIED = 0;
+  WAIT_FOR_TRANSPORT_USB = 1;
+  WAIT_FOR_TRANSPORT_LOCAL = 2;
+  WAIT_FOR_TRANSPORT_ANY = 3;
+}
+
+// --- AdbHostServices requests ---
+
+message HostVersionRequest {}
+
+message HostFeaturesRequest {}
+
+message HostServerStatusRequest {}
+
+message HostDevicesRequest {
+  DeviceInfoFormat format = 1;
+}
+
+message HostTrackDevicesRequest {
+  DeviceInfoFormat format = 1;
+  // When set (> 0), stops collecting cleanly after receiving `max_items` snapshots.
+  optional uint32 max_items = 2;
+}
+
+message HostKillRequest {}
+
+message HostMdnsCheckRequest {}
+
+message HostMdnsServicesRequest {}
+
+message HostTrackMdnsServicesRequest {
+  // When set (> 0), stops collecting cleanly after receiving `max_items` snapshots.
+  optional uint32 max_items = 1;
+}
+
+message HostPairRequest {
+  string device_address = 1;
+  string pairing_code = 2;
+}
+
+message HostGetStateRequest {
+  DeviceSelector device = 1;
+}
+
+message HostGetSerialNoRequest {
+  DeviceSelector device = 1;
+  bool force_round_trip = 2;
+}
+
+message HostGetDevPathRequest {
+  DeviceSelector device = 1;
+}
+
+message HostDeviceFeaturesRequest {
+  DeviceSelector device = 1;
+}
+
+message HostAvailableFeaturesRequest {
+  DeviceSelector device = 1;
+}
+
+message HostHasAvailableFeatureRequest {
+  DeviceSelector device = 1;
+  string feature = 2;
+}
+
+message HostIsKnownDeviceRequest {
+  string serial_number = 1;
+}
+
+message HostListForwardRequest {}
+
+message HostForwardRequest {
+  DeviceSelector device = 1;
+  SocketSpec local = 2;
+  SocketSpec remote = 3;
+  bool rebind = 4;
+}
+
+message HostKillForwardRequest {
+  DeviceSelector device = 1;
+  SocketSpec local = 2;
+}
+
+message HostKillForwardAllRequest {
+  DeviceSelector device = 1;
+}
+
+message HostConnectRequest {
+  string device_address = 1;
+}
+
+message HostDisconnectRequest {
+  string device_address = 1;
+}
+
+message HostWaitForRequest {
+  DeviceSelector device = 1;
+  WaitForState state = 2;
+  WaitForTransport transport = 3;
+}

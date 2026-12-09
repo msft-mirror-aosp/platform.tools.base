@@ -1,0 +1,108 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@com_google_protobuf//rust:defs.bzl", "rust_proto_library")
+load("@rules_java//java:defs.bzl", "java_binary")
+load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
+load("//tools/base/bazel:proto.bzl", "java_proto_library")
+
+proto_library(
+    name = "harness_proto",
+    srcs = ["proto/harness.proto"],
+    visibility = ["//visibility:public"],
+)
+
+java_proto_library(
+    # buildifier: disable=java_proto_library-naming
+    name = "harness_java_proto",
+    srcs = ["proto/harness.proto"],
+    visibility = ["//visibility:public"],
+)
+
+rust_proto_library(
+    name = "harness_rust_proto",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":harness_proto"],
+)
+
+kotlin_library(
+    name = "kotlin_harness_lib",
+    testonly = True,
+    srcs = ["src/com/android/adblib/conformance/harness/KotlinHarnessMain.kt"],
+    lint_enabled = False,
+    deps = [
+        ":harness_java_proto",
+        "//tools/base/adblib",
+        "//tools/base/fakeadbserver/daemon:framing",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+        "@maven//:org.jetbrains.kotlinx.kotlinx-coroutines-core",
+    ],
+)
+
+java_binary(
+    name = "kotlin_harness",
+    testonly = True,
+    main_class = "com.android.adblib.conformance.harness.KotlinHarnessMain",
+    visibility = ["//visibility:public"],
+    runtime_deps = [":kotlin_harness_lib"],
+)
+
+kotlin_library(
+    name = "conformance_support",
+    testonly = True,
+    srcs = glob(["src/com/android/adblib/conformance/support/*.kt"]),
+    lint_enabled = False,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":harness_java_proto",
+        "//tools/base/fakeadbserver/daemon:daemon_client",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/fakeadbserver/daemon:framing",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+        "@rules_java//java/runfiles",
+    ],
+)
+
+kotlin_test(
+    name = "conformance_support_test",
+    size = "small",
+    srcs = ["test/com/android/adblib/conformance/ConformanceSupportTest.kt"],
+    jvm_flags = ["-Dtest.suite.jar=conformance_support_test.jar"],
+    lint_enabled = False,
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":conformance_support",
+        ":harness_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
+
+kotlin_test(
+    name = "host_services_test",
+    size = "medium",
+    srcs = ["test/com/android/adblib/conformance/HostServicesConformanceTest.kt"],
+    data = [
+        ":kotlin_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=host_services_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_harness)",
+        "-Dadblib.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":conformance_support",
+        ":harness_java_proto",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
