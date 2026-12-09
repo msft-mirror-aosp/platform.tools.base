@@ -18,15 +18,18 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt;
-use std::io;
+use std::io::{self, Read, Write};
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use crate::channel::CancelHandle;
 use crate::device_services::DeviceProperties;
 use crate::error::{AdbError, Result};
+use crate::protocol::sync::{RemoteFileMode, SYNC_DATA_MAX, SendV2Options, SyncFileTime};
 use crate::session::AdbSession;
 use crate::shell::{ShellCommand, ShellLineIter};
+use crate::sync::{AdbDeviceSyncServices, SyncProgress};
 use crate::types::{
     AmCapabilitiesResult, DeviceInfo, DeviceSelector, DeviceState, ReverseSocketList,
     ShellTextOutput, SocketSpec,
@@ -585,6 +588,11 @@ impl ConnectedDevice {
     pub fn package_manager(&self) -> PackageManager<'_> {
         PackageManager { device: self }
     }
+
+    /// Returns the [`FileSystemManager`] facade for file transfers on this device.
+    pub fn file_system(&self) -> FileSystemManager<'_> {
+        FileSystemManager { device: self }
+    }
 }
 
 /// Blocking iterator yielding [`DeviceInfo`] state transitions for a [`ConnectedDevice`].
@@ -1018,6 +1026,142 @@ fn wait_until_service_ready(
                 check_output.stdout
             ))));
         }
+    }
+}
+
+/// File transfer facade on [`ConnectedDevice`], mirroring Kotlin's `FileSystemManager`.
+pub struct FileSystemManager<'a> {
+    device: &'a ConnectedDevice,
+}
+
+impl FileSystemManager<'_> {
+    /// Opens an [`AdbDeviceSyncServices`] session on this device for running one or more file
+    /// operations inside `f`, followed by orderly shutdown and close.
+    pub fn with_sync_services<R>(
+        &self,
+        f: impl FnOnce(&mut AdbDeviceSyncServices) -> Result<R>,
+    ) -> Result<R> {
+        self.device.session().device().with_sync_services(&self.device.selector(), f)
+    }
+
+    /// Copies the contents of `source` to `remote_file_path` using `SEND` (v1).
+    pub fn send_file(
+        &self,
+        source: &mut dyn Read,
+        remote_file_path: &str,
+        remote_file_mode: RemoteFileMode,
+        remote_file_time: Option<SyncFileTime>,
+        progress: Option<&mut dyn SyncProgress>,
+        buffer_size: usize,
+    ) -> Result<()> {
+        self.device.session().device().sync_send(
+            &self.device.selector(),
+            source,
+            remote_file_path,
+            remote_file_mode,
+            remote_file_time,
+            progress,
+            buffer_size,
+        )
+    }
+
+    /// Copies the local file at `source_path` to `remote_file_path` using `SEND` (v1).
+    pub fn send_path(
+        &self,
+        source_path: &Path,
+        remote_file_path: &str,
+        remote_file_mode: RemoteFileMode,
+        remote_file_time: Option<SyncFileTime>,
+        progress: Option<&mut dyn SyncProgress>,
+    ) -> Result<()> {
+        self.device.session().device().sync_send_file(
+            &self.device.selector(),
+            source_path,
+            remote_file_path,
+            remote_file_mode,
+            remote_file_time,
+            progress,
+            SYNC_DATA_MAX,
+        )
+    }
+
+    /// Copies the contents of `source` to `remote_file_path` using `SND2` (v2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn send_file_v2(
+        &self,
+        source: &mut dyn Read,
+        remote_file_path: &str,
+        remote_file_mode: RemoteFileMode,
+        remote_file_time: Option<SyncFileTime>,
+        progress: Option<&mut dyn SyncProgress>,
+        buffer_size: usize,
+        options: SendV2Options,
+    ) -> Result<()> {
+        self.device.session().device().sync_send_v2(
+            &self.device.selector(),
+            source,
+            remote_file_path,
+            remote_file_mode,
+            remote_file_time,
+            progress,
+            buffer_size,
+            options,
+        )
+    }
+
+    /// Copies the local file at `source_path` to `remote_file_path` using `SND2` (v2).
+    pub fn send_path_v2(
+        &self,
+        source_path: &Path,
+        remote_file_path: &str,
+        remote_file_mode: RemoteFileMode,
+        remote_file_time: Option<SyncFileTime>,
+        progress: Option<&mut dyn SyncProgress>,
+        options: SendV2Options,
+    ) -> Result<()> {
+        self.device.session().device().sync_send_v2_file(
+            &self.device.selector(),
+            source_path,
+            remote_file_path,
+            remote_file_mode,
+            remote_file_time,
+            progress,
+            SYNC_DATA_MAX,
+            options,
+        )
+    }
+
+    /// Copies `remote_file_path` from this device into `destination`.
+    pub fn receive_file(
+        &self,
+        remote_file_path: &str,
+        destination: &mut dyn Write,
+        progress: Option<&mut dyn SyncProgress>,
+        buffer_size: usize,
+    ) -> Result<()> {
+        self.device.session().device().sync_recv(
+            &self.device.selector(),
+            remote_file_path,
+            destination,
+            progress,
+            buffer_size,
+        )
+    }
+
+    /// Copies `remote_file_path` from this device to the local file at `destination_path`.
+    pub fn receive_path(
+        &self,
+        remote_file_path: &str,
+        destination_path: &Path,
+        progress: Option<&mut dyn SyncProgress>,
+    ) -> Result<()> {
+        self.device.session().device().sync_recv_file(
+            &self.device.selector(),
+            remote_file_path,
+            destination_path,
+            progress,
+            SYNC_DATA_MAX,
+        )
     }
 }
 

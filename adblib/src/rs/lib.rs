@@ -29,6 +29,7 @@ pub mod protocol;
 pub mod server_controller;
 pub mod session;
 pub mod shell;
+pub mod sync;
 pub mod types;
 
 pub use activity_manager::AdbActivityManagerServices;
@@ -38,8 +39,8 @@ pub use channel::{
 };
 pub use config::{AdbConfig, DEFAULT_BUFFER_SIZE};
 pub use connected_device::{
-    ActivityManager, ConnectedDevice, DeviceCache, DeviceInfoIter, PackageManager,
-    ReverseForwardManager, ShellManager,
+    ActivityManager, ConnectedDevice, DeviceCache, DeviceInfoIter, FileSystemManager,
+    PackageManager, ReverseForwardManager, ShellManager,
 };
 pub use connected_devices_tracker::{
     ConnectedDeviceList, ConnectedDeviceListIter, ConnectedDevicesTracker, DeviceInfoTrackerIter,
@@ -49,6 +50,11 @@ pub use device_services::{AdbDeviceServices, AppProcessTrackerIter, DeviceProper
 pub use error::{AdbError, Result, is_command_not_supported_output};
 pub use host_services::{AdbHostServices, DeviceTrackerIter, MdnsServicesTrackerIter};
 pub use package_manager::AdbPackageManagerServices;
+pub use protocol::sync::{
+    DirectoryEntry, DirectoryEntryV2, FileStat, FileStatV2, ListOptions, ListV2Options,
+    REMOTE_PATH_MAX_LENGTH, RemoteFileMode, SYNC_DATA_MAX, SendV2Compression, SendV2Options,
+    StatV2Options, SyncFileTime,
+};
 pub use server_controller::{
     AdbServerConfiguration, AdbServerController, AdbServerStartup,
     ChannelProviderWithServerStartup, DEFAULT_ADB_HOST_PORT, DefaultAdbServerStartup,
@@ -62,6 +68,7 @@ pub use shell::{
     ShellV2ExecParams, TextShellCollector, TextShellV2Collector, V2ToLegacyAdapter,
     escape_device_file_name, escape_device_path,
 };
+pub use sync::{AdbDeviceSyncServices, SyncProgress};
 pub use types::{
     AbbProtocol, AmCapabilitiesResult, AmVmInfo, AppProcessEntry, DeviceAddress,
     DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceProperty, DeviceSelector,
@@ -961,6 +968,315 @@ mod tests {
         drop(tracker);
         drop(sub);
         drop(session);
+
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn remote_file_mode_parsing_formatting_and_predicates() {
+        assert_eq!(RemoteFileMode::DEFAULT.mode_bits(), 0o644);
+        assert_eq!(RemoteFileMode::DEFAULT.posix_string(), "rw-r--r--");
+        assert_eq!(RemoteFileMode::DEFAULT.file_type_prefix(), '?');
+
+        let reg = RemoteFileMode::from_mode_bits(RemoteFileMode::S_IFREG | 0o755);
+        assert!(reg.is_regular_file());
+        assert!(!reg.is_directory());
+        assert!(!reg.is_symbolic_link());
+        assert_eq!(reg.file_type_prefix(), '-');
+        assert_eq!(reg.posix_string(), "rwxr-xr-x");
+        assert_eq!(reg.long_format_string(), "-rwxr-xr-x");
+        assert_eq!(reg.to_string(), "RemoteFileMode(\"-rwxr-xr-x\")");
+
+        let dir = RemoteFileMode::from_mode_bits(
+            RemoteFileMode::S_IFDIR
+                | RemoteFileMode::S_ISVTX
+                | RemoteFileMode::S_ISUID
+                | RemoteFileMode::S_ISGID
+                | 0o777,
+        );
+        assert!(dir.is_directory());
+        assert!(dir.has_sticky_bit());
+        assert!(dir.has_set_user_id_bit());
+        assert!(dir.has_set_group_id_bit());
+        assert_eq!(dir.long_format_string(), "drwxrwxrwx");
+
+        assert_eq!(
+            RemoteFileMode::from_mode_bits(RemoteFileMode::S_IFLNK | 0o777).file_type_prefix(),
+            'l'
+        );
+        assert_eq!(RemoteFileMode::from_mode_bits(RemoteFileMode::S_IFBLK).file_type_prefix(), 'b');
+        assert_eq!(RemoteFileMode::from_mode_bits(RemoteFileMode::S_IFCHR).file_type_prefix(), 'c');
+        assert_eq!(RemoteFileMode::from_mode_bits(RemoteFileMode::S_IFIFO).file_type_prefix(), 'p');
+        assert_eq!(
+            RemoteFileMode::from_mode_bits(RemoteFileMode::S_IFSOCK).file_type_prefix(),
+            's'
+        );
+
+        let parsed = RemoteFileMode::from_posix_string("rwxr-x---").unwrap();
+        assert_eq!(parsed.mode_bits(), 0o750);
+        assert_eq!(parsed.posix_string(), "rwxr-x---");
+
+        assert!(matches!(
+            RemoteFileMode::from_posix_string("rwxr-x--"),
+            Err(AdbError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            RemoteFileMode::from_posix_string("xxxxxxxxx"),
+            Err(AdbError::InvalidArgument(_))
+        ));
+
+        // Missing path returns None.
+        assert!(
+            RemoteFileMode::from_path(std::path::Path::new("/nonexistent/adblib/rust/test/path"))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn sync_protocol_codecs_and_validation() {
+        use crate::protocol::sync::{
+            DATA_HEADER_SIZE, SEND_V2_FLAG_LZ4, SYNC_ID_SEND, encode_data_header,
+            encode_done_request, encode_send_v2_request, encode_sync_request, parse_stat_payload,
+            parse_stat_v2_payload, validate_remote_path, validate_send_buffer_size,
+        };
+
+        let req = encode_sync_request(SYNC_ID_SEND, "/data/a,420").unwrap();
+        assert_eq!(&req[0..4], b"SEND");
+        assert_eq!(u32::from_le_bytes(req[4..8].try_into().unwrap()), 11);
+        assert_eq!(&req[8..], b"/data/a,420");
+
+        let v2 = encode_send_v2_request("/data/a", 0o100644, SEND_V2_FLAG_LZ4).unwrap();
+        assert_eq!(&v2[0..4], b"SND2");
+        assert_eq!(u32::from_le_bytes(v2[4..8].try_into().unwrap()), 7);
+        assert_eq!(&v2[8..15], b"/data/a");
+        assert_eq!(&v2[15..19], b"SND2");
+        assert_eq!(i32::from_le_bytes(v2[19..23].try_into().unwrap()), 0o100644);
+        assert_eq!(u32::from_le_bytes(v2[23..27].try_into().unwrap()), 2);
+
+        let data_hdr = encode_data_header(1234).unwrap();
+        assert_eq!(&data_hdr[0..4], b"DATA");
+        assert_eq!(u32::from_le_bytes(data_hdr[4..8].try_into().unwrap()), 1234);
+
+        let done = encode_done_request(1_700_000_000);
+        assert_eq!(&done[0..4], b"DONE");
+        assert_eq!(i32::from_le_bytes(done[4..8].try_into().unwrap()), 1_700_000_000);
+
+        // STAT v1: zero -> is_error, non-zero -> parsed.
+        let zero_stat = parse_stat_payload(&[0u8; 12]);
+        assert!(zero_stat.is_error());
+
+        let mut stat_bytes = [0u8; 12];
+        stat_bytes[0..4].copy_from_slice(&(RemoteFileMode::S_IFREG | 0o644).to_le_bytes());
+        stat_bytes[4..8].copy_from_slice(&4096_i32.to_le_bytes());
+        stat_bytes[8..12].copy_from_slice(&1_700_000_000_i32.to_le_bytes());
+        let stat = parse_stat_payload(&stat_bytes);
+        assert!(!stat.is_error());
+        assert_eq!(stat.size, 4096);
+        assert_eq!(stat.last_modified.epoch_secs, 1_700_000_000);
+        let fallback_v2 = stat.to_file_stat_v2();
+        assert_eq!(fallback_v2.errno, 0);
+        assert_eq!(fallback_v2.size, 4096);
+        assert_eq!(fallback_v2.last_modified_time.epoch_secs, 1_700_000_000);
+        assert_eq!(fallback_v2.last_access_time, SyncFileTime::ZERO);
+
+        // STA2 v2: all fields + timespec (seconds + nanos).
+        let mut sta2 = [0u8; 68];
+        sta2[0..4].copy_from_slice(&0_i32.to_le_bytes()); // errno
+        sta2[4..12].copy_from_slice(&11_i64.to_le_bytes()); // dev
+        sta2[12..20].copy_from_slice(&22_i64.to_le_bytes()); // inode
+        sta2[20..24].copy_from_slice(&(RemoteFileMode::S_IFREG | 0o600).to_le_bytes()); // mode
+        sta2[24..28].copy_from_slice(&2_i32.to_le_bytes()); // nlink
+        sta2[28..32].copy_from_slice(&2000_i32.to_le_bytes()); // uid
+        sta2[32..36].copy_from_slice(&2000_i32.to_le_bytes()); // gid
+        sta2[36..44].copy_from_slice(&9_999_999_999_i64.to_le_bytes()); // size (> 4GB)
+        sta2[44..48].copy_from_slice(&1_700_000_001_i32.to_le_bytes()); // atime sec
+        sta2[48..52].copy_from_slice(&250_000_000_i32.to_le_bytes()); // atime nsec
+        sta2[52..56].copy_from_slice(&1_700_000_002_i32.to_le_bytes()); // mtime sec
+        sta2[56..60].copy_from_slice(&0_i32.to_le_bytes()); // mtime nsec
+        sta2[60..64].copy_from_slice(&1_700_000_003_i32.to_le_bytes()); // ctime sec
+        sta2[64..68].copy_from_slice(&500_000_000_i32.to_le_bytes()); // ctime nsec
+        let v2_stat = parse_stat_v2_payload(&sta2);
+        assert!(!v2_stat.is_error());
+        assert_eq!(v2_stat.dev, 11);
+        assert_eq!(v2_stat.inode, 22);
+        assert_eq!(v2_stat.mode.posix_string(), "rw-------");
+        assert_eq!(v2_stat.nlink, 2);
+        assert_eq!(v2_stat.uid, 2000);
+        assert_eq!(v2_stat.gid, 2000);
+        assert_eq!(v2_stat.size, 9_999_999_999);
+        assert_eq!(v2_stat.last_access_time.epoch_secs, 1_700_000_001);
+        assert_eq!(v2_stat.last_access_time.nanos, 250_000_000);
+        assert_eq!(v2_stat.last_modified_time.epoch_secs, 1_700_000_002);
+        assert_eq!(v2_stat.creation_time.epoch_secs, 1_700_000_003);
+        assert_eq!(v2_stat.creation_time.nanos, 500_000_000);
+
+        assert!(FileStatV2::DEFAULT_ENOENT.is_error());
+        assert_eq!(FileStatV2::DEFAULT_ENOENT.errno, 2);
+
+        // Path & buffer size validation.
+        assert!(validate_remote_path(&"a".repeat(REMOTE_PATH_MAX_LENGTH)).is_ok());
+        assert!(matches!(
+            validate_remote_path(&"a".repeat(REMOTE_PATH_MAX_LENGTH + 1)),
+            Err(AdbError::InvalidArgument(_))
+        ));
+        // Supplementary plane char counts as 2 UTF-16 code units (matching Kotlin String.length).
+        assert!(matches!(
+            validate_remote_path(&format!("{}\u{1F600}", "a".repeat(REMOTE_PATH_MAX_LENGTH - 1))),
+            Err(AdbError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            validate_send_buffer_size(DATA_HEADER_SIZE),
+            Err(AdbError::InvalidArgument(_))
+        ));
+        assert!(validate_send_buffer_size(DATA_HEADER_SIZE + 1).is_ok());
+    }
+
+    #[test]
+    fn lz4_sync_frame_empty_and_multiblock_round_trip() {
+        use std::io::Read as _;
+
+        use lz4_flex::frame::{FrameDecoder, FrameEncoder};
+
+        use crate::protocol::sync::lz4_sync_frame_info;
+
+        // Empty input MUST emit the exact 11-byte LZ4 frame (7-byte header + 4-byte EndMark):
+        // magic=04 22 4D 18, FLG=0x60 (v01, B.Indep=1, no checksums/size), BD=0x40 (64KB), HC=0x82.
+        let encoder = FrameEncoder::with_frame_info(lz4_sync_frame_info(), Vec::new());
+        let empty_frame = encoder.finish().unwrap();
+        assert_eq!(
+            empty_frame,
+            vec![0x04, 0x22, 0x4D, 0x18, 0x60, 0x40, 0x82, 0x00, 0x00, 0x00, 0x00]
+        );
+        let mut decoded_empty = Vec::new();
+        FrameDecoder::new(empty_frame.as_slice()).read_to_end(&mut decoded_empty).unwrap();
+        assert!(decoded_empty.is_empty());
+
+        // Multi-block payload (> 128 KiB, mixing compressible and pseudo-random segments).
+        let mut payload = Vec::with_capacity(200_000);
+        for i in 0..200_000u32 {
+            let b = if (i / 4096) % 2 == 0 {
+                b'A' + (i % 4) as u8
+            } else {
+                ((i.wrapping_mul(2_654_435_761)) >> 24) as u8
+            };
+            payload.push(b);
+        }
+        let mut enc = FrameEncoder::with_frame_info(lz4_sync_frame_info(), Vec::new());
+        enc.write_all(&payload).unwrap();
+        let compressed = enc.finish().unwrap();
+        assert_eq!(&compressed[0..7], &[0x04, 0x22, 0x4D, 0x18, 0x60, 0x40, 0x82]);
+        assert!(compressed.len() < payload.len());
+        let mut decoded = Vec::new();
+        FrameDecoder::new(compressed.as_slice()).read_to_end(&mut decoded).unwrap();
+        assert_eq!(decoded, payload);
+    }
+
+    #[test]
+    fn sync_progress_ordering_closed_handle_and_unexpected_shutdown_data() {
+        use std::io::{Cursor, Read as _};
+
+        struct EventLog(Vec<String>);
+        impl SyncProgress for EventLog {
+            fn transfer_started(&mut self, remote_path: &str) {
+                self.0.push(format!("start:{remote_path}"));
+            }
+            fn transfer_progress(&mut self, remote_path: &str, total_bytes_so_far: u64) {
+                self.0.push(format!("progress:{remote_path}:{total_bytes_so_far}"));
+            }
+            fn transfer_done(&mut self, remote_path: &str, total_bytes: u64) {
+                self.0.push(format!("done:{remote_path}:{total_bytes}"));
+            }
+        }
+
+        fn read_adb_req(stream: &mut TcpStream) -> String {
+            let mut len_buf = [0u8; 4];
+            stream.read_exact(&mut len_buf).unwrap();
+            let len = usize::from_str_radix(std::str::from_utf8(&len_buf).unwrap(), 16).unwrap();
+            let mut body = vec![0u8; len];
+            stream.read_exact(&mut body).unwrap();
+            String::from_utf8(body).unwrap()
+        }
+
+        let listener =
+            TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert_eq!(read_adb_req(&mut s), "host:transport:emu-1");
+            s.write_all(b"OKAY").unwrap();
+            assert_eq!(read_adb_req(&mut s), "sync:");
+            s.write_all(b"OKAY").unwrap();
+
+            // Read SEND header + DATA chunks + DONE, then respond FAIL to prove transfer_done
+            // fires right after DONE (before FAIL is read).
+            let mut hdr = [0u8; 8];
+            s.read_exact(&mut hdr).unwrap();
+            assert_eq!(&hdr[0..4], b"SEND");
+            let path_len = u32::from_le_bytes(hdr[4..8].try_into().unwrap()) as usize;
+            let mut path_buf = vec![0u8; path_len];
+            s.read_exact(&mut path_buf).unwrap();
+
+            let mut received = Vec::new();
+            loop {
+                s.read_exact(&mut hdr).unwrap();
+                if &hdr[0..4] == b"DATA" {
+                    let n = u32::from_le_bytes(hdr[4..8].try_into().unwrap()) as usize;
+                    let mut chunk = vec![0u8; n];
+                    s.read_exact(&mut chunk).unwrap();
+                    received.extend_from_slice(&chunk);
+                } else {
+                    assert_eq!(&hdr[0..4], b"DONE");
+                    assert_eq!(i32::from_le_bytes(hdr[4..8].try_into().unwrap()), 1_700_000_000);
+                    break;
+                }
+            }
+            assert_eq!(received, b"hello world");
+            let msg = b"disk full";
+            s.write_all(b"FAIL").unwrap();
+            s.write_all(&(msg.len() as u32).to_le_bytes()).unwrap();
+            s.write_all(msg).unwrap();
+
+            // Next request is QUIT: send unexpected trailing bytes so shutdown() returns Protocol.
+            s.read_exact(&mut hdr).unwrap();
+            assert_eq!(&hdr[0..4], b"QUIT");
+            s.write_all(b"EXTRA").unwrap();
+        });
+
+        let cfg =
+            AdbConfig { override_utc_now_epoch_secs: Some(1_700_000_000), ..AdbConfig::default() };
+        let session = AdbSession::connect_localhost_with_config(port, cfg);
+        let mut sync = session.device().sync(&DeviceSelector::from_serial_number("emu-1")).unwrap();
+
+        let mut log = EventLog(Vec::new());
+        let mut src = Cursor::new(b"hello world".as_slice());
+        // buffer_size = 14 -> max payload = 6 bytes -> two DATA chunks (6 + 5).
+        let err = sync
+            .send(&mut src, "/data/tmp/a", RemoteFileMode::DEFAULT, None, Some(&mut log), 14)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            AdbError::DeviceFail { ref service, ref message, .. }
+            if service == "sync-send('/data/tmp/a')" && message == "disk full"
+        ));
+        assert_eq!(
+            log.0,
+            vec![
+                "start:/data/tmp/a",
+                "progress:/data/tmp/a:6",
+                "progress:/data/tmp/a:11",
+                "done:/data/tmp/a:11",
+            ]
+        );
+
+        // Orderly shutdown detects unexpected peer bytes as AdbError::Protocol.
+        assert!(matches!(sync.shutdown(), Err(AdbError::Protocol(_))));
+
+        // Once closed, all operations fail with AdbError::Io.
+        sync.close();
+        assert!(sync.is_closed());
+        assert!(matches!(sync.stat("/data/tmp/a"), Err(AdbError::Io(_))));
+        assert!(matches!(sync.shutdown(), Err(AdbError::Io(_))));
 
         server.join().unwrap();
     }

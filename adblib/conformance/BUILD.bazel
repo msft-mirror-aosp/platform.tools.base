@@ -87,6 +87,7 @@ kotlin_test(
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
@@ -118,6 +119,7 @@ kotlin_test(
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
@@ -150,6 +152,7 @@ kotlin_test(
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
@@ -182,6 +185,7 @@ kotlin_test(
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
@@ -214,6 +218,7 @@ kotlin_test(
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
@@ -246,6 +251,7 @@ kotlin_test(
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
@@ -264,18 +270,21 @@ kotlin_test(
     srcs = ["test/com/android/adblib/conformance/SyncConformanceTest.kt"],
     data = [
         ":kotlin_harness",
+        ":rust_harness",
         "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
     ],
     jvm_flags = [
         "-Dtest.suite.jar=sync_test.jar",
         "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
         "-Dadblib.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_harness)",
-        "-Dadblib.conformance.impls=KOTLIN",
+        "-Dadblib.conformance.rust_harness.rlocation=$(rlocationpath :rust_harness)",
+        "-Dadblib.conformance.impls=KOTLIN,RUST",
     ],
     lint_enabled = False,
     tags = [
         "ci:studio-mac",
         "ci:studio-mac-arm",
+        "cpu:1",
     ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [

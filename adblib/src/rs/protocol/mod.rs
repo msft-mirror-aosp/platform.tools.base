@@ -21,6 +21,7 @@ pub mod forward;
 pub mod mdns;
 pub mod reverse;
 pub mod shell_v2;
+pub mod sync;
 
 use crate::error::{AdbError, Result};
 

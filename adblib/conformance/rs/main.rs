@@ -20,22 +20,26 @@
 #![forbid(unsafe_code)]
 
 use std::collections::{BTreeMap, HashMap};
+use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Cursor, Read, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use adblib::{
-    AdbConfig, AdbError, AdbSession, AmCapabilitiesResult, AppProcessEntry, BytesShellCollector,
-    BytesShellV2Collector, CancelHandle, ConnectedDevice, ConnectedDeviceList, DeviceAddress,
-    DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceProperty, DeviceSelector,
-    DeviceSelectorKind, DeviceState, ForwardSocketList, LegacyExecParams, LocalHostChannelProvider,
-    MdnsBackend, MdnsCheckResult, MdnsServiceList, MdnsServices, MdnsStatus, MdnsTrackServiceInfo,
-    PairResult, ReverseSocketList, RootResult, ServerStatus, ShellLineEvent, ShellOptions,
-    ShellOutput, ShellProtocol, ShellTerminalType, ShellV2ExecParams, SocketSpec, StateFlowStatus,
-    StateFlowStatusKind, TrackedDeviceList, UsbBackend, WaitForState, WaitForTransport,
-    is_command_not_supported_output,
+    AdbConfig, AdbDeviceSyncServices, AdbError, AdbSession, AmCapabilitiesResult, AppProcessEntry,
+    BytesShellCollector, BytesShellV2Collector, CancelHandle, ConnectedDevice, ConnectedDeviceList,
+    DeviceAddress, DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceProperty,
+    DeviceSelector, DeviceSelectorKind, DeviceState, DirectoryEntry, DirectoryEntryV2, FileStat,
+    FileStatV2, ForwardSocketList, LegacyExecParams, ListOptions, ListV2Options,
+    LocalHostChannelProvider, MdnsBackend, MdnsCheckResult, MdnsServiceList, MdnsServices,
+    MdnsStatus, MdnsTrackServiceInfo, PairResult, RemoteFileMode, ReverseSocketList, RootResult,
+    SYNC_DATA_MAX, SendV2Compression, SendV2Options, ServerStatus, ShellLineEvent, ShellOptions,
+    ShellOutput, ShellProtocol, ShellTerminalType, ShellV2ExecParams, SocketSpec, StatV2Options,
+    StateFlowStatus, StateFlowStatusKind, SyncFileTime, SyncProgress, TrackedDeviceList,
+    UsbBackend, WaitForState, WaitForTransport, is_command_not_supported_output,
 };
 use harness_rust_proto::{
     AbbProtocolChoice, AmCapabilitiesResult as ProtoAmCapabilitiesResult,
@@ -47,23 +51,26 @@ use harness_rust_proto::{
     DeviceInfoFormat as ProtoDeviceInfoFormat, DeviceList as ProtoDeviceList,
     DeviceProperty as ProtoDeviceProperty, DevicePropertyList as ProtoDevicePropertyList,
     DeviceSelector as ProtoDeviceSelector, DeviceState as ProtoDeviceState, DeviceStateResponse,
-    EmptyResponse, ErrorKind, ErrorLine as ProtoErrorLine,
-    ForwardSocketInfo as ProtoForwardSocketInfo, ForwardSocketList as ProtoForwardSocketList,
-    HarnessError, HarnessEvent, HarnessRequest, Int32Response, MdnsBackend as ProtoMdnsBackend,
-    MdnsCheckResult as ProtoMdnsCheckResult, MdnsPairingService as ProtoMdnsPairingService,
-    MdnsServiceInfo as ProtoMdnsServiceInfo, MdnsServiceList as ProtoMdnsServiceList,
-    MdnsServices as ProtoMdnsServices, MdnsStatus as ProtoMdnsStatus,
-    MdnsTcpService as ProtoMdnsTcpService, MdnsTlsService as ProtoMdnsTlsService,
-    MdnsTrackServiceInfo as ProtoMdnsTrackServiceInfo, OkResponse, OpenSessionResponse,
-    OptionalStringResponse, PairResult as ProtoPairResult,
+    DirectoryEntry as ProtoDirectoryEntry, DirectoryEntryList as ProtoDirectoryEntryList,
+    DirectoryEntryV2 as ProtoDirectoryEntryV2, DirectoryEntryV2List as ProtoDirectoryEntryV2List,
+    EmptyResponse, ErrorKind, ErrorLine as ProtoErrorLine, FileStat as ProtoFileStat,
+    FileStatV2 as ProtoFileStatV2, ForwardSocketInfo as ProtoForwardSocketInfo,
+    ForwardSocketList as ProtoForwardSocketList, HarnessError, HarnessEvent, HarnessRequest,
+    Int32Response, MdnsBackend as ProtoMdnsBackend, MdnsCheckResult as ProtoMdnsCheckResult,
+    MdnsPairingService as ProtoMdnsPairingService, MdnsServiceInfo as ProtoMdnsServiceInfo,
+    MdnsServiceList as ProtoMdnsServiceList, MdnsServices as ProtoMdnsServices,
+    MdnsStatus as ProtoMdnsStatus, MdnsTcpService as ProtoMdnsTcpService,
+    MdnsTlsService as ProtoMdnsTlsService, MdnsTrackServiceInfo as ProtoMdnsTrackServiceInfo,
+    OkResponse, OpenSessionResponse, OptionalStringResponse, PairResult as ProtoPairResult,
     ReverseSocketInfo as ProtoReverseSocketInfo, ReverseSocketList as ProtoReverseSocketList,
-    RootResult as ProtoRootResult, ServerStatus as ProtoServerStatus,
-    ServiceInstanceName as ProtoServiceInstanceName, ShellCommandResult as ProtoShellCommandResult,
-    ShellLineEvent as ProtoShellLineEvent, ShellOptions as ProtoShellOptions,
-    ShellOutput as ProtoShellOutput, ShellProtocolChoice,
+    RootResult as ProtoRootResult, SendV2Compression as ProtoSendV2Compression,
+    ServerStatus as ProtoServerStatus, ServiceInstanceName as ProtoServiceInstanceName,
+    ShellCommandResult as ProtoShellCommandResult, ShellLineEvent as ProtoShellLineEvent,
+    ShellOptions as ProtoShellOptions, ShellOutput as ProtoShellOutput, ShellProtocolChoice,
     ShellTerminalType as ProtoShellTerminalType, SocketSpec as ProtoSocketSpec,
     StateFlowStatusKind as ProtoStateFlowStatusKind, StreamEnd, StreamItem, StringListResponse,
-    StringMapResponse, StringResponse, TrackedDeviceListSnapshot, TrackerSnapshot,
+    StringMapResponse, StringResponse, SyncHandleResponse, SyncProgressSummary, SyncRecvResult,
+    SyncStatResult, SyncTransferResult, TrackedDeviceListSnapshot, TrackerSnapshot,
     UsbBackend as ProtoUsbBackend, WaitForState as ProtoWaitForState,
     WaitForTransport as ProtoWaitForTransport, device_selector, harness_request, socket_spec,
 };
@@ -71,11 +78,15 @@ use protobuf::prelude::*;
 
 const MAX_FRAME_LEN: usize = 128 * 1024 * 1024;
 
+type SyncSessionEntry = (CancelHandle, Arc<Mutex<AdbDeviceSyncServices>>);
+
 struct SessionHandle {
     session: AdbSession,
     port: Arc<AtomicU16>,
     next_device_handle_id: AtomicU64,
     connected_devices: Mutex<HashMap<u64, ConnectedDevice>>,
+    next_sync_handle_id: AtomicU64,
+    sync_sessions: Mutex<HashMap<u64, SyncSessionEntry>>,
 }
 
 impl SessionHandle {
@@ -90,6 +101,48 @@ impl SessionHandle {
                     "Unknown connected device handle_id: {handle_id}"
                 ))
             })
+    }
+
+    fn require_sync_session(
+        &self,
+        sync_handle_id: u64,
+    ) -> Result<Arc<Mutex<AdbDeviceSyncServices>>, AdbError> {
+        self.sync_sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&sync_handle_id)
+            .map(|(_, s)| Arc::clone(s))
+            .ok_or_else(|| {
+                AdbError::InvalidArgument(format!("Unknown sync_handle_id: {sync_handle_id}"))
+            })
+    }
+
+    fn remove_sync_session(
+        &self,
+        sync_handle_id: u64,
+    ) -> Result<Arc<Mutex<AdbDeviceSyncServices>>, AdbError> {
+        self.sync_sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&sync_handle_id)
+            .map(|(_, s)| s)
+            .ok_or_else(|| {
+                AdbError::InvalidArgument(format!("Unknown sync_handle_id: {sync_handle_id}"))
+            })
+    }
+
+    fn close_all_sync_sessions(&self) {
+        let sessions: Vec<(CancelHandle, Arc<Mutex<AdbDeviceSyncServices>>)> = {
+            let mut guard = self.sync_sessions.lock().unwrap_or_else(|p| p.into_inner());
+            guard.drain().map(|(_, entry)| entry).collect()
+        };
+        // Cancel every sync session before locking its mutex so blocked I/O cannot deadlock dispatch.
+        for (c, _) in &sessions {
+            c.cancel();
+        }
+        for (_, s) in sessions {
+            s.lock().unwrap_or_else(|p| p.into_inner()).close();
+        }
     }
 }
 
@@ -185,6 +238,7 @@ impl HarnessState {
             guard.drain().map(|(_, s)| s).collect()
         };
         for s in sessions {
+            s.close_all_sync_sessions();
             s.session.close();
         }
     }
@@ -301,6 +355,8 @@ fn dispatch(state: Arc<HarnessState>, request: HarnessRequest) {
                     port,
                     next_device_handle_id: AtomicU64::new(1),
                     connected_devices: Mutex::new(HashMap::new()),
+                    next_sync_handle_id: AtomicU64::new(1),
+                    sync_sessions: Mutex::new(HashMap::new()),
                 }),
             );
 
@@ -363,6 +419,7 @@ fn dispatch(state: Arc<HarnessState>, request: HarnessRequest) {
                 }
             };
             if let Some(h) = handle {
+                h.close_all_sync_sessions();
                 h.session.close();
             }
             if !keep_handle {
@@ -1311,6 +1368,363 @@ fn execute_operation(state: &HarnessState, request: HarnessRequest, cancel: Canc
                 ))),
             })
         }
+        harness_request::OpOneof::SyncOpen(req) => {
+            proto_device_selector(req.device()).and_then(|device| {
+                let sync_cancel = cancel.clone();
+                let sync = handle.session.device().sync_with_cancel(&device, cancel)?;
+                let sync_id = handle.next_sync_handle_id.fetch_add(1, Ordering::Relaxed);
+                handle
+                    .sync_sessions
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(sync_id, (sync_cancel, Arc::new(Mutex::new(sync))));
+                let mut r = SyncHandleResponse::new();
+                r.set_sync_handle_id(sync_id);
+                let mut ok = OkResponse::new();
+                ok.set_sync_handle(r);
+                Ok(ok)
+            })
+        }
+        harness_request::OpOneof::SyncShutdown(req) => {
+            let sync = if req.keep_closed_handle() {
+                handle.require_sync_session(req.sync_handle_id())
+            } else {
+                handle.remove_sync_session(req.sync_handle_id())
+            };
+            sync.and_then(|sync_arc| {
+                let mut guard = sync_arc.lock().unwrap_or_else(|p| p.into_inner());
+                let res = guard.shutdown();
+                guard.close();
+                res.map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::SyncSend(req) => {
+            let mode = RemoteFileMode::from_mode_bits(req.remote_file_mode_bits());
+            let file_time =
+                req.remote_file_time_epoch_secs_opt().map(SyncFileTime::from_epoch_secs);
+            let buffer_size =
+                if req.buffer_size() > 0 { req.buffer_size() as usize } else { SYNC_DATA_MAX };
+            let remote_path = proto_str(req.remote_file_path());
+            let mut progress = req.record_progress().then(RecordingSyncProgress::new);
+            let res = if req.sync_handle_id() > 0 {
+                handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                    let mut sync = sync_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    let prog_ref = progress.as_mut().map(|p| p as &mut dyn SyncProgress);
+                    if let Some(local_path) = req.local_file_path_opt() {
+                        let path_str = proto_str(local_path);
+                        let mut file = File::open(Path::new(&path_str))?;
+                        sync.send(&mut file, &remote_path, mode, file_time, prog_ref, buffer_size)
+                    } else {
+                        let mut cursor = Cursor::new(req.data());
+                        sync.send(&mut cursor, &remote_path, mode, file_time, prog_ref, buffer_size)
+                    }
+                })
+            } else {
+                proto_device_selector(req.device()).and_then(|device| {
+                    let prog_ref = progress.as_mut().map(|p| p as &mut dyn SyncProgress);
+                    if let Some(local_path) = req.local_file_path_opt() {
+                        let path_str = proto_str(local_path);
+                        handle.session.device().sync_send_file_with_cancel(
+                            &device,
+                            Path::new(&path_str),
+                            &remote_path,
+                            mode,
+                            file_time,
+                            prog_ref,
+                            buffer_size,
+                            cancel,
+                        )
+                    } else {
+                        let mut cursor = Cursor::new(req.data());
+                        handle.session.device().sync_send_with_cancel(
+                            &device,
+                            &mut cursor,
+                            &remote_path,
+                            mode,
+                            file_time,
+                            prog_ref,
+                            buffer_size,
+                            cancel,
+                        )
+                    }
+                })
+            };
+            res.map(|()| {
+                let mut r = SyncTransferResult::new();
+                if let Some(p) = progress {
+                    r.set_progress(p.to_proto());
+                }
+                let mut ok = OkResponse::new();
+                ok.set_sync_transfer(r);
+                ok
+            })
+        }
+        harness_request::OpOneof::SyncSendV2(req) => {
+            let mode = RemoteFileMode::from_mode_bits(req.remote_file_mode_bits());
+            let file_time =
+                req.remote_file_time_epoch_secs_opt().map(SyncFileTime::from_epoch_secs);
+            let buffer_size =
+                if req.buffer_size() > 0 { req.buffer_size() as usize } else { SYNC_DATA_MAX };
+            let remote_path = proto_str(req.remote_file_path());
+            let compression = match req.compression() {
+                ProtoSendV2Compression::None => SendV2Compression::None,
+                ProtoSendV2Compression::Lz4 => SendV2Compression::Lz4,
+                _ => SendV2Compression::Auto,
+            };
+            let options = SendV2Options {
+                compression,
+                fallback_to_send_v1: req.fallback_to_send_v1_opt().unwrap_or(true),
+            };
+            let mut progress = req.record_progress().then(RecordingSyncProgress::new);
+            let res = if req.sync_handle_id() > 0 {
+                handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                    let mut sync = sync_arc.lock().unwrap_or_else(|p| p.into_inner());
+                    let prog_ref = progress.as_mut().map(|p| p as &mut dyn SyncProgress);
+                    if let Some(local_path) = req.local_file_path_opt() {
+                        let path_str = proto_str(local_path);
+                        let mut file = File::open(Path::new(&path_str))?;
+                        sync.send_v2(
+                            &mut file,
+                            &remote_path,
+                            mode,
+                            file_time,
+                            prog_ref,
+                            buffer_size,
+                            options,
+                        )
+                    } else {
+                        let mut cursor = Cursor::new(req.data());
+                        sync.send_v2(
+                            &mut cursor,
+                            &remote_path,
+                            mode,
+                            file_time,
+                            prog_ref,
+                            buffer_size,
+                            options,
+                        )
+                    }
+                })
+            } else {
+                proto_device_selector(req.device()).and_then(|device| {
+                    let prog_ref = progress.as_mut().map(|p| p as &mut dyn SyncProgress);
+                    if let Some(local_path) = req.local_file_path_opt() {
+                        let path_str = proto_str(local_path);
+                        handle.session.device().sync_send_v2_file_with_cancel(
+                            &device,
+                            Path::new(&path_str),
+                            &remote_path,
+                            mode,
+                            file_time,
+                            prog_ref,
+                            buffer_size,
+                            options,
+                            cancel,
+                        )
+                    } else {
+                        let mut cursor = Cursor::new(req.data());
+                        handle.session.device().sync_send_v2_with_cancel(
+                            &device,
+                            &mut cursor,
+                            &remote_path,
+                            mode,
+                            file_time,
+                            prog_ref,
+                            buffer_size,
+                            options,
+                            cancel,
+                        )
+                    }
+                })
+            };
+            res.map(|()| {
+                let mut r = SyncTransferResult::new();
+                if let Some(p) = progress {
+                    r.set_progress(p.to_proto());
+                }
+                let mut ok = OkResponse::new();
+                ok.set_sync_transfer(r);
+                ok
+            })
+        }
+        harness_request::OpOneof::SyncRecv(req) => {
+            let buffer_size =
+                if req.buffer_size() > 0 { req.buffer_size() as usize } else { SYNC_DATA_MAX };
+            let remote_path = proto_str(req.remote_file_path());
+            let mut progress = req.record_progress().then(RecordingSyncProgress::new);
+            let mut data_out: Option<Vec<u8>> = None;
+            let res = if let Some(local_path) = req.local_file_path_opt() {
+                let path_str = proto_str(local_path);
+                let prog_ref = progress.as_mut().map(|p| p as &mut dyn SyncProgress);
+                if req.sync_handle_id() > 0 {
+                    handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                        let mut sync = sync_arc.lock().unwrap_or_else(|p| p.into_inner());
+                        let mut file = File::create(Path::new(&path_str))?;
+                        sync.recv(&remote_path, &mut file, prog_ref, buffer_size)
+                    })
+                } else {
+                    proto_device_selector(req.device()).and_then(|device| {
+                        handle.session.device().sync_recv_file_with_cancel(
+                            &device,
+                            &remote_path,
+                            Path::new(&path_str),
+                            prog_ref,
+                            buffer_size,
+                            cancel,
+                        )
+                    })
+                }
+            } else {
+                let mut buf = Vec::new();
+                let prog_ref = progress.as_mut().map(|p| p as &mut dyn SyncProgress);
+                let r = if req.sync_handle_id() > 0 {
+                    handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                        let mut sync = sync_arc.lock().unwrap_or_else(|p| p.into_inner());
+                        sync.recv(&remote_path, &mut buf, prog_ref, buffer_size)
+                    })
+                } else {
+                    proto_device_selector(req.device()).and_then(|device| {
+                        handle.session.device().sync_recv_with_cancel(
+                            &device,
+                            &remote_path,
+                            &mut buf,
+                            prog_ref,
+                            buffer_size,
+                            cancel,
+                        )
+                    })
+                };
+                if r.is_ok() {
+                    data_out = Some(buf);
+                }
+                r
+            };
+            res.map(|()| {
+                let mut r = SyncRecvResult::new();
+                if let Some(bytes) = data_out {
+                    r.set_data(bytes.as_slice());
+                }
+                if let Some(p) = progress {
+                    r.set_progress(p.to_proto());
+                }
+                let mut ok = OkResponse::new();
+                ok.set_sync_recv(r);
+                ok
+            })
+        }
+        harness_request::OpOneof::SyncStat(req) => {
+            let remote_path = proto_str(req.remote_file_path());
+            let stat = if req.sync_handle_id() > 0 {
+                handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                    sync_arc.lock().unwrap_or_else(|p| p.into_inner()).stat(&remote_path)
+                })
+            } else {
+                proto_device_selector(req.device()).and_then(|device| {
+                    handle.session.device().sync_stat_with_cancel(&device, &remote_path, cancel)
+                })
+            };
+            stat.map(|opt| {
+                let mut r = SyncStatResult::new();
+                if let Some(s) = opt {
+                    r.set_stat(file_stat_to_proto(&s));
+                }
+                let mut ok = OkResponse::new();
+                ok.set_sync_stat(r);
+                ok
+            })
+        }
+        harness_request::OpOneof::SyncStatV2(req) => {
+            let remote_path = proto_str(req.remote_file_path());
+            let options = StatV2Options {
+                fallback_to_stat_v1: req.fallback_to_stat_v1_opt().unwrap_or(true),
+            };
+            let stat = if req.sync_handle_id() > 0 {
+                handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                    sync_arc
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .stat_v2(&remote_path, options)
+                })
+            } else {
+                proto_device_selector(req.device()).and_then(|device| {
+                    handle.session.device().sync_stat_v2_with_cancel(
+                        &device,
+                        &remote_path,
+                        options,
+                        cancel,
+                    )
+                })
+            };
+            stat.map(|s| {
+                let mut ok = OkResponse::new();
+                ok.set_sync_stat_v2(file_stat_v2_to_proto(&s));
+                ok
+            })
+        }
+        harness_request::OpOneof::SyncList(req) => {
+            let remote_path = proto_str(req.remote_file_path());
+            let options =
+                ListOptions { skip_dot_entries: req.skip_dot_entries_opt().unwrap_or(true) };
+            let entries = if req.sync_handle_id() > 0 {
+                handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                    sync_arc.lock().unwrap_or_else(|p| p.into_inner()).list(&remote_path, options)
+                })
+            } else {
+                proto_device_selector(req.device()).and_then(|device| {
+                    handle.session.device().sync_list_with_cancel(
+                        &device,
+                        &remote_path,
+                        options,
+                        cancel,
+                    )
+                })
+            };
+            entries.map(|list| {
+                let mut r = ProtoDirectoryEntryList::new();
+                for entry in &list {
+                    let p = directory_entry_to_proto(entry);
+                    r.entries_mut().push(p.as_view());
+                }
+                let mut ok = OkResponse::new();
+                ok.set_sync_list(r);
+                ok
+            })
+        }
+        harness_request::OpOneof::SyncListV2(req) => {
+            let remote_path = proto_str(req.remote_file_path());
+            let options = ListV2Options {
+                skip_dot_entries: req.skip_dot_entries_opt().unwrap_or(true),
+                skip_error_entries: req.skip_error_entries_opt().unwrap_or(true),
+                fallback_to_list_v1: req.fallback_to_list_v1_opt().unwrap_or(true),
+            };
+            let entries = if req.sync_handle_id() > 0 {
+                handle.require_sync_session(req.sync_handle_id()).and_then(|sync_arc| {
+                    sync_arc
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .list_v2(&remote_path, options)
+                })
+            } else {
+                proto_device_selector(req.device()).and_then(|device| {
+                    handle.session.device().sync_list_v2_with_cancel(
+                        &device,
+                        &remote_path,
+                        options,
+                        cancel,
+                    )
+                })
+            };
+            entries.map(|list| {
+                let mut r = ProtoDirectoryEntryV2List::new();
+                for entry in &list {
+                    let p = directory_entry_v2_to_proto(entry);
+                    r.entries_mut().push(p.as_view());
+                }
+                let mut ok = OkResponse::new();
+                ok.set_sync_list_v2(r);
+                ok
+            })
+        }
         other => {
             let mut err = HarnessError::new();
             err.set_kind(ErrorKind::Other);
@@ -1930,4 +2344,103 @@ fn tracked_device_list_to_proto(tracked: &TrackedDeviceList) -> TrackedDeviceLis
     out.set_has_error(tracked.flow_status.current_error.is_some());
     out.set_connection_id(tracked.connection_id);
     out
+}
+
+fn file_stat_to_proto(stat: &FileStat) -> ProtoFileStat {
+    let mut out = ProtoFileStat::new();
+    out.set_mode_bits(stat.remote_file_mode.mode_bits());
+    let posix = stat.remote_file_mode.posix_string();
+    out.set_posix_string(posix.as_str());
+    out.set_size(stat.size);
+    out.set_last_modified_epoch_secs(stat.last_modified.epoch_secs);
+    out
+}
+
+fn file_stat_v2_to_proto(stat: &FileStatV2) -> ProtoFileStatV2 {
+    let mut out = ProtoFileStatV2::new();
+    out.set_errno(stat.errno);
+    out.set_mode_bits(stat.mode.mode_bits());
+    let posix = stat.mode.posix_string();
+    out.set_posix_string(posix.as_str());
+    out.set_size(stat.size);
+    out.set_last_modified_epoch_secs(stat.last_modified_time.epoch_secs);
+    out.set_last_access_epoch_secs(stat.last_access_time.epoch_secs);
+    out.set_creation_epoch_secs(stat.creation_time.epoch_secs);
+    out.set_dev(stat.dev);
+    out.set_inode(stat.inode);
+    out.set_nlink(stat.nlink);
+    out.set_uid(stat.uid);
+    out.set_gid(stat.gid);
+    out
+}
+
+fn directory_entry_to_proto(entry: &DirectoryEntry) -> ProtoDirectoryEntry {
+    let mut out = ProtoDirectoryEntry::new();
+    out.set_file_name(entry.file_name.as_str());
+    out.set_file_stat(file_stat_to_proto(&entry.file_stat));
+    out
+}
+
+fn directory_entry_v2_to_proto(entry: &DirectoryEntryV2) -> ProtoDirectoryEntryV2 {
+    let mut out = ProtoDirectoryEntryV2::new();
+    out.set_file_name(entry.file_name.as_str());
+    out.set_file_stat(file_stat_v2_to_proto(&entry.file_stat));
+    out
+}
+
+struct RecordingSyncProgress {
+    started: bool,
+    started_path: String,
+    has_progress: bool,
+    progress_monotonic: bool,
+    last_progress_bytes: i64,
+    done: bool,
+    done_total_bytes: i64,
+}
+
+impl RecordingSyncProgress {
+    fn new() -> Self {
+        Self {
+            started: false,
+            started_path: String::new(),
+            has_progress: false,
+            progress_monotonic: true,
+            last_progress_bytes: 0,
+            done: false,
+            done_total_bytes: 0,
+        }
+    }
+
+    fn to_proto(&self) -> SyncProgressSummary {
+        let mut out = SyncProgressSummary::new();
+        out.set_started(self.started);
+        out.set_started_path(self.started_path.as_str());
+        out.set_has_progress(self.has_progress);
+        out.set_progress_monotonic(self.progress_monotonic);
+        out.set_last_progress_bytes(self.last_progress_bytes);
+        out.set_done(self.done);
+        out.set_done_total_bytes(self.done_total_bytes);
+        out
+    }
+}
+
+impl SyncProgress for RecordingSyncProgress {
+    fn transfer_started(&mut self, remote_path: &str) {
+        self.started = true;
+        self.started_path = remote_path.to_string();
+    }
+
+    fn transfer_progress(&mut self, _remote_path: &str, total_bytes_so_far: u64) {
+        let bytes = total_bytes_so_far as i64;
+        if self.has_progress && bytes < self.last_progress_bytes {
+            self.progress_monotonic = false;
+        }
+        self.has_progress = true;
+        self.last_progress_bytes = bytes;
+    }
+
+    fn transfer_done(&mut self, _remote_path: &str, total_bytes: u64) {
+        self.done = true;
+        self.done_total_bytes = total_bytes as i64;
+    }
 }
