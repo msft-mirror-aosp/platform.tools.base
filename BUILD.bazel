@@ -2,6 +2,11 @@ load("@rules_java//java:defs.bzl", "java_binary")
 load("//tools/base/bazel:maven.bzl", "maven_repository")
 load("//tools/base/common:kotlin_version.bzl", "KGP_VERSION_USED_TO_COMPILE_AGP", "KOTLIN_VERSION_AGP_COMPILES_AGAINST")
 
+exports_files(
+    ["rustfmt.toml"],
+    visibility = ["//visibility:public"],
+)
+
 # This Maven repository contains artifacts that are built by Bazel, but also needed by
 # AGP build. The AGP build uses this repo so that it does not have to rebuild the same
 # artifacts again.
