@@ -1,3 +1,4 @@
+load("@rules_java//java:defs.bzl", "java_test")
 load("//tools/base/bazel:bazel.bzl", "iml_module")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 load("//tools/base/bazel:maven.bzl", "maven_library")
@@ -140,4 +141,39 @@ java_proto_library(
         "proto/process_inventory_server.proto",
     ],
     visibility = ["//visibility:public"],
+)
+
+kotlin_library(
+    name = "adblib.tools.daemon.test_support",
+    testonly = True,
+    srcs = glob(["test/daemon_src/**/*.kt"]),
+    lint_enabled = False,
+    deps = [
+        ":adblib.tools.tests.testlib",
+        "//tools/base/adblib:adblib.daemon.test_support",
+        "//tools/base/adblib:adblib.tests.testlib",
+        "@maven//:junit.junit",
+    ],
+)
+
+# Runs the in-scope Bucket A adblib-tools tests out-of-process against fakeadbserver_daemon.
+java_test(
+    name = "adblib.tools.daemon.tests",
+    size = "small",
+    data = ["//tools/base/fakeadbserver/daemon:fakeadbserver_daemon"],
+    jvm_flags = [
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.fakeadb.controller.factory=com.android.adblib.testingutils.daemon.DaemonFakeAdbControllerFactory",
+    ],
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.adblib.tools.daemon.AdblibToolsDaemonTestSuite",
+    runtime_deps = [
+        ":adblib.tools.daemon.test_support",
+        ":adblib.tools.tests.testlib",
+        "//tools/base/adblib:adblib.daemon.test_support",
+    ],
 )

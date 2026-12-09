@@ -21,18 +21,17 @@ import com.android.adblib.impl.channels.AdbOutputStreamChannel
 import com.android.adblib.testingutils.AnyExceptionOfMatcher.Companion.anyExceptionOf
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
 import com.android.adblib.testingutils.CoroutineTestUtils.yieldUntil
-import com.android.adblib.testingutils.FakeAdbServerProvider
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbController
+import com.android.adblib.testingutils.FakeAdbControllerRule
+import com.android.adblib.testingutils.FakeDeviceController
 import com.android.adblib.testingutils.TimeWaitSocketsThrottler
 import com.android.adblib.testingutils.asAdbInputChannel
 import com.android.adblib.testingutils.setTestLoggerMinLevel
 import com.android.adblib.utils.AdbProtocolUtils
 import com.android.adblib.utils.ResizableBuffer
 import com.android.adblib.utils.launchCancellable
-import com.android.fakeadbserver.ClientState
 import com.android.fakeadbserver.DeviceFileState
 import com.android.fakeadbserver.DeviceState
-import com.android.fakeadbserver.ProfileableProcessState
 import com.android.sdklib.AndroidApiLevel
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -82,7 +81,7 @@ class AdbDeviceServicesTest {
 
   @JvmField @Rule var exceptionRule: ExpectedException = ExpectedException.none()
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   private val fakeAdb
     get() = fakeAdbRule.fakeAdb
@@ -2395,7 +2394,7 @@ class AdbDeviceServicesTest {
   fun testRootIfAlreadyRoot(): Unit = runBlockingWithTimeout {
     // Prepare
     val fakeDevice = addFakeDevice(fakeAdb)
-    fakeAdb.fakeAdbServer.restartDeviceAsync(fakeDevice) { it.copy(isRoot = true) }.await()
+    fakeDevice.restart(isRoot = true)
     val deviceSelector = DeviceSelector.fromSerialNumber(fakeDevice.deviceId)
 
     // Act
@@ -2411,7 +2410,7 @@ class AdbDeviceServicesTest {
     // Prepare
     val fakeDevice = addFakeDevice(fakeAdb)
     val deviceSelector = DeviceSelector.fromSerialNumber(fakeDevice.deviceId)
-    fakeAdb.fakeAdbServer.restartDeviceAsync(fakeDevice) { it.copy(isRoot = true) }.await()
+    fakeDevice.restart(isRoot = true)
 
     // Act
     val status = deviceServices.unRoot(deviceSelector)
@@ -2450,7 +2449,7 @@ class AdbDeviceServicesTest {
     Assert.assertTrue(status.status.startsWith("restarting"))
     Assert.assertEquals(status.rawStatus, status.status + '\n')
 
-    val deviceState = fakeAdb.fakeAdbServer.deviceListCopy.get().first { it.deviceId == fakeDevice.deviceId }
+    val deviceState = fakeAdb.device(fakeDevice.deviceId)
     Assert.assertEquals(DeviceState.DeviceStatus.ONLINE, deviceState.deviceStatus)
     Assert.assertTrue(deviceState.isRoot)
   }
@@ -2460,7 +2459,7 @@ class AdbDeviceServicesTest {
     // Prepare
     val fakeDevice = addFakeDevice(fakeAdb)
     val deviceSelector = DeviceSelector.fromSerialNumber(fakeDevice.deviceId)
-    fakeAdb.fakeAdbServer.restartDeviceAsync(fakeDevice) { it.copy(isRoot = true) }.await()
+    fakeDevice.restart(isRoot = true)
 
     // Act
     val status = deviceServices.unRootAndWait(deviceSelector)
@@ -2470,7 +2469,7 @@ class AdbDeviceServicesTest {
     Assert.assertTrue(status.status.startsWith("restarting"))
     Assert.assertEquals(status.rawStatus, status.status + '\n')
 
-    val deviceState = fakeAdb.fakeAdbServer.deviceListCopy.get().first { it.deviceId == fakeDevice.deviceId }
+    val deviceState = fakeAdb.device(fakeDevice.deviceId)
     Assert.assertEquals(DeviceState.DeviceStatus.ONLINE, deviceState.deviceStatus)
     Assert.assertFalse(deviceState.isRoot)
   }
@@ -2972,18 +2971,18 @@ class AdbDeviceServicesTest {
     return result
   }
 
-  private fun addFakeDevice(fakeAdb: FakeAdbServerProvider, sdk: Int = 30): DeviceState {
+  private fun addFakeDevice(fakeAdb: FakeAdbController, sdk: Int = 30): FakeDeviceController {
     val fakeDevice = fakeAdb.connectDevice("1234", "test1", "test2", "model", AndroidApiLevel(sdk), DeviceState.HostConnectionType.USB)
     fakeDevice.deviceStatus = DeviceState.DeviceStatus.ONLINE
     return fakeDevice
   }
 
-  private fun addClient(fakeDevice: DeviceState, pid: Int): ClientState {
-    return fakeDevice.startClient(pid, userId = pid * 2, processName = "package-$pid", packageName = "app-$pid", isWaiting = true)
+  private fun addClient(fakeDevice: FakeDeviceController, pid: Int) {
+    fakeDevice.startClient(pid, userId = pid * 2, processName = "package-$pid", packageName = "app-$pid", isWaiting = true)
   }
 
-  private fun addProfileableProcess(fakeDevice: DeviceState, pid: Int): ProfileableProcessState {
-    return fakeDevice.startProfileableProcess(
+  private fun addProfileableProcess(fakeDevice: FakeDeviceController, pid: Int) {
+    fakeDevice.startProfileableProcess(
       pid,
       architecture = "x86",
       userId = pid * 2,

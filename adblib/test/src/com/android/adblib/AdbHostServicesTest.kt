@@ -19,11 +19,11 @@ import com.android.adblib.AdbHostServices.DeviceInfoFormat.LONG_FORMAT
 import com.android.adblib.AdbHostServices.DeviceInfoFormat.SHORT_FORMAT
 import com.android.adblib.DeviceState.ONLINE
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbController
+import com.android.adblib.testingutils.FakeAdbControllerRule
 import com.android.fakeadbserver.DeviceState
 import com.android.fakeadbserver.MdnsService
 import com.android.fakeadbserver.ServiceType
-import com.android.fakeadbserver.hostcommandhandlers.FaultyVersionCommandHandler
 import com.android.sdklib.AndroidApiLevel
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -47,7 +47,7 @@ val SOCKET_CONNECT_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(2)
 
 class AdbHostServicesTest {
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   private val fakeAdb
     get() = fakeAdbRule.fakeAdb
@@ -115,7 +115,7 @@ class AdbHostServicesTest {
   @Test
   fun testVersionFaultyProtocol() {
     // Prepare
-    fakeAdb.installHostHandler(FaultyVersionCommandHandler())
+    fakeAdb.installHostHandlerPreset(FakeAdbController.HostHandlerPreset.FAULTY_VERSION)
 
     // Act (should throw)
     exceptionRule.expect(AdbProtocolErrorException::class.java)
@@ -296,7 +296,7 @@ class AdbHostServicesTest {
   @Test
   fun testMdnsCheckDisabled() {
     // Prepare
-    fakeAdb.fakeAdbServer.mdnsEnabled = false
+    fakeAdb.mdnsEnabled = false
 
     // Act
     val result = runBlocking { hostServices.mdnsCheck() }

@@ -21,7 +21,8 @@ import com.android.adblib.DeviceSelector
 import com.android.adblib.selector
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
 import com.android.adblib.testingutils.CoroutineTestUtils.yieldUntil
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbControllerRule
+import com.android.adblib.testingutils.FakeDeviceController
 import com.android.adblib.tools.impl.ScreenRecordImpl
 import com.android.adblib.tools.testutils.assertSuspendingThrows
 import com.android.adblib.tools.testutils.asyncNoThrow
@@ -41,7 +42,7 @@ import org.junit.Test
 
 class ScreenRecordTest {
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   private val fakeAdb
     get() = fakeAdbRule.fakeAdb
@@ -75,7 +76,7 @@ class ScreenRecordTest {
     // Assert
     val file = fakeDevice.getFile("/sdcard/foo/bar.mp4")
     Assert.assertNotNull(file)
-    assertEquals(ScreenRecordCommandHandler.FINISHED_RECORDING_CONTENTS, file?.bytes)
+    Assert.assertArrayEquals(ScreenRecordCommandHandler.FINISHED_RECORDING_CONTENTS, file?.bytes)
   }
 
   @Test
@@ -111,7 +112,7 @@ class ScreenRecordTest {
     }
     val file = fakeDevice.getFile("/sdcard/foo/bar.mp4")
     Assert.assertNotNull(file)
-    assertEquals(ScreenRecordCommandHandler.UNFINISHED_RECORDING_CONTENTS, file?.bytes)
+    Assert.assertArrayEquals(ScreenRecordCommandHandler.UNFINISHED_RECORDING_CONTENTS, file?.bytes)
   }
 
   @Test
@@ -147,7 +148,7 @@ class ScreenRecordTest {
     }
     val file = fakeDevice.getFile("/sdcard/foo/bar.mp4")
     Assert.assertNotNull(file)
-    assertEquals(ScreenRecordCommandHandler.UNFINISHED_RECORDING_CONTENTS, file?.bytes)
+    Assert.assertArrayEquals(ScreenRecordCommandHandler.UNFINISHED_RECORDING_CONTENTS, file?.bytes)
   }
 
   @Test
@@ -306,7 +307,7 @@ class ScreenRecordTest {
 
   private class MyTestException(message: String) : Exception(message)
 
-  private suspend fun createTestDevice(sdkApi: Int = 31): Pair<DeviceState, ConnectedDevice> {
+  private suspend fun createTestDevice(sdkApi: Int = 31): Pair<FakeDeviceController, ConnectedDevice> {
     val deviceID = "1234"
     val fakeDevice = fakeAdb.connectDevice(deviceID, "test1", "test2", "model", AndroidApiLevel(sdkApi), DeviceState.HostConnectionType.USB)
     fakeDevice.deviceStatus = DeviceState.DeviceStatus.ONLINE

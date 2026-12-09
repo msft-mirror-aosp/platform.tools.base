@@ -20,7 +20,7 @@ import com.android.adblib.AdbSessionHost
 import com.android.adblib.AppProcessEntry
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
 import com.android.adblib.testingutils.CoroutineTestUtils.yieldUntil
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbControllerRule
 import com.android.adblib.testingutils.TestingAdbSessionHost
 import com.android.adblib.tools.debugging.trackApp
 import com.android.adblib.tools.testutils.waitForOnlineConnectedDevice
@@ -44,7 +44,7 @@ import org.junit.rules.ExpectedException
 
 class TrackAppStateFlowTest {
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   @JvmField @Rule val exceptionRule: ExpectedException = ExpectedException.none()
 
@@ -75,20 +75,20 @@ class TrackAppStateFlowTest {
     val listOfProcessList = CopyOnWriteArrayList<List<AppProcessEntry>>()
     launch {
       fakeDevice.startClient(pid10, 0, "a.b.c", false)
-      Assert.assertNotNull(fakeDevice.getClient(pid10))
+      Assert.assertTrue(fakeDevice.hasClient(pid10))
       yieldUntil { listOfProcessList.size == 1 }
 
       fakeDevice.startProfileableProcess(pid11, "x86", "")
-      Assert.assertNotNull(fakeDevice.getClient(pid10))
-      Assert.assertNotNull(fakeDevice.getProfileableProcess(pid11))
+      Assert.assertTrue(fakeDevice.hasClient(pid10))
+      Assert.assertTrue(fakeDevice.hasProfileableProcess(pid11))
       yieldUntil { listOfProcessList.size == 2 }
 
       // Note: Depending on how fast FakeAdbServer is, adblib may get one or two
       //       app tracking event
       fakeDevice.stopClient(pid10)
       fakeDevice.stopProfileableProcess(pid11)
-      Assert.assertNull(fakeDevice.getClient(pid10))
-      Assert.assertNull(fakeDevice.getProfileableProcess(pid11))
+      Assert.assertFalse(fakeDevice.hasClient(pid10))
+      Assert.assertFalse(fakeDevice.hasProfileableProcess(pid11))
     }
 
     val trackAppFlow = connectedDevice.trackApp.stateFlow

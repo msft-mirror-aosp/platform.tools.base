@@ -18,18 +18,16 @@ package com.android.adblib
 import com.android.adblib.impl.channels.AdbInputStreamChannel
 import com.android.adblib.impl.channels.AdbOutputStreamChannel
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbControllerRule
+import com.android.adblib.testingutils.FakeDeviceController
 import com.android.adblib.testingutils.TestingAdbSessionHost
 import com.android.adblib.testingutils.TimeWaitSocketsThrottler
 import com.android.adblib.testingutils.asAdbInputChannel
 import com.android.fakeadbserver.DeviceFileState
-import com.android.fakeadbserver.FakeAdbServer
 import com.android.fakeadbserver.ShellProtocolType
 import com.android.fakeadbserver.services.ActivityManager
 import com.android.fakeadbserver.services.PackageManager
-import com.android.fakeadbserver.services.StatusWriter
 import com.android.fakeadbserver.shellcommandhandlers.ShellConstants
-import com.android.fakeadbserver.shellcommandhandlers.SimpleShellHandler
 import com.android.sdklib.AndroidApiLevel
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -63,7 +61,7 @@ class ConnectedDeviceTest {
 
   @JvmField @Rule var exceptionRule: ExpectedException = ExpectedException.none()
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   @JvmField @Rule var temporaryFolder = TemporaryFolder()
 
@@ -1007,7 +1005,7 @@ class ConnectedDeviceTest {
     // Prepare
     val fakeDevice = addFakeConnectedDevice(sdk = 36)
     val deviceState = fakeDevice.toDeviceState()
-    deviceState.serviceManager.removeService(ActivityManager.SERVICE_NAME)
+    deviceState.removeService(ActivityManager.SERVICE_NAME)
 
     // Act
     val asyncCapabilities = async { fakeDevice.activityManager.capabilities() }
@@ -1017,7 +1015,7 @@ class ConnectedDeviceTest {
     Assert.assertFalse(asyncCapabilities.isCompleted)
 
     // Act: Add the activity service back
-    deviceState.serviceManager.setService(ActivityManager.SERVICE_NAME, ActivityManager(deviceState))
+    deviceState.restoreService(ActivityManager.SERVICE_NAME)
     runCatching { asyncCapabilities.await() }
 
     // Assert: Activity manager command will now complete
@@ -1030,23 +1028,11 @@ class ConnectedDeviceTest {
     val fakeDevice = addFakeConnectedDevice()
 
     // Register a mock handler that returns unexpected output for "adb shell service check" command
-    fakeAdb.fakeAdbServer.handlers.add(
-      0,
-      object : SimpleShellHandler(ShellProtocolType.SHELL_V2, "service") {
-        override fun execute(
-          fakeAdbServer: FakeAdbServer,
-          statusWriter: StatusWriter,
-          shellCommandOutput: com.android.fakeadbserver.services.ShellCommandOutput,
-          device: com.android.fakeadbserver.DeviceState,
-          shellCommand: String,
-          shellCommandArgs: String?,
-        ) {
-          if (shellCommandArgs == "check ${ActivityManager.SERVICE_NAME}") {
-            statusWriter.writeOk()
-            shellCommandOutput.writeStdout("Fake error\n")
-          }
-        }
-      },
+    fakeAdb.registerStaticShellHandler(
+      protocol = ShellProtocolType.SHELL_V2,
+      command = "service",
+      argsEquals = "check ${ActivityManager.SERVICE_NAME}",
+      stdout = "Fake error\n".toByteArray(),
     )
 
     // Act
@@ -1533,7 +1519,7 @@ class ConnectedDeviceTest {
     // Prepare
     val connectedDevice = addFakeConnectedDevice()
     val deviceState = connectedDevice.toDeviceState()
-    deviceState.serviceManager.removeService(PackageManager.SERVICE_NAME)
+    deviceState.removeService(PackageManager.SERVICE_NAME)
 
     // Act
     val asyncUninstall = async { connectedDevice.packageManager.uninstall("com.app1") }
@@ -1544,7 +1530,7 @@ class ConnectedDeviceTest {
     Assert.assertTrue(connectedDevice.toDeviceState().pmLogs.isEmpty())
 
     // Act: Add the package service back
-    deviceState.serviceManager.setService(PackageManager.SERVICE_NAME, PackageManager(deviceState))
+    deviceState.restoreService(PackageManager.SERVICE_NAME)
     asyncUninstall.await()
 
     // Assert
@@ -1615,7 +1601,7 @@ class ConnectedDeviceTest {
     return connectedDevice
   }
 
-  private suspend fun ConnectedDevice.toDeviceState(): com.android.fakeadbserver.DeviceState {
+  private suspend fun ConnectedDevice.toDeviceState(): FakeDeviceController {
     return fakeAdbRule.fakeAdb.device(serialNumber)
   }
 

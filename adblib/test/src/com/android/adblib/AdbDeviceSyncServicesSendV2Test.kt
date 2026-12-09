@@ -19,8 +19,9 @@ import com.android.adblib.AdbDeviceSyncServices.SendV2Compression
 import com.android.adblib.AdbDeviceSyncServices.SendV2Options
 import com.android.adblib.impl.channels.AdbInputStreamChannel
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
-import com.android.adblib.testingutils.FakeAdbServerProvider
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbController
+import com.android.adblib.testingutils.FakeAdbControllerRule
+import com.android.adblib.testingutils.FakeDeviceController
 import com.android.adblib.testingutils.TimeWaitSocketsThrottler
 import com.android.fakeadbserver.DeviceState
 import com.android.fakeadbserver.SyncSendRequest
@@ -42,7 +43,7 @@ import org.junit.rules.TemporaryFolder
 /** Tests for [AdbDeviceSyncServices.sendV2] and [syncSendV2] */
 class AdbDeviceSyncServicesSendV2Test {
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   @JvmField @Rule val temporaryFolder = TemporaryFolder()
 
@@ -179,7 +180,7 @@ class AdbDeviceSyncServicesSendV2Test {
   @Test
   fun testSendV2DoesNotCompressIfLz4IsNotAvailable(): Unit = runBlockingWithTimeout {
     // Prepare: Note that we need to update features before adblib queries (and caches) them
-    fakeAdb.fakeAdbServer.features = fakeAdb.fakeAdbServer.features - AdbFeatures.SENDRECV_V2_LZ4
+    fakeAdb.features = fakeAdb.features - AdbFeatures.SENDRECV_V2_LZ4
     val fakeDevice = addFakeDevice(fakeAdb, sdk = 31)
     val deviceSelector = DeviceSelector.fromSerialNumber(fakeDevice.deviceId)
     val filePath = "/sdcard/foo/bar.txt"
@@ -199,7 +200,7 @@ class AdbDeviceSyncServicesSendV2Test {
   @Test
   fun testSendV2UsesExplicitLz4EvenIfLz4IsNotAvailable(): Unit = runBlockingWithTimeout {
     // Prepare: Note that we need to update features before adblib queries (and caches) them
-    fakeAdb.fakeAdbServer.features = fakeAdb.fakeAdbServer.features - AdbFeatures.SENDRECV_V2_LZ4
+    fakeAdb.features = fakeAdb.features - AdbFeatures.SENDRECV_V2_LZ4
     val fakeDevice = addFakeDevice(fakeAdb, sdk = 31)
     val deviceSelector = DeviceSelector.fromSerialNumber(fakeDevice.deviceId)
     val filePath = "/sdcard/foo/bar.txt"
@@ -452,7 +453,7 @@ class AdbDeviceSyncServicesSendV2Test {
     return builder.substring(0, size).toByteArray(Charsets.US_ASCII)
   }
 
-  private fun assertDeviceFile(fakeDevice: DeviceState, filePath: String, fileBytes: ByteArray, mode: RemoteFileMode = fileMode) {
+  private fun assertDeviceFile(fakeDevice: FakeDeviceController, filePath: String, fileBytes: ByteArray, mode: RemoteFileMode = fileMode) {
     val file = fakeDevice.getFile(filePath) ?: throw AssertionError("File '$filePath' should exist on the device")
     Assert.assertEquals(filePath, file.path)
     Assert.assertEquals(mode.modeBits, file.permission)
@@ -507,7 +508,7 @@ class AdbDeviceSyncServicesSendV2Test {
     Assert.assertEquals("There should be no data after the end of the LZ4 frame", 0, buffer.remaining())
   }
 
-  private fun addFakeDevice(fakeAdb: FakeAdbServerProvider, sdk: Int): DeviceState {
+  private fun addFakeDevice(fakeAdb: FakeAdbController, sdk: Int): FakeDeviceController {
     val fakeDevice = fakeAdb.connectDevice("1234", "test1", "test2", "model", AndroidApiLevel(sdk), DeviceState.HostConnectionType.USB)
     fakeDevice.deviceStatus = DeviceState.DeviceStatus.ONLINE
     return fakeDevice

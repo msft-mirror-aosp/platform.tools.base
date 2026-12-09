@@ -18,7 +18,7 @@ package com.android.adblib
 import com.android.adblib.impl.ConnectedDevicesTrackerImpl
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
 import com.android.adblib.testingutils.CoroutineTestUtils.yieldUntil
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbControllerRule
 import com.android.fakeadbserver.DeviceState
 import com.android.sdklib.AndroidApiLevel
 import java.util.concurrent.CopyOnWriteArrayList
@@ -32,7 +32,7 @@ import org.junit.rules.ExpectedException
 
 class ConnectedDevicesTrackerTest {
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   @JvmField @Rule var exceptionRule: ExpectedException = ExpectedException.none()
 

@@ -1,0 +1,101 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
+load("@com_google_protobuf//rust:defs.bzl", "rust_proto_library")
+load("@rules_java//java:defs.bzl", "java_binary")
+load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
+load("//tools/base/bazel:proto.bzl", "java_proto_library")
+
+proto_library(
+    name = "fake_adb_control_proto",
+    srcs = ["proto/fake_adb_control.proto"],
+    visibility = ["//visibility:public"],
+)
+
+java_proto_library(
+    # buildifier: disable=java_proto_library-naming
+    name = "fake_adb_control_java_proto",
+    srcs = ["proto/fake_adb_control.proto"],
+    visibility = ["//visibility:public"],
+)
+
+rust_proto_library(
+    name = "fake_adb_control_rust_proto",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":fake_adb_control_proto"],
+)
+
+py_proto_library(
+    name = "fake_adb_control_py_proto",
+    visibility = ["//visibility:public"],
+    deps = [":fake_adb_control_proto"],
+)
+
+kotlin_library(
+    name = "framing",
+    srcs = ["src/com/android/fakeadbserver/daemon/ControlFraming.kt"],
+    lint_enabled = False,
+    visibility = ["//visibility:public"],
+)
+
+kotlin_library(
+    name = "daemon_lib",
+    srcs = ["src/com/android/fakeadbserver/daemon/FakeAdbServerDaemonMain.kt"],
+    lint_enabled = False,
+    deps = [
+        ":fake_adb_control_java_proto",
+        ":framing",
+        "//tools/base/common:tools.common",
+        "//tools/base/fakeadbserver:tools.fakeadbserver",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+        "@maven//:org.jetbrains.kotlinx.kotlinx-coroutines-core",
+    ],
+)
+
+java_binary(
+    name = "fakeadbserver_daemon",
+    main_class = "com.android.fakeadbserver.daemon.FakeAdbServerDaemonMain",
+    visibility = ["//visibility:public"],
+    runtime_deps = [":daemon_lib"],
+)
+
+kotlin_library(
+    name = "daemon_client",
+    srcs = ["src/com/android/fakeadbserver/daemon/FakeAdbDaemonClient.kt"],
+    data = [":fakeadbserver_daemon"],
+    lint_enabled = False,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":fake_adb_control_java_proto",
+        ":framing",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+        "@rules_java//java/runfiles",
+    ],
+)
+
+kotlin_test(
+    name = "daemon_test",
+    size = "small",
+    srcs = ["test/com/android/fakeadbserver/daemon/FakeAdbServerDaemonTest.kt"],
+    data = [":fakeadbserver_daemon"],
+    jvm_flags = [
+        "-Dtest.suite.jar=daemon_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath :fakeadbserver_daemon)",
+    ],
+    lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":daemon_client",
+        ":fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)

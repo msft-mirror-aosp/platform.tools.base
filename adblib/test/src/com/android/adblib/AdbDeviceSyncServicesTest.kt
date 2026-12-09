@@ -21,8 +21,9 @@ import com.android.adblib.AdbDeviceSyncServices.StatV2Options
 import com.android.adblib.impl.channels.AdbInputStreamChannel
 import com.android.adblib.impl.channels.AdbOutputStreamChannel
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
-import com.android.adblib.testingutils.FakeAdbServerProvider
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbController
+import com.android.adblib.testingutils.FakeAdbControllerRule
+import com.android.adblib.testingutils.FakeDeviceController
 import com.android.adblib.testingutils.TestingAdbSessionHost
 import com.android.adblib.testingutils.TimeWaitSocketsThrottler
 import com.android.fakeadbserver.DeviceFileState
@@ -51,7 +52,7 @@ class AdbDeviceSyncServicesTest {
 
   @JvmField @Rule var exceptionRule: ExpectedException = ExpectedException.none()
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   private val fakeAdb
     get() = fakeAdbRule.fakeAdb
@@ -939,7 +940,7 @@ class AdbDeviceSyncServicesTest {
     return result
   }
 
-  private fun addFakeDevice(fakeAdb: FakeAdbServerProvider, sdk: Int = 30): DeviceState {
+  private fun addFakeDevice(fakeAdb: FakeAdbController, sdk: Int = 30): FakeDeviceController {
     val fakeDevice = fakeAdb.connectDevice("1234", "test1", "test2", "model", AndroidApiLevel(sdk), DeviceState.HostConnectionType.USB)
     fakeDevice.deviceStatus = DeviceState.DeviceStatus.ONLINE
     return fakeDevice

@@ -40,6 +40,10 @@ class FakeEmulatorConsole(private val avdName: String, private val avdPath: Stri
   private val serverSocket: ServerSocketChannel = ServerSocketChannel.open()
   private var serverSocketLocalAddress: InetSocketAddress? = null
   private val clientSockets = CopyOnWriteArrayList<SocketChannel>()
+  private val mReceivedCommands = CopyOnWriteArrayList<String>()
+  val receivedCommands: List<String>
+    get() = mReceivedCommands.toList()
+
   private val executor: ExecutorService = Executors.newCachedThreadPool()
   private var runEmulatorTask: Future<*>? = null
   private val isShutdown = AtomicBoolean(false)
@@ -88,6 +92,7 @@ class FakeEmulatorConsole(private val avdName: String, private val avdPath: Stri
       output.flush()
       while (true) {
         val line = input.readLine() ?: break
+        mReceivedCommands.add(line)
         when (line) {
           "avd name" -> {
             output.write("$avdName\r\nOK\r\n")

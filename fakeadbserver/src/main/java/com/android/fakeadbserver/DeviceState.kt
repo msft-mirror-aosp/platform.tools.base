@@ -376,8 +376,8 @@ internal constructor(
       DeviceStateConfig(
         serialNumber = deviceId,
         fileSystem = DeviceFileSystem().also { fileSystemProvider.withFileSystem { fileSystem -> it.copyFrom(fileSystem) } },
-        logcatMessages = ArrayList(mLogcatMessages),
-        processes = ArrayList(mProcessStates.values),
+        logcatMessages = synchronized(mLogcatMessages) { ArrayList(mLogcatMessages) },
+        processes = synchronized(mProcessStates) { ArrayList(mProcessStates.values) },
         hostConnectionType = hostConnectionType,
         manufacturer = manufacturer,
         model = model,

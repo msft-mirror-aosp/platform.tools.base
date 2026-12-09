@@ -16,7 +16,7 @@
 package com.android.adblib
 
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbControllerRule
 import com.android.fakeadbserver.DeviceState
 import com.android.fakeadbserver.hostcommandhandlers.ListDevicesCommandHandler.Companion.DEFAULT_SPEED
 import com.android.sdklib.AndroidApiLevel
@@ -45,7 +45,7 @@ import org.junit.rules.ExpectedException
 
 class AdbSessionTest {
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   private val fakeAdb
     get() = fakeAdbRule.fakeAdb
@@ -177,7 +177,7 @@ class AdbSessionTest {
 
   @Test
   fun testTraceDevicesWithProtobuffer(): Unit = runBlockingWithTimeout {
-    fakeAdb.fakeAdbServer.features = fakeAdb.fakeAdbServer.features.toMutableSet().also { it.add(AdbFeatures.DEVICE_LIST_BINARY_PROTO) }
+    fakeAdb.features = fakeAdb.features + AdbFeatures.DEVICE_LIST_BINARY_PROTO
 
     val maxSpeed = 12345L
     val negotiatedSpeed = 54321L

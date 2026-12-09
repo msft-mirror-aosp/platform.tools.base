@@ -17,6 +17,7 @@ package com.android.fakeadbserver.services
 
 import com.android.fakeadbserver.DeviceState
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 class ServiceManager(private val deviceState: DeviceState) {
 
@@ -24,8 +25,11 @@ class ServiceManager(private val deviceState: DeviceState) {
   private var activityManager: Service = ActivityManager(deviceState)
   private val log = Collections.synchronizedList(mutableListOf<List<String>>())
 
-  private val services: MutableMap<String, Service?> =
-    mutableMapOf(ActivityManager.SERVICE_NAME to activityManager, PackageManager.SERVICE_NAME to packageManager)
+  private val services: MutableMap<String, Service> =
+    ConcurrentHashMap<String, Service>().apply {
+      put(ActivityManager.SERVICE_NAME, activityManager)
+      put(PackageManager.SERVICE_NAME, packageManager)
+    }
 
   // Returns a list of all service request received.
   // Each entry is a list of all parameters for that request.

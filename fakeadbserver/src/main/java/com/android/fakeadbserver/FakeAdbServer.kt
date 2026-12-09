@@ -82,6 +82,7 @@ import java.net.InetSocketAddress
 import java.net.StandardSocketOptions
 import java.nio.channels.ServerSocketChannel
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.RejectedExecutionException
@@ -101,7 +102,7 @@ import kotlinx.coroutines.runInterruptible
 val FAKE_ADB_SERVER_EXECUTOR_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(2)
 
 /** See `FakeAdbServerTest#testInteractiveServer()` for example usage. */
-class FakeAdbServer private constructor(var features: Set<String> = DEFAULT_FEATURES) : AutoCloseable {
+class FakeAdbServer private constructor(@Volatile var features: Set<String> = DEFAULT_FEATURES) : AutoCloseable {
 
   val coroutineScope = SupervisorScope(Dispatchers.IO)
 
@@ -113,14 +114,29 @@ class FakeAdbServer private constructor(var features: Set<String> = DEFAULT_FEAT
    * The [CommandHandler]s have internal state. To allow for reentrancy, instead of using a pre-allocated [CommandHandler] object, the
    * constructor is passed in and a new object is created as-needed.
    */
-  private val mHostCommandHandlers = mutableListOf<HostCommandHandler>()
-  val handlers = mutableListOf<DeviceCommandHandler>()
+  private val mHostCommandHandlers = CopyOnWriteArrayList<HostCommandHandler>()
+  val handlers: MutableList<DeviceCommandHandler> = CopyOnWriteArrayList()
+  private val mReceivedRequests = CopyOnWriteArrayList<String>()
+
+  /** Ordered list of raw ADB service requests received by this server (both host and device). */
+  val receivedRequests: List<String>
+    get() = mReceivedRequests.toList()
+
+  internal fun recordReceivedRequest(request: String) {
+    mReceivedRequests.add(request)
+  }
+
+  /** Registers an additional host command handler (matched by highest [HostCommandHandler.priority]). */
+  fun addHostHandler(handler: HostCommandHandler) {
+    mHostCommandHandlers.add(handler)
+  }
+
   private val mDevices: MutableMap<String, DeviceState> = HashMap()
 
   // Device ip address to DeviceState. Device may or may not currently be connected to adb.
   private val mNetworkDevices: MutableMap<String, DeviceState> = HashMap()
   private val mMdnsServices: MutableSet<MdnsService> = HashSet()
-  var mdnsEnabled = true
+  @Volatile var mdnsEnabled = true
 
   /**
    * Grabs the DeviceStateChangeHub from the server. This should only be used for implementations for handlers that inherit from
@@ -201,16 +217,15 @@ class FakeAdbServer private constructor(var features: Set<String> = DEFAULT_FEAT
   fun stop(): Future<*>? {
     if (mStopRequestTask == null) {
       mStopRequestTask = mMainServerThreadExecutor.submit {
-        if (!mServerKeepAccepting) {
-          return@submit
+        if (mServerKeepAccepting) {
+          mServerKeepAccepting = false
+          deviceChangeHub.stop()
+          mdnsChangeHub.stop()
+          emulatorConsoles.values.forEach { it.close() }
+          emulatorConsoles.clear()
+          mDevices.forEach { (id: String?, device: DeviceState) -> device.stop() }
+          mConnectionHandlerTask?.cancel(true)
         }
-        mServerKeepAccepting = false
-        deviceChangeHub.stop()
-        mdnsChangeHub.stop()
-        emulatorConsoles.values.forEach { it.close() }
-        emulatorConsoles.clear()
-        mDevices.forEach { (id: String?, device: DeviceState) -> device.stop() }
-        mConnectionHandlerTask!!.cancel(true)
         try {
           mServerSocket.close()
         } catch (ignored: IOException) {}
@@ -482,6 +497,10 @@ class FakeAdbServer private constructor(var features: Set<String> = DEFAULT_FEAT
     return mHostCommandHandlers.filter { handler -> handler.handles(command) }.maxByOrNull { it.priority }
   }
 
+  val currentConfigCopy: Future<FakeAdbServerConfig>
+    /** Thread-safely snapshots [currentConfig] on the main server thread. */
+    get() = mMainServerThreadExecutor.submit<FakeAdbServerConfig> { currentConfig }
+
   val currentConfig: FakeAdbServerConfig
     get() {
       val config = FakeAdbServerConfig()
@@ -605,7 +624,8 @@ class FakeAdbServer private constructor(var features: Set<String> = DEFAULT_FEAT
     fun build(): FakeAdbServer {
       if (mConfig != null) {
         mConfig!!.hostHandlers.forEach { handler -> addHostHandler(handler) }
-        mConfig!!.deviceHandlers.forEach { handler -> addDeviceHandler(handler) }
+        // addDeviceHandler prepends at index 0, so iterate in reverse to preserve handler priority.
+        mConfig!!.deviceHandlers.asReversed().forEach { handler -> addDeviceHandler(handler) }
         mConfig!!.devices.forEach { deviceConfig: DeviceStateConfig? -> mServer.addDevice(deviceConfig) }
         mConfig!!.mdnsServices.forEach { service: MdnsService -> mServer.addMdnsService(service) }
       }

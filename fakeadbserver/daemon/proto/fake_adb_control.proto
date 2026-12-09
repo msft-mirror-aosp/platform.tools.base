@@ -1,0 +1,500 @@
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package android.fakeadbserver.daemon;
+
+option java_package = "com.android.fakeadbserver.daemon.proto";
+option java_outer_classname = "FakeAdbControlProto";
+option java_multiple_files = true;
+
+// Envelope for unary control RPCs framed as [u32 little-endian length][serialized proto]
+// over raw binary stdin/stdout of `fakeadbserver_daemon`.
+message ControlRequest {
+  uint64 request_id = 1;
+  oneof op {
+    // Server lifecycle & configuration
+    StartServerRequest start_server = 10;
+    StopServerRequest stop_server = 11;
+    RestartServerRequest restart_server = 12;
+    AwaitServerTerminationRequest await_server_termination = 13;
+    GetFeaturesRequest get_features = 14;
+    SetFeaturesRequest set_features = 15;
+    SetMdnsEnabledRequest set_mdns_enabled = 16;
+    InstallHostHandlerPresetRequest install_host_handler_preset = 17;
+    FailHostServiceRequest fail_host_service = 18;
+    RegisterStaticShellHandlerRequest register_static_shell_handler = 19;
+    GetReceivedRequestsRequest get_received_requests = 20;
+
+    // Device management
+    ConnectDeviceRequest connect_device = 30;
+    DisconnectDeviceRequest disconnect_device = 31;
+    GetDeviceInfoRequest get_device_info = 32;
+    SetDeviceStatusRequest set_device_status = 33;
+    RegisterNetworkDeviceRequest register_network_device = 34;
+    RestartDeviceRequest restart_device = 35;
+    AddMdnsServiceRequest add_mdns_service = 36;
+    SetDelayStdoutRequest set_delay_stdout = 37;
+    RemoveDeviceServiceRequest remove_device_service = 38;
+    RestoreDeviceServiceRequest restore_device_service = 39;
+
+    // Filesystem & sync inspection
+    CreateFileRequest create_file = 50;
+    GetFileRequest get_file = 51;
+    GetSyncSendRequestsRequest get_sync_send_requests = 52;
+
+    // Logs, forwards & processes
+    GetDeviceLogsRequest get_device_logs = 60;
+    GetGcPidsRequest get_gc_pids = 61;
+    GetPortForwardersRequest get_port_forwarders = 62;
+    StartClientRequest start_client = 63;
+    StopClientRequest stop_client = 64;
+    HasClientRequest has_client = 65;
+    StartProfileableProcessRequest start_profileable_process = 66;
+    StopProfileableProcessRequest stop_profileable_process = 67;
+    HasProfileableProcessRequest has_profileable_process = 68;
+
+    // Emulator console
+    StartEmulatorConsoleRequest start_emulator_console = 80;
+    StopEmulatorConsoleRequest stop_emulator_console = 81;
+    GetEmulatorConsoleCommandsRequest get_emulator_console_commands = 82;
+  }
+}
+
+message ControlResponse {
+  uint64 request_id = 1;
+  oneof payload {
+    OkResponse ok = 2;
+    ErrorResponse error = 3;
+  }
+}
+
+message OkResponse {
+  oneof result {
+    EmptyResponse empty = 1;
+    StartServerResponse start_server = 2;
+    RestartServerResponse restart_server = 3;
+    StringListResponse string_list = 4;
+    IntListResponse int_list = 5;
+    BoolResponse bool_value = 6;
+    ConnectDeviceResponse connect_device = 7;
+    GetDeviceInfoResponse device_info = 8;
+    RestartDeviceResponse restart_device = 9;
+    GetFileResponse file = 10;
+    GetSyncSendRequestsResponse sync_send_requests = 11;
+    GetPortForwardersResponse port_forwarders = 12;
+    StartEmulatorConsoleResponse start_emulator_console = 13;
+  }
+}
+
+message ErrorResponse {
+  string message = 1;
+  string stack_trace = 2;
+}
+
+message EmptyResponse {}
+
+message StringListResponse {
+  repeated string values = 1;
+}
+
+message IntListResponse {
+  repeated int32 values = 1;
+}
+
+message BoolResponse {
+  bool value = 1;
+}
+
+// --- Enums ---
+
+enum HostConnectionType {
+  HOST_CONNECTION_TYPE_UNSPECIFIED = 0;
+  HOST_CONNECTION_TYPE_USB = 1;
+  HOST_CONNECTION_TYPE_LOCAL = 2;
+  HOST_CONNECTION_TYPE_NETWORK = 3;
+}
+
+enum DeviceStatus {
+  DEVICE_STATUS_UNSPECIFIED = 0;
+  DEVICE_STATUS_ANY = 1;
+  DEVICE_STATUS_CONNECTING = 2;
+  DEVICE_STATUS_AUTHORIZING = 3;
+  DEVICE_STATUS_NOPERMISSION = 4;
+  DEVICE_STATUS_DETACHED = 5;
+  DEVICE_STATUS_HOST = 6;
+  DEVICE_STATUS_RESCUE = 7;
+  DEVICE_STATUS_UNRECOGNIZED = 8;
+  DEVICE_STATUS_BOOTLOADER = 9;
+  DEVICE_STATUS_FASTBOOTD = 10;
+  DEVICE_STATUS_OFFLINE = 11;
+  DEVICE_STATUS_ONLINE = 12;
+  DEVICE_STATUS_RECOVERY = 13;
+  DEVICE_STATUS_SIDELOAD = 14;
+  DEVICE_STATUS_UNAUTHORIZED = 15;
+  DEVICE_STATUS_DISCONNECTED = 16;
+}
+
+enum MdnsServiceType {
+  MDNS_SERVICE_TYPE_UNSPECIFIED = 0;
+  MDNS_SERVICE_TYPE_TCP = 1;
+  MDNS_SERVICE_TYPE_TLS = 2;
+  MDNS_SERVICE_TYPE_PAIRING = 3;
+}
+
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  FILE_KIND_FILE = 1;
+  FILE_KIND_DIRECTORY = 2;
+}
+
+enum DeviceLogKind {
+  DEVICE_LOG_KIND_UNSPECIFIED = 0;
+  DEVICE_LOG_KIND_AM = 1;
+  DEVICE_LOG_KIND_PM = 2;
+  DEVICE_LOG_KIND_CMD = 3;
+  DEVICE_LOG_KIND_ABB = 4;
+}
+
+enum HostHandlerPreset {
+  HOST_HANDLER_PRESET_UNSPECIFIED = 0;
+  HOST_HANDLER_PRESET_FAULTY_VERSION = 1;
+}
+
+enum ShellProtocol {
+  SHELL_PROTOCOL_UNSPECIFIED = 0;
+  SHELL_PROTOCOL_SHELL = 1;
+  SHELL_PROTOCOL_EXEC = 2;
+  SHELL_PROTOCOL_SHELL_V2 = 3;
+}
+
+// --- Server lifecycle & configuration ---
+
+message StartServerRequest {
+  repeated string features = 1;
+  // When true (or when `features` is non-empty), replaces the default ADB server
+  // feature set with `features` (allowing an explicit empty set when true).
+  bool override_features = 2;
+  optional bool mdns_enabled = 3;
+  repeated HostHandlerPreset host_handler_presets = 4;
+}
+
+message StartServerResponse {
+  uint64 server_id = 1;
+  uint32 port = 2;
+}
+
+message StopServerRequest {
+  uint64 server_id = 1;
+}
+
+message RestartServerRequest {
+  uint64 server_id = 1;
+}
+
+message RestartServerResponse {
+  uint32 port = 1;
+}
+
+message AwaitServerTerminationRequest {
+  uint64 server_id = 1;
+  uint64 timeout_ms = 2;
+}
+
+message GetFeaturesRequest {
+  uint64 server_id = 1;
+}
+
+message SetFeaturesRequest {
+  uint64 server_id = 1;
+  repeated string features = 2;
+}
+
+message SetMdnsEnabledRequest {
+  uint64 server_id = 1;
+  bool enabled = 2;
+}
+
+message InstallHostHandlerPresetRequest {
+  uint64 server_id = 1;
+  HostHandlerPreset preset = 2;
+}
+
+message FailHostServiceRequest {
+  uint64 server_id = 1;
+  string service = 2;
+  string message = 3;
+}
+
+message RegisterStaticShellHandlerRequest {
+  uint64 server_id = 1;
+  ShellProtocol protocol = 2;
+  string command = 3;
+  optional string args_equals = 4;
+  bytes stdout = 5;
+  bytes stderr = 6;
+  int32 exit_code = 7;
+  optional bool write_ok = 8;
+}
+
+message GetReceivedRequestsRequest {
+  uint64 server_id = 1;
+}
+
+// --- Device management ---
+
+message ConnectDeviceRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  string manufacturer = 3;
+  string model = 4;
+  string release = 5;
+  int32 sdk_major = 6;
+  int32 sdk_minor = 7;
+  HostConnectionType connection_type = 8;
+  string cpu_abi = 9;
+  map<string, string> properties = 10;
+  bool is_root = 11;
+  int64 max_speed_mbps = 12;
+  int64 negotiated_speed_mbps = 13;
+  DeviceStatus initial_status = 14;
+}
+
+message ConnectDeviceResponse {
+  int32 transport_id = 1;
+}
+
+message DisconnectDeviceRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+}
+
+message GetDeviceInfoRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+}
+
+message GetDeviceInfoResponse {
+  bool exists = 1;
+  int32 transport_id = 2;
+  DeviceStatus status = 3;
+  bool is_root = 4;
+  int64 delay_stdout_ms = 5;
+}
+
+message SetDeviceStatusRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  DeviceStatus status = 3;
+}
+
+message RegisterNetworkDeviceRequest {
+  uint64 server_id = 1;
+  string address = 2;
+  string serial = 3;
+  string manufacturer = 4;
+  string model = 5;
+  string release = 6;
+  int32 sdk_major = 7;
+  int32 sdk_minor = 8;
+  HostConnectionType connection_type = 9;
+  int64 max_speed_mbps = 10;
+  int64 negotiated_speed_mbps = 11;
+}
+
+message RestartDeviceRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  optional bool is_root = 3;
+}
+
+message RestartDeviceResponse {
+  int32 transport_id = 1;
+}
+
+message AddMdnsServiceRequest {
+  uint64 server_id = 1;
+  string instance_name = 2;
+  string service_name = 3;
+  string host = 4;
+  int32 port = 5;
+  MdnsServiceType service_type = 6;
+  optional string hostname = 7;
+  optional string device_model = 8;
+  optional string build_version_sdk_full = 9;
+  optional string given_name = 10;
+  optional string serial = 11;
+  optional string mdns_service_version = 12;
+}
+
+message SetDelayStdoutRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int64 delay_ms = 3;
+}
+
+message RemoveDeviceServiceRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  string service_name = 3;
+}
+
+message RestoreDeviceServiceRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  string service_name = 3;
+}
+
+// --- Filesystem & sync inspection ---
+
+message CreateFileRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  string path = 3;
+  int32 permission = 4;
+  int32 modified_date = 5;
+  bytes bytes = 6;
+  FileKind kind = 7;
+}
+
+message GetFileRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  string path = 3;
+}
+
+message GetFileResponse {
+  bool exists = 1;
+  string path = 2;
+  int32 permission = 3;
+  int32 modified_date = 4;
+  bytes bytes = 5;
+  FileKind kind = 6;
+}
+
+message SyncSendRequestInfo {
+  string request_id = 1;
+  string path = 2;
+  int32 mode = 3;
+  int32 flags = 4;
+  repeated int32 data_packet_sizes = 5;
+  bytes payload = 6;
+}
+
+message GetSyncSendRequestsRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+}
+
+message GetSyncSendRequestsResponse {
+  repeated SyncSendRequestInfo requests = 1;
+}
+
+// --- Logs, forwards & processes ---
+
+message GetDeviceLogsRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  DeviceLogKind kind = 3;
+}
+
+message GetGcPidsRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+}
+
+message PortForwarderInfo {
+  int32 source_port = 1;
+  int32 destination_port = 2;
+  int32 destination_jdwp_pid = 3;
+  optional string destination_unix_domain = 4;
+}
+
+message GetPortForwardersRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  bool reverse = 3;
+}
+
+message GetPortForwardersResponse {
+  repeated PortForwarderInfo forwarders = 1;
+}
+
+message StartClientRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int32 pid = 3;
+  int32 user_id = 4;
+  int32 uid = 5;
+  string process_name = 6;
+  string package_name = 7;
+  bool is_waiting = 8;
+}
+
+message StopClientRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int32 pid = 3;
+}
+
+message HasClientRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int32 pid = 3;
+}
+
+message StartProfileableProcessRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int32 pid = 3;
+  string architecture = 4;
+  int32 user_id = 5;
+  int32 uid = 6;
+  string process_name = 7;
+  string package_name = 8;
+}
+
+message StopProfileableProcessRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int32 pid = 3;
+}
+
+message HasProfileableProcessRequest {
+  uint64 server_id = 1;
+  string serial = 2;
+  int32 pid = 3;
+}
+
+// --- Emulator console ---
+
+message StartEmulatorConsoleRequest {
+  string avd_name = 1;
+  string avd_path = 2;
+  bool auth_required = 3;
+}
+
+message StartEmulatorConsoleResponse {
+  uint64 console_id = 1;
+  uint32 port = 2;
+}
+
+message StopEmulatorConsoleRequest {
+  uint64 console_id = 1;
+}
+
+message GetEmulatorConsoleCommandsRequest {
+  uint64 console_id = 1;
+}

@@ -17,8 +17,9 @@ package com.android.adblib
 
 import com.android.adblib.testingutils.CoroutineTestUtils.runBlockingWithTimeout
 import com.android.adblib.testingutils.CoroutineTestUtils.yieldUntil
-import com.android.adblib.testingutils.FakeAdbServerProvider
-import com.android.adblib.testingutils.FakeAdbServerProviderRule
+import com.android.adblib.testingutils.FakeAdbController
+import com.android.adblib.testingutils.FakeAdbControllerRule
+import com.android.adblib.testingutils.FakeDeviceController
 import com.android.fakeadbserver.DeviceState
 import com.android.sdklib.AndroidApiLevel
 import org.junit.Assert
@@ -29,7 +30,7 @@ import org.junit.rules.ExpectedException
 class AdbActivityManagerServicesTest {
   @JvmField @Rule var exceptionRule: ExpectedException = ExpectedException.none()
 
-  @JvmField @Rule val fakeAdbRule = FakeAdbServerProviderRule()
+  @JvmField @Rule val fakeAdbRule = FakeAdbControllerRule()
 
   private val fakeAdb
     get() = fakeAdbRule.fakeAdb
@@ -44,13 +45,13 @@ class AdbActivityManagerServicesTest {
     val deviceSelector = DeviceSelector.fromSerialNumber(device.deviceId)
     val pid = 101
     device.startClient(pid, 1000, "package1", false)
-    yieldUntil { device.getClient(pid) != null }
+    yieldUntil { device.hasClient(pid) }
 
     // Act
     activityManagerServices.forceStop(deviceSelector, "package1")
 
     // Assert
-    yieldUntil { device.getClient(pid) == null }
+    yieldUntil { !device.hasClient(pid) }
   }
 
   @Test
@@ -89,13 +90,13 @@ class AdbActivityManagerServicesTest {
     val deviceSelector = DeviceSelector.fromSerialNumber(device.deviceId)
     val pid = 101
     device.startClient(pid, 1000, "package1", false)
-    yieldUntil { device.getClient(pid) != null }
+    yieldUntil { device.hasClient(pid) }
 
     // Act
     activityManagerServices.crash(deviceSelector, "package1")
 
     // Assert
-    yieldUntil { device.getClient(pid) == null }
+    yieldUntil { !device.hasClient(pid) }
   }
 
   @Test
@@ -105,7 +106,7 @@ class AdbActivityManagerServicesTest {
     val deviceSelector = DeviceSelector.fromSerialNumber(device.deviceId)
     val pid = 101
     device.startClient(pid, 1000, "package1", false)
-    yieldUntil { device.getClient(pid) != null }
+    yieldUntil { device.hasClient(pid) }
 
     // Act
     activityManagerServices.gc(deviceSelector, pid)
@@ -307,7 +308,7 @@ class AdbActivityManagerServicesTest {
         .onSuccess { Assert.fail("Command should have failed") }
     }
 
-  private fun addFakeDevice(fakeAdb: FakeAdbServerProvider, sdk: Int = 30): DeviceState {
+  private fun addFakeDevice(fakeAdb: FakeAdbController, sdk: Int = 30): FakeDeviceController {
     val fakeDevice = fakeAdb.connectDevice("1234", "test1", "test2", "model", AndroidApiLevel(sdk), DeviceState.HostConnectionType.USB)
     fakeDevice.deviceStatus = DeviceState.DeviceStatus.ONLINE
     return fakeDevice

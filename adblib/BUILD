@@ -1,5 +1,6 @@
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("@com_google_protobuf//rust:defs.bzl", "rust_proto_library")
+load("@rules_java//java:defs.bzl", "java_test")
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//tools/base/bazel:bazel.bzl", "iml_module")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
@@ -190,5 +191,48 @@ rust_test(
         "ci:studio-mac",
         "ci:studio-mac-arm",
         "cpu:1",
+    ],
+)
+
+kotlin_library(
+    name = "adblib.daemon.test_support",
+    testonly = True,
+    srcs = glob(["test/daemon_src/**/*.kt"]),
+    friends = [":adblib"],
+    lint_enabled = False,
+    visibility = [
+        "//tools/base/adblib-tools:__subpackages__",
+    ],
+    deps = [
+        ":adblib",
+        ":adblib.tests.testlib",
+        "//tools/base/common:tools.common",
+        "//tools/base/fakeadbserver:tools.fakeadbserver",
+        "//tools/base/fakeadbserver/daemon:daemon_client",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+        "@maven//:org.jetbrains.kotlinx.kotlinx-coroutines-core",
+    ],
+)
+
+# Runs the Bucket A adblib test suite out-of-process against fakeadbserver_daemon.
+java_test(
+    name = "adblib.daemon.tests",
+    size = "medium",
+    data = ["//tools/base/fakeadbserver/daemon:fakeadbserver_daemon"],
+    jvm_flags = [
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.fakeadb.controller.factory=com.android.adblib.testingutils.daemon.DaemonFakeAdbControllerFactory",
+    ],
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.adblib.testingutils.daemon.AdblibDaemonTestSuite",
+    runtime_deps = [
+        ":adblib.daemon.test_support",
+        ":adblib.tests.testlib",
     ],
 )

@@ -65,6 +65,7 @@ internal class ConnectionHandler(private val mServer: FakeAdbServer, socket: Soc
       mSmartSocket.use {
         while (mKeepRunning) {
           request = mSmartSocket.readServiceRequest()
+          mServer.recordReceivedRequest(request.original())
           if (request.peekToken().startsWith("host")) {
             handleHostService(request, socketScope)
           } else {
