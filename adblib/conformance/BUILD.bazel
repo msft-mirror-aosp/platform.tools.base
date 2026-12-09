@@ -71,6 +71,10 @@ kotlin_test(
     srcs = ["test/com/android/adblib/conformance/ConformanceSupportTest.kt"],
     jvm_flags = ["-Dtest.suite.jar=conformance_support_test.jar"],
     lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
         ":conformance_support",
@@ -96,6 +100,10 @@ kotlin_test(
         "-Dadblib.conformance.impls=KOTLIN",
     ],
     lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
         ":conformance_support",
@@ -122,6 +130,10 @@ kotlin_test(
         "-Dadblib.conformance.impls=KOTLIN",
     ],
     lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
         ":conformance_support",
@@ -148,6 +160,10 @@ kotlin_test(
         "-Dadblib.conformance.impls=KOTLIN",
     ],
     lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
         ":conformance_support",
@@ -174,6 +190,10 @@ kotlin_test(
         "-Dadblib.conformance.impls=KOTLIN",
     ],
     lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
         ":conformance_support",
@@ -200,6 +220,40 @@ kotlin_test(
         "-Dadblib.conformance.impls=KOTLIN",
     ],
     lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":conformance_support",
+        ":harness_java_proto",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
+
+kotlin_test(
+    name = "sync_test",
+    size = "medium",
+    srcs = ["test/com/android/adblib/conformance/SyncConformanceTest.kt"],
+    data = [
+        ":kotlin_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=sync_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_harness)",
+        "-Dadblib.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+    ],
     test_class = "com.android.testutils.JarTestSuite",
     deps = [
         ":conformance_support",

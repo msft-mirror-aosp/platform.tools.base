@@ -66,7 +66,10 @@ import com.android.adblib.conformance.proto.DeviceState
 import com.android.adblib.conformance.proto.DeviceTrackAppRequest
 import com.android.adblib.conformance.proto.DeviceUnRootAndWaitRequest
 import com.android.adblib.conformance.proto.DeviceUnRootRequest
+import com.android.adblib.conformance.proto.DirectoryEntryList
+import com.android.adblib.conformance.proto.DirectoryEntryV2List
 import com.android.adblib.conformance.proto.EmptyResponse
+import com.android.adblib.conformance.proto.FileStatV2
 import com.android.adblib.conformance.proto.ForwardSocketList
 import com.android.adblib.conformance.proto.HarnessError
 import com.android.adblib.conformance.proto.HarnessEvent
@@ -105,6 +108,7 @@ import com.android.adblib.conformance.proto.PmClearRequest
 import com.android.adblib.conformance.proto.PmUninstallRequest
 import com.android.adblib.conformance.proto.ReverseSocketList
 import com.android.adblib.conformance.proto.RootResult
+import com.android.adblib.conformance.proto.SendV2Compression
 import com.android.adblib.conformance.proto.ServerStatus
 import com.android.adblib.conformance.proto.SessionTrackDeviceInfoRequest
 import com.android.adblib.conformance.proto.SessionTrackDevicesRequest
@@ -115,6 +119,18 @@ import com.android.adblib.conformance.proto.ShellOutput
 import com.android.adblib.conformance.proto.ShellProtocolChoice
 import com.android.adblib.conformance.proto.SocketSpec
 import com.android.adblib.conformance.proto.StreamItem
+import com.android.adblib.conformance.proto.SyncListRequest
+import com.android.adblib.conformance.proto.SyncListV2Request
+import com.android.adblib.conformance.proto.SyncOpenRequest
+import com.android.adblib.conformance.proto.SyncRecvRequest
+import com.android.adblib.conformance.proto.SyncRecvResult
+import com.android.adblib.conformance.proto.SyncSendRequest
+import com.android.adblib.conformance.proto.SyncSendV2Request
+import com.android.adblib.conformance.proto.SyncShutdownRequest
+import com.android.adblib.conformance.proto.SyncStatRequest
+import com.android.adblib.conformance.proto.SyncStatResult
+import com.android.adblib.conformance.proto.SyncStatV2Request
+import com.android.adblib.conformance.proto.SyncTransferResult
 import com.android.adblib.conformance.proto.TrackedDeviceListSnapshot
 import com.android.adblib.conformance.proto.TrackerDevicesRequest
 import com.android.adblib.conformance.proto.TrackerSnapshot
@@ -209,6 +225,7 @@ class ConformanceContext(
         .setAmServiceRetryDelayMs(options.amServiceRetryDelayMs)
         .setPmServiceTimeoutMs(options.pmServiceTimeoutMs)
         .setPmServiceRetryDelayMs(options.pmServiceRetryDelayMs)
+    options.overrideUtcNowEpochSecs?.let { openReq.setOverrideUtcNowEpochSecs(it) }
     val openEvent = client.callUnary(HarnessRequest.newBuilder().setOpenSession(openReq))
     if (openEvent.payloadCase != HarnessEvent.PayloadCase.OK) {
       throw IllegalStateException("OpenSession failed on $implLabel: $openEvent")
@@ -1243,6 +1260,152 @@ class ConformanceContext(
     ) {
       it.empty
     }
+
+  // --- Sync v1/v2 RPC helpers ---
+
+  fun syncOpen(device: DeviceSelector): HarnessOutcome<Long> =
+    callUnary(
+      opName = "syncOpen",
+      builder = HarnessRequest.newBuilder().setSyncOpen(SyncOpenRequest.newBuilder().setDevice(device)),
+    ) {
+      it.syncHandle.syncHandleId
+    }
+
+  fun syncShutdown(syncHandleId: Long, keepClosedHandle: Boolean = false): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "syncShutdown(keepClosed=$keepClosedHandle)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setSyncShutdown(SyncShutdownRequest.newBuilder().setSyncHandleId(syncHandleId).setKeepClosedHandle(keepClosedHandle)),
+    ) {
+      it.empty
+    }
+
+  fun syncSend(
+    device: DeviceSelector? = null,
+    syncHandleId: Long = 0L,
+    remoteFilePath: String,
+    remoteFileModeBits: Int,
+    remoteFileTimeEpochSecs: Long? = null,
+    data: ByteArray = ByteArray(0),
+    localFilePath: String? = null,
+    bufferSize: Int = 0,
+    recordProgress: Boolean = false,
+  ): HarnessOutcome<SyncTransferResult> {
+    val req =
+      SyncSendRequest.newBuilder()
+        .setSyncHandleId(syncHandleId)
+        .setRemoteFilePath(remoteFilePath)
+        .setRemoteFileModeBits(remoteFileModeBits)
+        .setData(ByteString.copyFrom(data))
+        .setBufferSize(bufferSize)
+        .setRecordProgress(recordProgress)
+    device?.let { req.setDevice(it) }
+    remoteFileTimeEpochSecs?.let { req.setRemoteFileTimeEpochSecs(it) }
+    localFilePath?.let { req.setLocalFilePath(it) }
+    return callUnary("syncSend($remoteFilePath)", HarnessRequest.newBuilder().setSyncSend(req)) { it.syncTransfer }
+  }
+
+  fun syncSendV2(
+    device: DeviceSelector? = null,
+    syncHandleId: Long = 0L,
+    remoteFilePath: String,
+    remoteFileModeBits: Int,
+    remoteFileTimeEpochSecs: Long? = null,
+    data: ByteArray = ByteArray(0),
+    localFilePath: String? = null,
+    bufferSize: Int = 0,
+    recordProgress: Boolean = false,
+    compression: SendV2Compression = SendV2Compression.SEND_V2_COMPRESSION_AUTO,
+    fallbackToSendV1: Boolean? = null,
+    allowErrorKinds: AllowedErrorKinds? = null,
+  ): HarnessOutcome<SyncTransferResult> {
+    val req =
+      SyncSendV2Request.newBuilder()
+        .setSyncHandleId(syncHandleId)
+        .setRemoteFilePath(remoteFilePath)
+        .setRemoteFileModeBits(remoteFileModeBits)
+        .setData(ByteString.copyFrom(data))
+        .setBufferSize(bufferSize)
+        .setRecordProgress(recordProgress)
+        .setCompression(compression)
+    device?.let { req.setDevice(it) }
+    remoteFileTimeEpochSecs?.let { req.setRemoteFileTimeEpochSecs(it) }
+    localFilePath?.let { req.setLocalFilePath(it) }
+    fallbackToSendV1?.let { req.setFallbackToSendV1(it) }
+    return callUnary(
+      opName = "syncSendV2($remoteFilePath)",
+      builder = HarnessRequest.newBuilder().setSyncSendV2(req),
+      allowErrorKinds = allowErrorKinds,
+    ) {
+      it.syncTransfer
+    }
+  }
+
+  fun syncRecv(
+    device: DeviceSelector? = null,
+    syncHandleId: Long = 0L,
+    remoteFilePath: String,
+    localFilePath: String? = null,
+    bufferSize: Int = 0,
+    recordProgress: Boolean = false,
+  ): HarnessOutcome<SyncRecvResult> {
+    val req =
+      SyncRecvRequest.newBuilder()
+        .setSyncHandleId(syncHandleId)
+        .setRemoteFilePath(remoteFilePath)
+        .setBufferSize(bufferSize)
+        .setRecordProgress(recordProgress)
+    device?.let { req.setDevice(it) }
+    localFilePath?.let { req.setLocalFilePath(it) }
+    return callUnary("syncRecv($remoteFilePath)", HarnessRequest.newBuilder().setSyncRecv(req)) { it.syncRecv }
+  }
+
+  fun syncStat(device: DeviceSelector? = null, syncHandleId: Long = 0L, remoteFilePath: String): HarnessOutcome<SyncStatResult> {
+    val req = SyncStatRequest.newBuilder().setSyncHandleId(syncHandleId).setRemoteFilePath(remoteFilePath)
+    device?.let { req.setDevice(it) }
+    return callUnary("syncStat($remoteFilePath)", HarnessRequest.newBuilder().setSyncStat(req)) { it.syncStat }
+  }
+
+  fun syncStatV2(
+    device: DeviceSelector? = null,
+    syncHandleId: Long = 0L,
+    remoteFilePath: String,
+    fallbackToStatV1: Boolean? = null,
+  ): HarnessOutcome<FileStatV2> {
+    val req = SyncStatV2Request.newBuilder().setSyncHandleId(syncHandleId).setRemoteFilePath(remoteFilePath)
+    device?.let { req.setDevice(it) }
+    fallbackToStatV1?.let { req.setFallbackToStatV1(it) }
+    return callUnary("syncStatV2($remoteFilePath)", HarnessRequest.newBuilder().setSyncStatV2(req)) { it.syncStatV2 }
+  }
+
+  fun syncList(
+    device: DeviceSelector? = null,
+    syncHandleId: Long = 0L,
+    remoteFilePath: String,
+    skipDotEntries: Boolean? = null,
+  ): HarnessOutcome<DirectoryEntryList> {
+    val req = SyncListRequest.newBuilder().setSyncHandleId(syncHandleId).setRemoteFilePath(remoteFilePath)
+    device?.let { req.setDevice(it) }
+    skipDotEntries?.let { req.setSkipDotEntries(it) }
+    return callUnary("syncList($remoteFilePath)", HarnessRequest.newBuilder().setSyncList(req)) { it.syncList }
+  }
+
+  fun syncListV2(
+    device: DeviceSelector? = null,
+    syncHandleId: Long = 0L,
+    remoteFilePath: String,
+    skipDotEntries: Boolean? = null,
+    skipErrorEntries: Boolean? = null,
+    fallbackToListV1: Boolean? = null,
+  ): HarnessOutcome<DirectoryEntryV2List> {
+    val req = SyncListV2Request.newBuilder().setSyncHandleId(syncHandleId).setRemoteFilePath(remoteFilePath)
+    device?.let { req.setDevice(it) }
+    skipDotEntries?.let { req.setSkipDotEntries(it) }
+    skipErrorEntries?.let { req.setSkipErrorEntries(it) }
+    fallbackToListV1?.let { req.setFallbackToListV1(it) }
+    return callUnary("syncListV2($remoteFilePath)", HarnessRequest.newBuilder().setSyncListV2(req)) { it.syncListV2 }
+  }
 
   // --- Generic multiplexed primitives ---
 

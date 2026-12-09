@@ -17,9 +17,11 @@ package com.android.adblib.conformance.harness
 
 import com.android.adblib.AdbActivityManagerException
 import com.android.adblib.AdbDeviceFailResponseException
+import com.android.adblib.AdbDeviceSyncServices
 import com.android.adblib.AdbHostFailResponseException
 import com.android.adblib.AdbHostServices
 import com.android.adblib.AdbIOTimeoutException
+import com.android.adblib.AdbOutputChannel
 import com.android.adblib.AdbPackageManagerException
 import com.android.adblib.AdbProtocolErrorException
 import com.android.adblib.AdbServerChannelProvider
@@ -38,7 +40,11 @@ import com.android.adblib.DeviceList
 import com.android.adblib.DeviceProperty
 import com.android.adblib.DeviceSelector
 import com.android.adblib.DeviceState
+import com.android.adblib.DirectoryEntry
+import com.android.adblib.DirectoryEntryV2
 import com.android.adblib.ErrorLine
+import com.android.adblib.FileStat
+import com.android.adblib.FileStatV2
 import com.android.adblib.ForwardSocketInfo
 import com.android.adblib.ForwardSocketList
 import com.android.adblib.INFINITE_DURATION
@@ -49,9 +55,11 @@ import com.android.adblib.MdnsServices
 import com.android.adblib.MdnsStatus
 import com.android.adblib.MdnsTrackServiceInfo
 import com.android.adblib.PairResult
+import com.android.adblib.RemoteFileMode
 import com.android.adblib.ReverseSocketInfo
 import com.android.adblib.ReverseSocketList
 import com.android.adblib.RootResult
+import com.android.adblib.SYNC_DATA_MAX
 import com.android.adblib.ServerStatus
 import com.android.adblib.ShellCollector
 import com.android.adblib.ShellCommand
@@ -60,6 +68,7 @@ import com.android.adblib.ShellOptions
 import com.android.adblib.ShellV2Collector
 import com.android.adblib.SocketSpec
 import com.android.adblib.StateFlowStatus
+import com.android.adblib.SyncProgress
 import com.android.adblib.TrackedDeviceList
 import com.android.adblib.WaitForState
 import com.android.adblib.WaitForTransport
@@ -90,9 +99,15 @@ import com.android.adblib.conformance.proto.DevicePropertyList
 import com.android.adblib.conformance.proto.DeviceSelector as ProtoDeviceSelector
 import com.android.adblib.conformance.proto.DeviceState as ProtoDeviceState
 import com.android.adblib.conformance.proto.DeviceStateResponse
+import com.android.adblib.conformance.proto.DirectoryEntry as ProtoDirectoryEntry
+import com.android.adblib.conformance.proto.DirectoryEntryList
+import com.android.adblib.conformance.proto.DirectoryEntryV2 as ProtoDirectoryEntryV2
+import com.android.adblib.conformance.proto.DirectoryEntryV2List
 import com.android.adblib.conformance.proto.EmptyResponse
 import com.android.adblib.conformance.proto.ErrorKind
 import com.android.adblib.conformance.proto.ErrorLine as ProtoErrorLine
+import com.android.adblib.conformance.proto.FileStat as ProtoFileStat
+import com.android.adblib.conformance.proto.FileStatV2 as ProtoFileStatV2
 import com.android.adblib.conformance.proto.ForwardSocketInfo as ProtoForwardSocketInfo
 import com.android.adblib.conformance.proto.ForwardSocketList as ProtoForwardSocketList
 import com.android.adblib.conformance.proto.HarnessError
@@ -117,6 +132,7 @@ import com.android.adblib.conformance.proto.PairResult as ProtoPairResult
 import com.android.adblib.conformance.proto.ReverseSocketInfo as ProtoReverseSocketInfo
 import com.android.adblib.conformance.proto.ReverseSocketList as ProtoReverseSocketList
 import com.android.adblib.conformance.proto.RootResult as ProtoRootResult
+import com.android.adblib.conformance.proto.SendV2Compression as ProtoSendV2Compression
 import com.android.adblib.conformance.proto.ServerStatus as ProtoServerStatus
 import com.android.adblib.conformance.proto.ServiceInstanceName as ProtoServiceInstanceName
 import com.android.adblib.conformance.proto.ShellCommandResult
@@ -132,6 +148,11 @@ import com.android.adblib.conformance.proto.StreamItem
 import com.android.adblib.conformance.proto.StringListResponse
 import com.android.adblib.conformance.proto.StringMapResponse
 import com.android.adblib.conformance.proto.StringResponse
+import com.android.adblib.conformance.proto.SyncHandleResponse
+import com.android.adblib.conformance.proto.SyncProgressSummary
+import com.android.adblib.conformance.proto.SyncRecvResult
+import com.android.adblib.conformance.proto.SyncStatResult
+import com.android.adblib.conformance.proto.SyncTransferResult
 import com.android.adblib.conformance.proto.TrackedDeviceListSnapshot
 import com.android.adblib.conformance.proto.TrackerSnapshot
 import com.android.adblib.conformance.proto.UsbBackend as ProtoUsbBackend
@@ -153,24 +174,34 @@ import com.android.adblib.reverseForward
 import com.android.adblib.rootAndWait
 import com.android.adblib.shell
 import com.android.adblib.shellCommand
+import com.android.adblib.syncRecv
+import com.android.adblib.syncSend
+import com.android.adblib.syncSendV2
 import com.android.adblib.trackDeviceInfo
 import com.android.adblib.trackDevices
 import com.android.adblib.unRootAndWait
 import com.android.adblib.waitForDevice
 import com.android.adblib.waitUntilState
 import com.android.adblib.withLineCollector
+import com.android.adblib.withSyncServices
 import com.android.fakeadbserver.daemon.ControlFraming
 import com.google.protobuf.ByteString
 import com.google.protobuf.InvalidProtocolBufferException
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.FileDescriptor
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.channels.InterruptedByTimeoutException
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -190,6 +221,8 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -200,6 +233,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 object KotlinHarnessMain {
 
+  private class SyncSessionEntry(val sync: AdbDeviceSyncServices, val mutex: Mutex = Mutex())
+
   private class SessionHandle(
     val host: AdbSessionHost,
     val session: AdbSession,
@@ -207,9 +242,29 @@ object KotlinHarnessMain {
   ) : AutoCloseable {
     val nextDeviceHandleId = AtomicLong(1)
     val connectedDevices = ConcurrentHashMap<Long, ConnectedDevice>()
+    val nextSyncHandleId = AtomicLong(1)
+    private val syncLock = Any()
+    private var closed = false
+    val syncSessions = ConcurrentHashMap<Long, SyncSessionEntry>()
 
     fun requireConnectedDevice(handleId: Long): ConnectedDevice {
       return connectedDevices[handleId] ?: throw IllegalArgumentException("Unknown connected_device handle_id: $handleId")
+    }
+
+    fun registerSyncSession(sync: AdbDeviceSyncServices): Long {
+      synchronized(syncLock) {
+        if (closed) {
+          runCatching { sync.close() }
+          throw ClosedSessionException("Session has been closed")
+        }
+        val syncId = nextSyncHandleId.getAndIncrement()
+        syncSessions[syncId] = SyncSessionEntry(sync)
+        return syncId
+      }
+    }
+
+    fun requireSyncSession(syncHandleId: Long): SyncSessionEntry {
+      return syncSessions[syncHandleId] ?: throw IllegalArgumentException("Unknown sync_handle_id: $syncHandleId")
     }
 
     fun closeSessionOnly() {
@@ -217,6 +272,15 @@ object KotlinHarnessMain {
     }
 
     override fun close() {
+      val toClose: List<SyncSessionEntry>
+      synchronized(syncLock) {
+        closed = true
+        toClose = syncSessions.values.toList()
+        syncSessions.clear()
+      }
+      for (entry in toClose) {
+        runCatching { entry.sync.close() }
+      }
       runCatching { session.close() }
       runCatching { host.close() }
       connectedDevices.clear()
@@ -234,8 +298,9 @@ object KotlinHarnessMain {
   @JvmStatic
   fun main(args: Array<String>) {
     // Save raw binary stdout before redirecting System.out to System.err so stray prints never
-    // corrupt length-prefixed Protobuf framing.
-    val protoOut = BufferedOutputStream(System.out)
+    // corrupt length-prefixed Protobuf framing. Use FileDescriptor.out directly so I/O errors
+    // throw instead of being swallowed by PrintStream.
+    val protoOut = BufferedOutputStream(FileOutputStream(FileDescriptor.out))
     val protoIn = BufferedInputStream(System.`in`)
     System.setOut(System.err)
 
@@ -302,9 +367,11 @@ object KotlinHarnessMain {
             sessions[request.sessionId]?.closeSessionOnly()
           } else {
             val jobs = cancelSessionJobs(request.sessionId)
-            closedSessionIds.add(request.sessionId)
             val handle = sessions.remove(request.sessionId)
-            handle?.close()
+            if (handle != null) {
+              closedSessionIds.add(request.sessionId)
+              handle.close()
+            }
             runBlocking {
               withTimeoutOrNull(5_000L) {
                 for (j in jobs) {
@@ -400,6 +467,14 @@ object KotlinHarnessMain {
       HarnessRequest.OpCase.DEVICE_PROPERTIES_ALL -> request.devicePropertiesAll.device
       HarnessRequest.OpCase.DEVICE_PROPERTIES_ALL_READONLY -> request.devicePropertiesAllReadonly.device
       HarnessRequest.OpCase.DEVICE_PROPERTIES_API -> request.devicePropertiesApi.device
+      HarnessRequest.OpCase.SYNC_OPEN -> request.syncOpen.device
+      HarnessRequest.OpCase.SYNC_SEND -> if (request.syncSend.syncHandleId == 0L) request.syncSend.device else null
+      HarnessRequest.OpCase.SYNC_SEND_V2 -> if (request.syncSendV2.syncHandleId == 0L) request.syncSendV2.device else null
+      HarnessRequest.OpCase.SYNC_RECV -> if (request.syncRecv.syncHandleId == 0L) request.syncRecv.device else null
+      HarnessRequest.OpCase.SYNC_STAT -> if (request.syncStat.syncHandleId == 0L) request.syncStat.device else null
+      HarnessRequest.OpCase.SYNC_STAT_V2 -> if (request.syncStatV2.syncHandleId == 0L) request.syncStatV2.device else null
+      HarnessRequest.OpCase.SYNC_LIST -> if (request.syncList.syncHandleId == 0L) request.syncList.device else null
+      HarnessRequest.OpCase.SYNC_LIST_V2 -> if (request.syncListV2.syncHandleId == 0L) request.syncListV2.device else null
       else -> null
     }
 
@@ -420,12 +495,15 @@ object KotlinHarnessMain {
     if (req.pmServiceRetryDelayMs > 0) {
       propOverrides["com.android.adblib.pm.service.retry.delay"] = Duration.ofMillis(req.pmServiceRetryDelayMs).toString()
     }
+    val overrideUtcNow = if (req.hasOverrideUtcNowEpochSecs()) Instant.ofEpochSecond(req.overrideUtcNowEpochSecs) else null
     val host =
-      if (propOverrides.isEmpty()) {
+      if (propOverrides.isEmpty() && overrideUtcNow == null) {
         AdbSessionHost()
       } else {
         object : AdbSessionHost() {
           override fun getSystemProperty(name: String): String? = propOverrides[name] ?: super.getSystemProperty(name)
+
+          override fun utcNow(): Instant = overrideUtcNow ?: super.utcNow()
         }
       }
     val portRef = AtomicInteger(req.adbPort)
@@ -1231,6 +1309,198 @@ object KotlinHarnessMain {
           else -> throw IllegalArgumentException("Unsupported ConnectedDevicePmOp: ${req.op}")
         }
       }
+      HarnessRequest.OpCase.SYNC_OPEN -> {
+        val sync = deviceServices.sync(request.syncOpen.device.toAdblib())
+        val syncId = handle.registerSyncSession(sync)
+        emitOk(out, reqId, OkResponse.newBuilder().setSyncHandle(SyncHandleResponse.newBuilder().setSyncHandleId(syncId)).build())
+      }
+      HarnessRequest.OpCase.SYNC_SHUTDOWN -> {
+        val req = request.syncShutdown
+        val entry =
+          if (req.keepClosedHandle) {
+            handle.requireSyncSession(req.syncHandleId)
+          } else {
+            handle.syncSessions.remove(req.syncHandleId) ?: throw IllegalArgumentException("Unknown sync_handle_id: ${req.syncHandleId}")
+          }
+        try {
+          entry.mutex.withLock { entry.sync.shutdown() }
+        } finally {
+          runCatching { entry.sync.close() }
+        }
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.SYNC_SEND -> {
+        val req = request.syncSend
+        val mode = RemoteFileMode.fromModeBits(req.remoteFileModeBits)
+        val fileTime = if (req.hasRemoteFileTimeEpochSecs()) FileTime.from(req.remoteFileTimeEpochSecs, TimeUnit.SECONDS) else null
+        val bufferSize = if (req.bufferSize > 0) req.bufferSize else SYNC_DATA_MAX
+        val progress = if (req.recordProgress) RecordingSyncProgress() else null
+        if (req.syncHandleId > 0) {
+          val entry = handle.requireSyncSession(req.syncHandleId)
+          entry.mutex.withLock {
+            if (req.hasLocalFilePath()) {
+              session.channelFactory.openFile(Path.of(req.localFilePath)).use { source ->
+                entry.sync.send(source, req.remoteFilePath, mode, fileTime, progress, bufferSize)
+              }
+            } else {
+              val source = ByteBufferAdbInputChannel(ByteBuffer.wrap(req.data.toByteArray()))
+              entry.sync.send(source, req.remoteFilePath, mode, fileTime, progress, bufferSize)
+            }
+          }
+        } else if (req.hasLocalFilePath()) {
+          deviceServices.syncSend(
+            req.device.toAdblib(),
+            Path.of(req.localFilePath),
+            req.remoteFilePath,
+            mode,
+            fileTime,
+            progress,
+            bufferSize,
+          )
+        } else {
+          val source = ByteBufferAdbInputChannel(ByteBuffer.wrap(req.data.toByteArray()))
+          deviceServices.syncSend(req.device.toAdblib(), source, req.remoteFilePath, mode, fileTime, progress, bufferSize)
+        }
+        val res = SyncTransferResult.newBuilder()
+        progress?.let { res.setProgress(it.toProto()) }
+        emitOk(out, reqId, OkResponse.newBuilder().setSyncTransfer(res).build())
+      }
+      HarnessRequest.OpCase.SYNC_SEND_V2 -> {
+        val req = request.syncSendV2
+        val mode = RemoteFileMode.fromModeBits(req.remoteFileModeBits)
+        val fileTime = if (req.hasRemoteFileTimeEpochSecs()) FileTime.from(req.remoteFileTimeEpochSecs, TimeUnit.SECONDS) else null
+        val bufferSize = if (req.bufferSize > 0) req.bufferSize else SYNC_DATA_MAX
+        val progress = if (req.recordProgress) RecordingSyncProgress() else null
+        val compression =
+          when (req.compression) {
+            ProtoSendV2Compression.SEND_V2_COMPRESSION_NONE -> AdbDeviceSyncServices.SendV2Compression.NONE
+            ProtoSendV2Compression.SEND_V2_COMPRESSION_LZ4 -> AdbDeviceSyncServices.SendV2Compression.LZ4
+            else -> AdbDeviceSyncServices.SendV2Compression.AUTO
+          }
+        val fallback = if (req.hasFallbackToSendV1()) req.fallbackToSendV1 else true
+        val options = AdbDeviceSyncServices.SendV2Options(compression = compression, fallbackToSendV1 = fallback)
+        if (req.syncHandleId > 0) {
+          val entry = handle.requireSyncSession(req.syncHandleId)
+          entry.mutex.withLock {
+            if (req.hasLocalFilePath()) {
+              session.channelFactory.openFile(Path.of(req.localFilePath)).use { source ->
+                entry.sync.sendV2(source, req.remoteFilePath, mode, fileTime, progress, bufferSize, options)
+              }
+            } else {
+              val source = ByteBufferAdbInputChannel(ByteBuffer.wrap(req.data.toByteArray()))
+              entry.sync.sendV2(source, req.remoteFilePath, mode, fileTime, progress, bufferSize, options)
+            }
+          }
+        } else if (req.hasLocalFilePath()) {
+          deviceServices.syncSendV2(
+            req.device.toAdblib(),
+            Path.of(req.localFilePath),
+            req.remoteFilePath,
+            mode,
+            fileTime,
+            progress,
+            bufferSize,
+            options,
+          )
+        } else {
+          val source = ByteBufferAdbInputChannel(ByteBuffer.wrap(req.data.toByteArray()))
+          deviceServices.syncSendV2(req.device.toAdblib(), source, req.remoteFilePath, mode, fileTime, progress, bufferSize, options)
+        }
+        val res = SyncTransferResult.newBuilder()
+        progress?.let { res.setProgress(it.toProto()) }
+        emitOk(out, reqId, OkResponse.newBuilder().setSyncTransfer(res).build())
+      }
+      HarnessRequest.OpCase.SYNC_RECV -> {
+        val req = request.syncRecv
+        val bufferSize = if (req.bufferSize > 0) req.bufferSize else SYNC_DATA_MAX
+        val progress = if (req.recordProgress) RecordingSyncProgress() else null
+        val resBuilder = SyncRecvResult.newBuilder()
+        if (req.hasLocalFilePath()) {
+          if (req.syncHandleId > 0) {
+            val entry = handle.requireSyncSession(req.syncHandleId)
+            entry.mutex.withLock {
+              session.channelFactory.createFile(Path.of(req.localFilePath)).use { dest ->
+                entry.sync.recv(req.remoteFilePath, dest, progress, bufferSize)
+              }
+            }
+          } else {
+            deviceServices.syncRecv(req.device.toAdblib(), req.remoteFilePath, Path.of(req.localFilePath), progress, bufferSize)
+          }
+        } else {
+          val dest = ByteArrayAdbOutputChannel()
+          if (req.syncHandleId > 0) {
+            val entry = handle.requireSyncSession(req.syncHandleId)
+            entry.mutex.withLock { entry.sync.recv(req.remoteFilePath, dest, progress, bufferSize) }
+          } else {
+            deviceServices.syncRecv(req.device.toAdblib(), req.remoteFilePath, dest, progress, bufferSize)
+          }
+          resBuilder.setData(ByteString.copyFrom(dest.toByteArray()))
+        }
+        progress?.let { resBuilder.setProgress(it.toProto()) }
+        emitOk(out, reqId, OkResponse.newBuilder().setSyncRecv(resBuilder).build())
+      }
+      HarnessRequest.OpCase.SYNC_STAT -> {
+        val req = request.syncStat
+        val stat =
+          if (req.syncHandleId > 0) {
+            val entry = handle.requireSyncSession(req.syncHandleId)
+            entry.mutex.withLock { entry.sync.stat(req.remoteFilePath) }
+          } else {
+            deviceServices.withSyncServices(req.device.toAdblib()) { it.stat(req.remoteFilePath) }
+          }
+        val b = SyncStatResult.newBuilder()
+        stat?.let { b.setStat(it.toProto()) }
+        emitOk(out, reqId, OkResponse.newBuilder().setSyncStat(b).build())
+      }
+      HarnessRequest.OpCase.SYNC_STAT_V2 -> {
+        val req = request.syncStatV2
+        val options = AdbDeviceSyncServices.StatV2Options(fallbackToStatV1 = if (req.hasFallbackToStatV1()) req.fallbackToStatV1 else true)
+        val stat =
+          if (req.syncHandleId > 0) {
+            val entry = handle.requireSyncSession(req.syncHandleId)
+            entry.mutex.withLock { entry.sync.statV2(req.remoteFilePath, options) }
+          } else {
+            deviceServices.withSyncServices(req.device.toAdblib()) { it.statV2(req.remoteFilePath, options) }
+          }
+        emitOk(out, reqId, OkResponse.newBuilder().setSyncStatV2(stat.toProto()).build())
+      }
+      HarnessRequest.OpCase.SYNC_LIST -> {
+        val req = request.syncList
+        val options = AdbDeviceSyncServices.ListOptions(skipDotEntries = if (req.hasSkipDotEntries()) req.skipDotEntries else true)
+        val entries =
+          if (req.syncHandleId > 0) {
+            val entry = handle.requireSyncSession(req.syncHandleId)
+            entry.mutex.withLock { entry.sync.list(req.remoteFilePath, options).toList() }
+          } else {
+            deviceServices.withSyncServices(req.device.toAdblib()) { it.list(req.remoteFilePath, options).toList() }
+          }
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder().setSyncList(DirectoryEntryList.newBuilder().addAllEntries(entries.map { it.toProto() })).build(),
+        )
+      }
+      HarnessRequest.OpCase.SYNC_LIST_V2 -> {
+        val req = request.syncListV2
+        val options =
+          AdbDeviceSyncServices.ListV2Options(
+            skipDotEntries = if (req.hasSkipDotEntries()) req.skipDotEntries else true,
+            skipErrorEntries = if (req.hasSkipErrorEntries()) req.skipErrorEntries else true,
+            fallbackToListV1 = if (req.hasFallbackToListV1()) req.fallbackToListV1 else true,
+          )
+        val entries =
+          if (req.syncHandleId > 0) {
+            val entry = handle.requireSyncSession(req.syncHandleId)
+            entry.mutex.withLock { entry.sync.listV2(req.remoteFilePath, options).toList() }
+          } else {
+            deviceServices.withSyncServices(req.device.toAdblib()) { it.listV2(req.remoteFilePath, options).toList() }
+          }
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder().setSyncListV2(DirectoryEntryV2List.newBuilder().addAllEntries(entries.map { it.toProto() })).build(),
+        )
+      }
       HarnessRequest.OpCase.OP_NOT_SET,
       HarnessRequest.OpCase.OPEN_SESSION,
       HarnessRequest.OpCase.UPDATE_SESSION_PORT,
@@ -1718,4 +1988,87 @@ private class BytesShellV2Collector : ShellV2Collector<RawShellV2Output> {
   override suspend fun end(collector: FlowCollector<RawShellV2Output>, exitCode: Int) {
     collector.emit(RawShellV2Output(stdoutBuf.toByteArray(), stderrBuf.toByteArray(), exitCode))
   }
+}
+
+private fun FileStat.toProto(): ProtoFileStat =
+  ProtoFileStat.newBuilder()
+    .setModeBits(remoteFileMode.modeBits)
+    .setPosixString(remoteFileMode.posixString)
+    .setSize(size)
+    .setLastModifiedEpochSecs(lastModified.toInstant().epochSecond)
+    .build()
+
+private fun FileStatV2.toProto(): ProtoFileStatV2 =
+  ProtoFileStatV2.newBuilder()
+    .setErrno(errno)
+    .setModeBits(mode.modeBits)
+    .setPosixString(mode.posixString)
+    .setSize(size)
+    .setLastModifiedEpochSecs(lastModifiedTime.toInstant().epochSecond)
+    .setLastAccessEpochSecs(lastAccessTime.toInstant().epochSecond)
+    .setCreationEpochSecs(creationTime.toInstant().epochSecond)
+    .setDev(dev)
+    .setInode(inode)
+    .setNlink(nlink)
+    .setUid(uid)
+    .setGid(gid)
+    .build()
+
+private fun DirectoryEntry.toProto(): ProtoDirectoryEntry =
+  ProtoDirectoryEntry.newBuilder().setFileName(fileName).setFileStat(fileStat.toProto()).build()
+
+private fun DirectoryEntryV2.toProto(): ProtoDirectoryEntryV2 =
+  ProtoDirectoryEntryV2.newBuilder().setFileName(fileName).setFileStat(fileStat.toProto()).build()
+
+private class ByteArrayAdbOutputChannel : AdbOutputChannel {
+  private val output = ByteArrayOutputStream()
+
+  override suspend fun writeBuffer(buffer: ByteBuffer, timeout: Long, unit: TimeUnit) {
+    val chunk = ByteArray(buffer.remaining())
+    buffer.get(chunk)
+    output.write(chunk)
+  }
+
+  override fun close() {}
+
+  fun toByteArray(): ByteArray = output.toByteArray()
+}
+
+private class RecordingSyncProgress : SyncProgress {
+  private var started = false
+  private var startedPath = ""
+  private var hasProgress = false
+  private var progressMonotonic = true
+  private var lastProgressBytes = 0L
+  private var done = false
+  private var doneTotalBytes = 0L
+
+  override suspend fun transferStarted(remotePath: String) {
+    started = true
+    startedPath = remotePath
+  }
+
+  override suspend fun transferProgress(remotePath: String, totalBytesSoFar: Long) {
+    if (hasProgress && totalBytesSoFar < lastProgressBytes) {
+      progressMonotonic = false
+    }
+    hasProgress = true
+    lastProgressBytes = totalBytesSoFar
+  }
+
+  override suspend fun transferDone(remotePath: String, totalBytes: Long) {
+    done = true
+    doneTotalBytes = totalBytes
+  }
+
+  fun toProto(): SyncProgressSummary =
+    SyncProgressSummary.newBuilder()
+      .setStarted(started)
+      .setStartedPath(startedPath)
+      .setHasProgress(hasProgress)
+      .setProgressMonotonic(progressMonotonic)
+      .setLastProgressBytes(lastProgressBytes)
+      .setDone(done)
+      .setDoneTotalBytes(doneTotalBytes)
+      .build()
 }

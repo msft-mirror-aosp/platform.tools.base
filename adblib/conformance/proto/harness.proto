@@ -85,6 +85,17 @@ message HarnessRequest {
     DevicePropertiesAllReadonlyRequest device_properties_all_readonly = 76;
     DevicePropertiesApiRequest device_properties_api = 77;
 
+    // AdbDeviceSyncServices (80-99)
+    SyncOpenRequest sync_open = 80;
+    SyncShutdownRequest sync_shutdown = 81;
+    SyncSendRequest sync_send = 82;
+    SyncSendV2Request sync_send_v2 = 83;
+    SyncRecvRequest sync_recv = 84;
+    SyncStatRequest sync_stat = 85;
+    SyncStatV2Request sync_stat_v2 = 86;
+    SyncListRequest sync_list = 87;
+    SyncListV2Request sync_list_v2 = 88;
+
     // ActivityManager & PackageManager (100-119)
     AmForceStopRequest am_force_stop = 100;
     AmCrashRequest am_crash = 101;
@@ -109,9 +120,6 @@ message HarnessRequest {
     ConnectedDeviceReverseForwardRequest connected_device_reverse_forward = 132;
     ConnectedDeviceAmRequest connected_device_am = 133;
     ConnectedDevicePmRequest connected_device_pm = 134;
-
-    // Reserved for Milestone C2.5:
-    // 80-99: AdbDeviceSyncServices
   }
 }
 
@@ -158,6 +166,15 @@ message OkResponse {
     RootResult root_result = 67;
     DevicePropertyList device_property_list = 68;
     StringMapResponse string_map = 69;
+
+    // Sync results (80-99)
+    SyncHandleResponse sync_handle = 80;
+    SyncTransferResult sync_transfer = 81;
+    SyncRecvResult sync_recv = 82;
+    SyncStatResult sync_stat = 83;
+    FileStatV2 sync_stat_v2 = 84;
+    DirectoryEntryList sync_list = 85;
+    DirectoryEntryV2List sync_list_v2 = 86;
 
     // ActivityManager & PackageManager results (100-119)
     AmCapabilitiesResult am_capabilities = 100;
@@ -258,6 +275,7 @@ message OpenSessionRequest {
   uint64 am_service_retry_delay_ms = 5;
   uint64 pm_service_timeout_ms = 6;
   uint64 pm_service_retry_delay_ms = 7;
+  optional int64 override_utc_now_epoch_secs = 8;
 }
 
 message OpenSessionResponse {
@@ -1023,4 +1041,156 @@ message ConnectedDevicePmRequest {
   uint64 handle_id = 1;
   ConnectedDevicePmOp op = 2;
   string package_name = 3;
+}
+
+// --- AdbDeviceSyncServices (Sync v1/v2) ---
+
+enum SendV2Compression {
+  SEND_V2_COMPRESSION_UNSPECIFIED = 0;
+  SEND_V2_COMPRESSION_AUTO = 1;
+  SEND_V2_COMPRESSION_NONE = 2;
+  SEND_V2_COMPRESSION_LZ4 = 3;
+}
+
+message SyncHandleResponse {
+  uint64 sync_handle_id = 1;
+}
+
+message SyncProgressSummary {
+  bool started = 1;
+  string started_path = 2;
+  bool has_progress = 3;
+  bool progress_monotonic = 4;
+  int64 last_progress_bytes = 5;
+  bool done = 6;
+  int64 done_total_bytes = 7;
+}
+
+message SyncTransferResult {
+  optional SyncProgressSummary progress = 1;
+}
+
+message SyncRecvResult {
+  bytes data = 1;
+  optional SyncProgressSummary progress = 2;
+}
+
+message FileStat {
+  int32 mode_bits = 1;
+  string posix_string = 2;
+  int32 size = 3;
+  int64 last_modified_epoch_secs = 4;
+}
+
+message SyncStatResult {
+  optional FileStat stat = 1;
+}
+
+message FileStatV2 {
+  int32 errno = 1;
+  int32 mode_bits = 2;
+  string posix_string = 3;
+  int64 size = 4;
+  int64 last_modified_epoch_secs = 5;
+  int64 last_access_epoch_secs = 6;
+  int64 creation_epoch_secs = 7;
+  int64 dev = 8;
+  int64 inode = 9;
+  int32 nlink = 10;
+  int32 uid = 11;
+  int32 gid = 12;
+}
+
+message DirectoryEntry {
+  string file_name = 1;
+  FileStat file_stat = 2;
+}
+
+message DirectoryEntryList {
+  repeated DirectoryEntry entries = 1;
+}
+
+message DirectoryEntryV2 {
+  string file_name = 1;
+  FileStatV2 file_stat = 2;
+}
+
+message DirectoryEntryV2List {
+  repeated DirectoryEntryV2 entries = 1;
+}
+
+message SyncOpenRequest {
+  DeviceSelector device = 1;
+}
+
+message SyncShutdownRequest {
+  uint64 sync_handle_id = 1;
+  // When true, closes the underlying sync connection while keeping the handle
+  // registered so tests can verify operations on a closed sync handle fail.
+  bool keep_closed_handle = 2;
+}
+
+message SyncSendRequest {
+  // Set either `sync_handle_id` (> 0) for an existing session or `device` for one-shot syncSend.
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+  int32 remote_file_mode_bits = 4;
+  optional int64 remote_file_time_epoch_secs = 5;
+  bytes data = 6;
+  optional string local_file_path = 7;
+  int32 buffer_size = 8;
+  bool record_progress = 9;
+}
+
+message SyncSendV2Request {
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+  int32 remote_file_mode_bits = 4;
+  optional int64 remote_file_time_epoch_secs = 5;
+  bytes data = 6;
+  optional string local_file_path = 7;
+  int32 buffer_size = 8;
+  bool record_progress = 9;
+  SendV2Compression compression = 10;
+  optional bool fallback_to_send_v1 = 11;
+}
+
+message SyncRecvRequest {
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+  optional string local_file_path = 4;
+  int32 buffer_size = 5;
+  bool record_progress = 6;
+}
+
+message SyncStatRequest {
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+}
+
+message SyncStatV2Request {
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+  optional bool fallback_to_stat_v1 = 4;
+}
+
+message SyncListRequest {
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+  optional bool skip_dot_entries = 4;
+}
+
+message SyncListV2Request {
+  uint64 sync_handle_id = 1;
+  optional DeviceSelector device = 2;
+  string remote_file_path = 3;
+  optional bool skip_dot_entries = 4;
+  optional bool skip_error_entries = 5;
+  optional bool fallback_to_list_v1 = 6;
 }

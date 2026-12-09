@@ -20,16 +20,21 @@ import com.android.fakeadbserver.daemon.proto.AddMdnsServiceRequest
 import com.android.fakeadbserver.daemon.proto.AwaitServerTerminationRequest
 import com.android.fakeadbserver.daemon.proto.ConnectDeviceRequest
 import com.android.fakeadbserver.daemon.proto.ControlRequest
+import com.android.fakeadbserver.daemon.proto.CreateFileRequest
 import com.android.fakeadbserver.daemon.proto.DeviceLogKind
 import com.android.fakeadbserver.daemon.proto.DeviceStatus
 import com.android.fakeadbserver.daemon.proto.DisconnectDeviceRequest
 import com.android.fakeadbserver.daemon.proto.FailHostServiceRequest
+import com.android.fakeadbserver.daemon.proto.FileKind
 import com.android.fakeadbserver.daemon.proto.GetDeviceInfoRequest
 import com.android.fakeadbserver.daemon.proto.GetDeviceLogsRequest
 import com.android.fakeadbserver.daemon.proto.GetFeaturesRequest
+import com.android.fakeadbserver.daemon.proto.GetFileRequest
+import com.android.fakeadbserver.daemon.proto.GetFileResponse
 import com.android.fakeadbserver.daemon.proto.GetGcPidsRequest
 import com.android.fakeadbserver.daemon.proto.GetPortForwardersRequest
 import com.android.fakeadbserver.daemon.proto.GetReceivedRequestsRequest
+import com.android.fakeadbserver.daemon.proto.GetSyncSendRequestsRequest
 import com.android.fakeadbserver.daemon.proto.HasClientRequest
 import com.android.fakeadbserver.daemon.proto.HasProfileableProcessRequest
 import com.android.fakeadbserver.daemon.proto.HostConnectionType
@@ -54,6 +59,7 @@ import com.android.fakeadbserver.daemon.proto.StartServerRequest
 import com.android.fakeadbserver.daemon.proto.StopClientRequest
 import com.android.fakeadbserver.daemon.proto.StopProfileableProcessRequest
 import com.android.fakeadbserver.daemon.proto.StopServerRequest
+import com.android.fakeadbserver.daemon.proto.SyncSendRequestInfo
 import com.google.protobuf.ByteString
 
 /**
@@ -420,5 +426,41 @@ class FakeAdbHandle(
           )
       )
     }
+
+    fun createFile(
+      path: String,
+      permission: Int,
+      modifiedDateSecs: Int,
+      bytes: ByteArray,
+      kind: FileKind = FileKind.FILE_KIND_FILE,
+    ) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setCreateFile(
+            CreateFileRequest.newBuilder()
+              .setServerId(serverId)
+              .setSerial(serial)
+              .setPath(path)
+              .setPermission(permission)
+              .setModifiedDate(modifiedDateSecs)
+              .setBytes(ByteString.copyFrom(bytes))
+              .setKind(kind)
+          )
+      )
+    }
+
+    fun getFile(path: String): GetFileResponse =
+      client
+        .call(ControlRequest.newBuilder().setGetFile(GetFileRequest.newBuilder().setServerId(serverId).setSerial(serial).setPath(path)))
+        .file
+
+    fun syncSendRequests(): List<SyncSendRequestInfo> =
+      client
+        .call(
+          ControlRequest.newBuilder()
+            .setGetSyncSendRequests(GetSyncSendRequestsRequest.newBuilder().setServerId(serverId).setSerial(serial))
+        )
+        .syncSendRequests
+        .requestsList
   }
 }

@@ -18,6 +18,8 @@ package com.android.adblib.conformance.support
 import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.DeviceList
 import com.android.adblib.conformance.proto.DevicePropertyList
+import com.android.adblib.conformance.proto.DirectoryEntryList
+import com.android.adblib.conformance.proto.DirectoryEntryV2List
 import com.android.adblib.conformance.proto.ErrorKind
 import com.android.adblib.conformance.proto.ErrorLine
 import com.android.adblib.conformance.proto.ForwardSocketList
@@ -70,6 +72,7 @@ data class ConformanceOptions(
   val amServiceRetryDelayMs: Long = 0L,
   val pmServiceTimeoutMs: Long = 0L,
   val pmServiceRetryDelayMs: Long = 0L,
+  val overrideUtcNowEpochSecs: Long? = null,
 )
 
 /**
@@ -246,6 +249,17 @@ object TranscriptCanonicalizer {
       OkResponse.ResultCase.CONNECTED_DEVICE_HANDLE -> {
         // Handle IDs are harness-internal counters; normalize to 0.
         b.setConnectedDeviceHandle(ok.connectedDeviceHandle.toBuilder().setHandleId(0L))
+      }
+      OkResponse.ResultCase.SYNC_HANDLE -> {
+        b.setSyncHandle(ok.syncHandle.toBuilder().setSyncHandleId(0L))
+      }
+      OkResponse.ResultCase.SYNC_LIST -> {
+        val sorted = ok.syncList.entriesList.sortedBy { it.fileName }
+        b.setSyncList(DirectoryEntryList.newBuilder().addAllEntries(sorted))
+      }
+      OkResponse.ResultCase.SYNC_LIST_V2 -> {
+        val sorted = ok.syncListV2.entriesList.sortedBy { it.fileName }
+        b.setSyncListV2(DirectoryEntryV2List.newBuilder().addAllEntries(sorted))
       }
       OkResponse.ResultCase.PAIR_RESULT -> {
         val pair = ok.pairResult

@@ -89,6 +89,7 @@ fun conformanceTest(
   amServiceRetryDelayMs: Long = 0L,
   pmServiceTimeoutMs: Long = 0L,
   pmServiceRetryDelayMs: Long = 0L,
+  overrideUtcNowEpochSecs: Long? = null,
   scenario: (ConformanceContext) -> Unit,
 ) {
   ConformanceRunner.run(
@@ -100,6 +101,7 @@ fun conformanceTest(
       amServiceRetryDelayMs = amServiceRetryDelayMs,
       pmServiceTimeoutMs = pmServiceTimeoutMs,
       pmServiceRetryDelayMs = pmServiceRetryDelayMs,
+      overrideUtcNowEpochSecs = overrideUtcNowEpochSecs,
     ),
     scenario,
   )
