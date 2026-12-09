@@ -181,6 +181,7 @@ rust_library(
     deps = [
         ":adb_server_proto_rust_proto",
         "@com_google_protobuf//rust:protobuf",
+        "@crates//:log",
     ],
 )
 

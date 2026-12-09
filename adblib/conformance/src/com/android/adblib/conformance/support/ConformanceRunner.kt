@@ -26,9 +26,10 @@ package com.android.adblib.conformance.support
 object ConformanceRunner {
 
   const val IMPLS_PROPERTY = "adblib.conformance.impls"
+  const val IMPLS_ENV_VAR = "ADBLIB_CONFORMANCE_IMPLS"
 
   fun configuredRuns(): List<Pair<String, HarnessImplementation>> {
-    val raw = System.getProperty(IMPLS_PROPERTY)?.trim()
+    val raw = System.getenv(IMPLS_ENV_VAR)?.trim()?.takeIf { it.isNotEmpty() } ?: System.getProperty(IMPLS_PROPERTY)?.trim()
     val impls =
       if (raw.isNullOrEmpty()) {
         listOf(HarnessImplementation.KOTLIN)

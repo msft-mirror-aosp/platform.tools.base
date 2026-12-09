@@ -1,0 +1,36 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "adblib_testing",
+    testonly = True,
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "adblib_testing",
+    crate_root = "src/lib.rs",
+    data = [
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    rustc_env = {
+        "FAKE_ADB_DAEMON_RLOCATION": "$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+    },
+    visibility = ["//visibility:public"],
+    deps = [
+        "//tools/base/adblib:adblib_rust",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_rust_proto",
+        "@com_google_protobuf//rust:protobuf",
+        "@rules_rust//rust/runfiles",
+    ],
+)
+
+rust_test(
+    name = "adblib_testing_test",
+    size = "small",
+    crate = ":adblib_testing",
+    data = [
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+)
