@@ -50,7 +50,7 @@ pub fn parse_forward_socket_list(input: &str) -> ForwardSocketList {
 }
 
 /// Matches Kotlin's `Regex("([^ ]+) ([^ ]+) ([^ ]+)").find(line)`.
-fn find_three_space_separated_tokens(line: &str) -> Option<(&str, &str, &str)> {
+pub(crate) fn find_three_space_separated_tokens(line: &str) -> Option<(&str, &str, &str)> {
     let bytes = line.as_bytes();
     let mut i = 0;
     while i < bytes.len() {

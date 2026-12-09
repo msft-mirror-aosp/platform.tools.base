@@ -143,6 +143,19 @@ impl ChannelProvider for LocalHostChannelProvider {
                 Some(dl) => {
                     let remaining = dl.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
+                        if let Some(err) = last_err
+                            && !matches!(
+                                err.kind(),
+                                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                            )
+                        {
+                            return Err(AdbError::Io(io::Error::new(
+                                err.kind(),
+                                format!(
+                                    "Cannot connect to an active ADB server on localhost:{port}: {err}"
+                                ),
+                            )));
+                        }
                         return Err(AdbError::Timeout {
                             context: format!("connecting to ADB server at {addr}"),
                         });
@@ -157,6 +170,11 @@ impl ChannelProvider for LocalHostChannelProvider {
                     return AdbChannel::from_stream(stream, deadline, cancel.clone());
                 }
                 Err(err) => {
+                    if matches!(err.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) {
+                        return Err(AdbError::Timeout {
+                            context: format!("connecting to ADB server at {addr}"),
+                        });
+                    }
                     log::debug!("Failed to connect to ADB server at {addr}: {err}");
                     last_err = Some(err);
                 }
@@ -196,6 +214,7 @@ pub struct AdbChannel {
     stream: Arc<TcpStream>,
     deadline: Option<Instant>,
     cancel_handle: CancelHandle,
+    cancel_guards: Arc<Mutex<Vec<CancelWakerGuard>>>,
 }
 
 impl std::fmt::Debug for AdbChannel {
@@ -217,7 +236,16 @@ impl AdbChannel {
     ) -> Result<Self> {
         let stream = Arc::new(stream);
         cancel_handle.attach_stream(&stream)?;
-        Ok(Self { stream, deadline, cancel_handle })
+        Ok(Self {
+            stream,
+            deadline,
+            cancel_handle,
+            cancel_guards: Arc::new(Mutex::new(Vec::new())),
+        })
+    }
+
+    pub(crate) fn attach_cancel_guard(&self, guard: CancelWakerGuard) {
+        self.cancel_guards.lock().unwrap_or_else(|p| p.into_inner()).push(guard);
     }
 
     /// Returns the current deadline (if any).
@@ -246,6 +274,7 @@ impl AdbChannel {
             stream: Arc::clone(&self.stream),
             deadline: self.deadline,
             cancel_handle: self.cancel_handle.clone(),
+            cancel_guards: Arc::clone(&self.cancel_guards),
         })
     }
 
@@ -429,7 +458,11 @@ impl AdbChannel {
     /// Sends a 4-hex-length-prefixed ADB service string.
     pub(crate) fn send_service_request(&mut self, service: &str) -> Result<()> {
         let encoded = encode_service_request(service)?;
-        log::debug!("\"{service}\" - sending service request ({} bytes)", encoded.len());
+        log::debug!(
+            "\"{}\" - sending service request ({} bytes)",
+            redact_service_for_log(service),
+            encoded.len()
+        );
         self.write_all_adb(&encoded)
     }
 
@@ -477,6 +510,85 @@ impl AdbChannel {
     pub(crate) fn read_length_prefixed_string(&mut self) -> Result<String> {
         let bytes = self.read_length_prefixed_bytes()?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Reads all remaining bytes from the channel until clean EOF.
+    pub fn read_to_end_adb(&mut self) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = self.read_adb(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&buf[..n]);
+        }
+        Ok(out)
+    }
+}
+
+/// Buffered reader wrapping [`AdbChannel`] while preserving full [`AdbError`] variants
+/// (`Timeout`, `Cancelled`, `Io`).
+pub(crate) struct BufferedChannelReader {
+    channel: AdbChannel,
+    buf: Vec<u8>,
+    pos: usize,
+    cap: usize,
+}
+
+impl BufferedChannelReader {
+    pub(crate) fn new(channel: AdbChannel, capacity: usize) -> Self {
+        Self { channel, buf: vec![0u8; capacity.max(1)], pos: 0, cap: 0 }
+    }
+
+    pub(crate) fn channel_mut(&mut self) -> &mut AdbChannel {
+        &mut self.channel
+    }
+
+    pub(crate) fn into_channel(self) -> AdbChannel {
+        self.channel
+    }
+
+    /// Reads up to `out.len()` bytes (from internal buffer first, otherwise from the channel).
+    /// Returns `Ok(0)` on clean EOF.
+    pub(crate) fn read_chunk(&mut self, out: &mut [u8]) -> Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        if self.pos < self.cap {
+            let avail = self.cap - self.pos;
+            let n = avail.min(out.len());
+            out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+            self.pos += n;
+            return Ok(n);
+        }
+        if out.len() >= self.buf.len() {
+            return self.channel.read_adb(out);
+        }
+        self.pos = 0;
+        self.cap = self.channel.read_adb(&mut self.buf)?;
+        if self.cap == 0 {
+            return Ok(0);
+        }
+        let n = self.cap.min(out.len());
+        out[..n].copy_from_slice(&self.buf[..n]);
+        self.pos = n;
+        Ok(n)
+    }
+
+    /// Reads exactly `out.len()` bytes, returning `UnexpectedEof` on premature EOF.
+    pub(crate) fn read_exact(&mut self, mut out: &mut [u8]) -> Result<()> {
+        while !out.is_empty() {
+            let n = self.read_chunk(out)?;
+            if n == 0 {
+                return Err(AdbError::Io(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Unexpected EOF while reading from ADB channel",
+                )));
+            }
+            out = &mut out[n..];
+        }
+        Ok(())
     }
 }
 
@@ -562,10 +674,26 @@ impl AdbServerSocket {
         if cancel.is_cancelled() {
             return Err(AdbError::Cancelled);
         }
+        let local_addr = self.listener.local_addr()?;
+        let _waker_guard = cancel.attach_waker(move || {
+            let _ = TcpStream::connect(local_addr);
+        });
         let (stream, _) = self.listener.accept()?;
+        if cancel.is_cancelled() {
+            return Err(AdbError::Cancelled);
+        }
         let _ = stream.set_nodelay(true);
         AdbChannel::from_stream(stream, None, cancel)
     }
+}
+
+fn redact_service_for_log(service: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(rest) = service.strip_prefix("host:pair:")
+        && let Some((_, addr)) = rest.split_once(':')
+    {
+        return std::borrow::Cow::Owned(format!("host:pair:<redacted>:{addr}"));
+    }
+    std::borrow::Cow::Borrowed(service)
 }
 
 /// Whether a length-prefixed payload is expected after an `OKAY` response.
@@ -682,6 +810,97 @@ pub(crate) fn run_host_device_query2(
     channel.read_okay_string(expectation)
 }
 
+/// Switches a newly-opened ADB server socket to the device transport selected by `device`.
+///
+/// When `device.response_contains_transport_id()` is true (`host:tport:*`), consumes and returns
+/// the 8-byte little-endian transport ID sent after `OKAY`.
+///
+/// Matches Kotlin `AdbServiceRunner.switchToTransport`, including formatting `FAIL` service
+/// descriptions as `"(<transportPrefix>)<shortServiceDescription>"`.
+pub(crate) fn switch_to_transport(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    short_service_description: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+) -> Result<(AdbChannel, Option<i64>)> {
+    let transport_prefix = device.transport_prefix();
+    let fail_desc = format!("({transport_prefix}){short_service_description}");
+    let mut channel =
+        start_host_query(provider, Some(device), &transport_prefix, &fail_desc, timeout, cancel)?;
+    let transport_id = if device.response_contains_transport_id() {
+        let mut id_buf = [0u8; 8];
+        channel.read_exact_adb(&mut id_buf)?;
+        Some(i64::from_le_bytes(id_buf))
+    } else {
+        device.transport_id()
+    };
+    Ok((channel, transport_id))
+}
+
+/// Switches transport to `device`, sends `service`, consumes `OKAY`/`FAIL`, and returns the open
+/// channel (plus any resolved transport ID).
+pub(crate) fn start_daemon_service(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    service: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+) -> Result<(AdbChannel, Option<i64>)> {
+    let (mut channel, transport_id) =
+        switch_to_transport(provider, device, service, timeout, cancel)?;
+    channel.send_service_request(service)?;
+    channel.consume_okay_fail(Some(device), service)?;
+    Ok((channel, transport_id))
+}
+
+/// Runs a daemon query (`<transport>:<query>`) expecting `OKAY` + length-prefixed UTF-8 string.
+pub(crate) fn run_daemon_query(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    query: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+) -> Result<String> {
+    run_daemon_query_with_expectation(
+        provider,
+        device,
+        query,
+        timeout,
+        cancel,
+        OkayDataExpectation::Expected,
+    )?
+    .ok_or_else(|| AdbError::Protocol("Data segment expected after OKAY response".to_string()))
+}
+
+/// Runs a daemon query (`<transport>:<query>`) with configurable post-`OKAY` payload expectation.
+pub(crate) fn run_daemon_query_with_expectation(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    query: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+    expectation: OkayDataExpectation,
+) -> Result<Option<String>> {
+    let (mut channel, _) = start_daemon_service(provider, device, query, timeout, cancel)?;
+    channel.read_okay_string(expectation)
+}
+
+/// Runs a daemon query expecting TWO `OKAY` replies (connect + status), matching Kotlin's
+/// `AdbServiceRunner.runDaemonQuery2`.
+pub(crate) fn run_daemon_query2(
+    provider: &dyn ChannelProvider,
+    device: &DeviceSelector,
+    query: &str,
+    timeout: Duration,
+    cancel: &CancelHandle,
+    expectation: OkayDataExpectation,
+) -> Result<Option<String>> {
+    let (mut channel, _) = start_daemon_service(provider, device, query, timeout, cancel)?;
+    channel.consume_okay_fail(Some(device), query)?;
+    channel.read_okay_string(expectation)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -730,5 +949,28 @@ mod tests {
         assert!(matches!(ch.map_timeout_err(io::Error::other("shutdown")), AdbError::Cancelled));
         assert!(matches!(ch.apply_read_timeout("read"), Err(AdbError::Cancelled)));
         assert!(matches!(ch.apply_write_timeout("write"), Err(AdbError::Cancelled)));
+    }
+
+    #[test]
+    fn server_socket_accept_unblocks_on_concurrent_cancel() {
+        let server = AdbServerSocket::bind_localhost(0).unwrap();
+        let cancel = CancelHandle::new();
+        let cancel_bg = cancel.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            cancel_bg.cancel();
+        });
+        let err = server.accept(cancel).unwrap_err();
+        assert!(matches!(err, AdbError::Cancelled), "expected Cancelled, got {err:?}");
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn redact_service_for_log_hides_pairing_code() {
+        assert_eq!(
+            redact_service_for_log("host:pair:123456:127.0.0.1:5555"),
+            "host:pair:<redacted>:127.0.0.1:5555"
+        );
+        assert_eq!(redact_service_for_log("host:version"), "host:version");
     }
 }

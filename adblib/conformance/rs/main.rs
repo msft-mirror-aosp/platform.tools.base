@@ -19,23 +19,30 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{self, BufReader, BufWriter, Cursor, Read, Write};
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use adblib::{
-    AdbConfig, AdbError, AdbSession, CancelHandle, DeviceAddress, DeviceConnectionType, DeviceInfo,
-    DeviceInfoFormat, DeviceList, DeviceSelector, DeviceSelectorKind, DeviceState,
-    ForwardSocketList, LocalHostChannelProvider, MdnsBackend, MdnsCheckResult, MdnsServiceList,
-    MdnsServices, MdnsStatus, MdnsTrackServiceInfo, PairResult, ServerStatus, SocketSpec,
-    UsbBackend, WaitForState, WaitForTransport,
+    AdbConfig, AdbError, AdbSession, AmCapabilitiesResult, AppProcessEntry, BytesShellCollector,
+    BytesShellV2Collector, CancelHandle, DeviceAddress, DeviceConnectionType, DeviceInfo,
+    DeviceInfoFormat, DeviceList, DeviceProperty, DeviceSelector, DeviceSelectorKind, DeviceState,
+    ForwardSocketList, LegacyExecParams, LocalHostChannelProvider, MdnsBackend, MdnsCheckResult,
+    MdnsServiceList, MdnsServices, MdnsStatus, MdnsTrackServiceInfo, PairResult, ReverseSocketList,
+    RootResult, ServerStatus, ShellLineEvent, ShellOptions, ShellOutput, ShellProtocol,
+    ShellTerminalType, ShellV2ExecParams, SocketSpec, UsbBackend, WaitForState, WaitForTransport,
+    is_command_not_supported_output,
 };
 use harness_rust_proto::{
-    BoolResponse, DeviceConnectionType as ProtoDeviceConnectionType, DeviceInfo as ProtoDeviceInfo,
+    AbbProtocolChoice, AmCapabilitiesResult as ProtoAmCapabilitiesResult,
+    AmVmInfo as ProtoAmVmInfo, AppProcessEntry as ProtoAppProcessEntry,
+    AppProcessList as ProtoAppProcessList, BoolResponse, BytesResponse,
+    DeviceConnectionType as ProtoDeviceConnectionType, DeviceInfo as ProtoDeviceInfo,
     DeviceInfoFormat as ProtoDeviceInfoFormat, DeviceList as ProtoDeviceList,
+    DeviceProperty as ProtoDeviceProperty, DevicePropertyList as ProtoDevicePropertyList,
     DeviceSelector as ProtoDeviceSelector, DeviceState as ProtoDeviceState, DeviceStateResponse,
     EmptyResponse, ErrorKind, ErrorLine as ProtoErrorLine,
     ForwardSocketInfo as ProtoForwardSocketInfo, ForwardSocketList as ProtoForwardSocketList,
@@ -45,11 +52,16 @@ use harness_rust_proto::{
     MdnsServices as ProtoMdnsServices, MdnsStatus as ProtoMdnsStatus,
     MdnsTcpService as ProtoMdnsTcpService, MdnsTlsService as ProtoMdnsTlsService,
     MdnsTrackServiceInfo as ProtoMdnsTrackServiceInfo, OkResponse, OpenSessionResponse,
-    OptionalStringResponse, PairResult as ProtoPairResult, ServerStatus as ProtoServerStatus,
-    ServiceInstanceName as ProtoServiceInstanceName, SocketSpec as ProtoSocketSpec, StreamEnd,
-    StreamItem, StringListResponse, StringResponse, UsbBackend as ProtoUsbBackend,
-    WaitForState as ProtoWaitForState, WaitForTransport as ProtoWaitForTransport, device_selector,
-    harness_request, socket_spec,
+    OptionalStringResponse, PairResult as ProtoPairResult,
+    ReverseSocketInfo as ProtoReverseSocketInfo, ReverseSocketList as ProtoReverseSocketList,
+    RootResult as ProtoRootResult, ServerStatus as ProtoServerStatus,
+    ServiceInstanceName as ProtoServiceInstanceName, ShellCommandResult as ProtoShellCommandResult,
+    ShellLineEvent as ProtoShellLineEvent, ShellOptions as ProtoShellOptions,
+    ShellOutput as ProtoShellOutput, ShellProtocolChoice,
+    ShellTerminalType as ProtoShellTerminalType, SocketSpec as ProtoSocketSpec, StreamEnd,
+    StreamItem, StringListResponse, StringMapResponse, StringResponse,
+    UsbBackend as ProtoUsbBackend, WaitForState as ProtoWaitForState,
+    WaitForTransport as ProtoWaitForTransport, device_selector, harness_request, socket_spec,
 };
 use protobuf::prelude::*;
 
@@ -374,6 +386,9 @@ fn execute_operation(state: &HarnessState, request: HarnessRequest, cancel: Canc
         }
     };
     let host = handle.session.host();
+    let device = handle.session.device();
+    let am = handle.session.activity_manager();
+    let pm = handle.session.package_manager();
 
     // Streaming ops emit 0..N StreamItem events followed by StreamEnd or Error directly.
     match request.op() {
@@ -402,6 +417,54 @@ fn execute_operation(state: &HarnessState, request: HarnessRequest, cancel: Canc
                 Ok(iter) => collect_stream(state, req_id, iter, max_items, |mdns| {
                     let mut item = StreamItem::new();
                     item.set_mdns_services(mdns_services_to_proto(&mdns));
+                    item
+                }),
+                Err(err) => state.emit_error(req_id, map_adb_error(&err)),
+            }
+            return;
+        }
+        harness_request::OpOneof::DeviceShellStream(req) => {
+            let sel = match proto_device_selector(req.device()) {
+                Ok(s) => s,
+                Err(e) => {
+                    state.emit_error(req_id, map_adb_error(&e));
+                    return;
+                }
+            };
+            let mut cmd = device.shell_command(&sel, proto_str(req.command())).with_cancel(cancel);
+            if req.buffer_size() > 0 {
+                cmd = cmd.with_buffer_size(req.buffer_size() as usize);
+            }
+            cmd = match req.force_protocol() {
+                ShellProtocolChoice::ShellV2 => cmd.force_shell_v2(),
+                ShellProtocolChoice::Exec => cmd.force_legacy_exec(),
+                ShellProtocolChoice::Shell => cmd.force_legacy_shell(),
+                _ => cmd,
+            };
+            let max_items = req.max_items_opt().filter(|&n| n > 0);
+            match cmd.execute_lines() {
+                Ok(iter) => collect_stream(state, req_id, iter, max_items, |ev| {
+                    let mut item = StreamItem::new();
+                    item.set_shell_line(shell_line_event_to_proto(&ev));
+                    item
+                }),
+                Err(err) => state.emit_error(req_id, map_adb_error(&err)),
+            }
+            return;
+        }
+        harness_request::OpOneof::DeviceTrackApp(req) => {
+            let sel = match proto_device_selector(req.device()) {
+                Ok(s) => s,
+                Err(e) => {
+                    state.emit_error(req_id, map_adb_error(&e));
+                    return;
+                }
+            };
+            let max_items = req.max_items_opt().filter(|&n| n > 0);
+            match device.track_app_with_cancel(&sel, cancel) {
+                Ok(iter) => collect_stream(state, req_id, iter, max_items, |entries| {
+                    let mut item = StreamItem::new();
+                    item.set_app_process_list(app_process_list_to_proto(&entries));
                     item
                 }),
                 Err(err) => state.emit_error(req_id, map_adb_error(&err)),
@@ -537,6 +600,415 @@ fn execute_operation(state: &HarnessState, request: HarnessRequest, cancel: Canc
                 host.wait_for_with_cancel(&sel, st, tr, &cancel).map(|()| ok_empty())
             })
         }
+        harness_request::OpOneof::DeviceShell(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                let mut collector = BytesShellCollector::new();
+                let params = LegacyExecParams {
+                    shell_options: if req.has_shell_options() {
+                        Some(proto_shell_options(req.shell_options()))
+                    } else {
+                        None
+                    },
+                    stdin: req
+                        .stdin_opt()
+                        .map(|b| Box::new(Cursor::new(b.to_vec())) as Box<dyn Read + Send>),
+                    command_timeout: (req.command_timeout_ms() > 0)
+                        .then(|| Duration::from_millis(req.command_timeout_ms())),
+                    command_output_timeout: None,
+                    buffer_size: (req.buffer_size() > 0).then(|| req.buffer_size() as usize),
+                    shutdown_output: req.shutdown_output_opt().unwrap_or(true),
+                    strip_cr_lf: req.strip_cr_lf(),
+                };
+                device.shell_with_cancel(
+                    &sel,
+                    &proto_str(req.command()),
+                    &mut collector,
+                    params,
+                    &cancel,
+                )?;
+                Ok(ok_bytes(&collector.into_bytes()))
+            })
+        }
+        harness_request::OpOneof::DeviceExec(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                let mut collector = BytesShellCollector::new();
+                let params = LegacyExecParams {
+                    shell_options: None,
+                    stdin: req
+                        .stdin_opt()
+                        .map(|b| Box::new(Cursor::new(b.to_vec())) as Box<dyn Read + Send>),
+                    command_timeout: (req.command_timeout_ms() > 0)
+                        .then(|| Duration::from_millis(req.command_timeout_ms())),
+                    command_output_timeout: None,
+                    buffer_size: (req.buffer_size() > 0).then(|| req.buffer_size() as usize),
+                    shutdown_output: req.shutdown_output_opt().unwrap_or(true),
+                    strip_cr_lf: false,
+                };
+                device.exec_with_cancel(
+                    &sel,
+                    &proto_str(req.command()),
+                    &mut collector,
+                    params,
+                    &cancel,
+                )?;
+                Ok(ok_bytes(&collector.into_bytes()))
+            })
+        }
+        harness_request::OpOneof::DeviceRawExec(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let mut channel =
+                    device.raw_exec_with_cancel(&sel, &proto_str(req.command()), &cancel)?;
+                if let Some(stdin) = req.stdin_opt() {
+                    let mut write_chan = channel.try_clone()?;
+                    let stdin_vec = stdin.to_vec();
+                    let read_res = thread::scope(|scope| {
+                        let writer = scope.spawn(move || -> adblib::Result<()> {
+                            write_chan.write_all_adb(&stdin_vec)?;
+                            let _ = write_chan.shutdown_write();
+                            Ok(())
+                        });
+                        let bytes = channel.read_to_end_adb();
+                        if bytes.is_err() {
+                            let _ = channel.shutdown_both();
+                        }
+                        let write_res = writer.join().unwrap_or_else(|_| {
+                            Err(AdbError::Protocol(
+                                "DeviceRawExec stdin writer panicked".to_string(),
+                            ))
+                        });
+                        match bytes {
+                            Ok(b) => match write_res {
+                                Ok(()) => Ok(b),
+                                Err(AdbError::Io(ref io_err))
+                                    if matches!(
+                                        io_err.kind(),
+                                        io::ErrorKind::BrokenPipe
+                                            | io::ErrorKind::ConnectionReset
+                                            | io::ErrorKind::ConnectionAborted
+                                    ) =>
+                                {
+                                    Ok(b)
+                                }
+                                Err(e) => Err(e),
+                            },
+                            Err(e) => Err(e),
+                        }
+                    })?;
+                    Ok(ok_bytes(&read_res))
+                } else {
+                    let bytes = channel.read_to_end_adb()?;
+                    Ok(ok_bytes(&bytes))
+                }
+            }),
+        harness_request::OpOneof::DeviceShellV2(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let mut collector = BytesShellV2Collector::new();
+                let params = ShellV2ExecParams {
+                    shell_options: if req.has_shell_options() {
+                        Some(proto_shell_options(req.shell_options()))
+                    } else {
+                        None
+                    },
+                    stdin: req
+                        .stdin_opt()
+                        .map(|b| Box::new(Cursor::new(b.to_vec())) as Box<dyn Read + Send>),
+                    command_timeout: (req.command_timeout_ms() > 0)
+                        .then(|| Duration::from_millis(req.command_timeout_ms())),
+                    command_output_timeout: None,
+                    buffer_size: (req.buffer_size() > 0).then(|| req.buffer_size() as usize),
+                };
+                device.shell_v2_with_cancel(
+                    &sel,
+                    &proto_str(req.command()),
+                    &mut collector,
+                    params,
+                    &cancel,
+                )?;
+                let mut ok = OkResponse::new();
+                ok.set_shell_output(shell_output_to_proto(&collector.into_output()));
+                Ok(ok)
+            }),
+        harness_request::OpOneof::DeviceShellCommand(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let mut cmd = device
+                    .shell_command(&sel, proto_str(req.command()))
+                    .with_cancel(cancel.clone());
+                if let Some(stdin) = req.stdin_opt() {
+                    cmd = cmd.with_stdin_bytes(stdin.to_vec());
+                }
+                if req.command_timeout_ms() > 0 {
+                    cmd = cmd.with_command_timeout(Duration::from_millis(req.command_timeout_ms()));
+                }
+                if req.command_output_timeout_ms() > 0 {
+                    cmd = cmd.with_command_output_timeout(Duration::from_millis(
+                        req.command_output_timeout_ms(),
+                    ));
+                }
+                if req.buffer_size() > 0 {
+                    cmd = cmd.with_buffer_size(req.buffer_size() as usize);
+                }
+                if let Some(v) = req.allow_shell_v2_opt() {
+                    cmd = cmd.allow_shell_v2(v);
+                }
+                if let Some(v) = req.allow_legacy_exec_opt() {
+                    cmd = cmd.allow_legacy_exec(v);
+                }
+                if let Some(v) = req.allow_legacy_shell_opt() {
+                    cmd = cmd.allow_legacy_shell(v);
+                }
+                cmd = match req.force_protocol() {
+                    ShellProtocolChoice::ShellV2 => cmd.force_shell_v2(),
+                    ShellProtocolChoice::Exec => cmd.force_legacy_exec(),
+                    ShellProtocolChoice::Shell => cmd.force_legacy_shell(),
+                    _ => cmd,
+                };
+                if let Some(v) = req.shutdown_output_for_legacy_shell_opt() {
+                    cmd = cmd.shutdown_output_for_legacy_shell(v);
+                }
+                if let Some(v) = req.allow_strip_cr_lf_for_legacy_shell_opt() {
+                    cmd = cmd.allow_strip_cr_lf_for_legacy_shell(v);
+                }
+                if req.has_shell_options() {
+                    cmd = cmd.with_shell_options(proto_shell_options(req.shell_options()));
+                }
+
+                let mut res = ProtoShellCommandResult::new();
+                if req.collect_lines() {
+                    let iter = cmd.execute_lines()?;
+                    res.set_selected_protocol(shell_protocol_to_proto(iter.selected_protocol()));
+                    for ev in iter {
+                        let ev = ev?;
+                        let p = shell_line_event_to_proto(&ev);
+                        res.lines_mut().push(p.as_view());
+                    }
+                } else if req.legacy_collector() {
+                    let mut collector = BytesShellCollector::new();
+                    let protocol = cmd.execute_with_legacy_collector(&mut collector)?;
+                    res.set_selected_protocol(shell_protocol_to_proto(protocol));
+                    res.set_stdout(collector.into_bytes());
+                    res.set_exit_code(0);
+                } else {
+                    let (output, protocol) = cmd.execute_bytes()?;
+                    res.set_selected_protocol(shell_protocol_to_proto(protocol));
+                    res.set_stdout(output.stdout);
+                    res.set_stderr(output.stderr);
+                    res.set_exit_code(output.exit_code);
+                }
+                let mut ok = OkResponse::new();
+                ok.set_shell_command_result(res);
+                Ok(ok)
+            }),
+        harness_request::OpOneof::DeviceAbbExec(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let args: Vec<String> = req.args().iter().map(proto_str).collect();
+                let mut collector = BytesShellCollector::new();
+                let params = LegacyExecParams {
+                    shell_options: None,
+                    stdin: req
+                        .stdin_opt()
+                        .map(|b| Box::new(Cursor::new(b.to_vec())) as Box<dyn Read + Send>),
+                    command_timeout: (req.command_timeout_ms() > 0)
+                        .then(|| Duration::from_millis(req.command_timeout_ms())),
+                    command_output_timeout: None,
+                    buffer_size: (req.buffer_size() > 0).then(|| req.buffer_size() as usize),
+                    shutdown_output: req.shutdown_output_opt().unwrap_or(true),
+                    strip_cr_lf: false,
+                };
+                device.abb_exec_with_cancel(&sel, &args, &mut collector, params, &cancel)?;
+                Ok(ok_bytes(&collector.into_bytes()))
+            }),
+        harness_request::OpOneof::DeviceAbb(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                let args: Vec<String> = req.args().iter().map(proto_str).collect();
+                let mut collector = BytesShellV2Collector::new();
+                let params = ShellV2ExecParams {
+                    shell_options: None,
+                    stdin: req
+                        .stdin_opt()
+                        .map(|b| Box::new(Cursor::new(b.to_vec())) as Box<dyn Read + Send>),
+                    command_timeout: (req.command_timeout_ms() > 0)
+                        .then(|| Duration::from_millis(req.command_timeout_ms())),
+                    command_output_timeout: None,
+                    buffer_size: (req.buffer_size() > 0).then(|| req.buffer_size() as usize),
+                };
+                device.abb_with_cancel(&sel, &args, &mut collector, params, &cancel)?;
+                let mut ok = OkResponse::new();
+                ok.set_shell_output(shell_output_to_proto(&collector.into_output()));
+                Ok(ok)
+            })
+        }
+        harness_request::OpOneof::DeviceAbbCommand(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let args: Vec<String> = req.args().iter().map(proto_str).collect();
+                let mut cmd = device.abb_command(&sel, args).with_cancel(cancel.clone());
+                if let Some(stdin) = req.stdin_opt() {
+                    cmd = cmd.with_stdin_bytes(stdin.to_vec());
+                }
+                if req.command_timeout_ms() > 0 {
+                    cmd = cmd.with_command_timeout(Duration::from_millis(req.command_timeout_ms()));
+                }
+                if req.command_output_timeout_ms() > 0 {
+                    cmd = cmd.with_command_output_timeout(Duration::from_millis(
+                        req.command_output_timeout_ms(),
+                    ));
+                }
+                if req.buffer_size() > 0 {
+                    cmd = cmd.with_buffer_size(req.buffer_size() as usize);
+                }
+                if let Some(v) = req.allow_shell_v2_protocol_opt() {
+                    cmd = cmd.allow_shell_v2_protocol(v);
+                }
+                if let Some(v) = req.allow_exec_protocol_opt() {
+                    cmd = cmd.allow_exec_protocol(v);
+                }
+                cmd = match req.force_protocol() {
+                    AbbProtocolChoice::Abb => cmd.force_shell_v2_protocol(),
+                    AbbProtocolChoice::AbbExec => cmd.force_exec_protocol(),
+                    _ => cmd,
+                };
+                if let Some(v) = req.shutdown_output_for_exec_protocol_opt() {
+                    cmd = cmd.shutdown_output_for_exec_protocol(v);
+                }
+
+                let output = if req.legacy_collector() {
+                    let mut collector = BytesShellCollector::new();
+                    cmd.execute_with_legacy_collector(&mut collector)?;
+                    ShellOutput { stdout: collector.into_bytes(), stderr: Vec::new(), exit_code: 0 }
+                } else {
+                    let (out, _) = cmd.execute_bytes()?;
+                    out
+                };
+                let mut ok = OkResponse::new();
+                ok.set_shell_output(shell_output_to_proto(&output));
+                Ok(ok)
+            }),
+        harness_request::OpOneof::DeviceReverseForward(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let remote = proto_socket_spec(req.remote())?;
+                let local = proto_socket_spec(req.local())?;
+                device
+                    .reverse_forward_with_cancel(&sel, &remote, &local, req.rebind(), &cancel)
+                    .map(|port| {
+                        let mut r = OptionalStringResponse::new();
+                        if let Some(p) = port {
+                            r.set_value(p.as_str());
+                        }
+                        let mut ok = OkResponse::new();
+                        ok.set_optional_string(r);
+                        ok
+                    })
+            }),
+        harness_request::OpOneof::DeviceReverseKillForward(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                let remote = proto_socket_spec(req.remote())?;
+                device.reverse_kill_forward_with_cancel(&sel, &remote, &cancel).map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::DeviceReverseKillForwardAll(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                device.reverse_kill_forward_all_with_cancel(&sel, &cancel).map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::DeviceReverseListForward(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                device.reverse_list_forward_with_cancel(&sel, &cancel).map(|list| {
+                    let mut ok = OkResponse::new();
+                    ok.set_reverse_socket_list(reverse_socket_list_to_proto(&list));
+                    ok
+                })
+            })
+        }
+        harness_request::OpOneof::DeviceRoot(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                device.root_with_cancel(&sel, &cancel).map(|res| {
+                    let mut ok = OkResponse::new();
+                    ok.set_root_result(root_result_to_proto(&res));
+                    ok
+                })
+            })
+        }
+        harness_request::OpOneof::DeviceUnRoot(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                device.unroot_with_cancel(&sel, &cancel).map(|res| {
+                    let mut ok = OkResponse::new();
+                    ok.set_root_result(root_result_to_proto(&res));
+                    ok
+                })
+            }),
+        harness_request::OpOneof::DeviceRootAndWait(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                device.root_and_wait_with_cancel(&sel, &cancel).map(|res| {
+                    let mut ok = OkResponse::new();
+                    ok.set_root_result(root_result_to_proto(&res));
+                    ok
+                })
+            }),
+        harness_request::OpOneof::DeviceUnRootAndWait(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                device.unroot_and_wait_with_cancel(&sel, &cancel).map(|res| {
+                    let mut ok = OkResponse::new();
+                    ok.set_root_result(root_result_to_proto(&res));
+                    ok
+                })
+            }),
+        harness_request::OpOneof::DevicePropertiesAll(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                device.device_properties(&sel).all_with_cancel(&cancel).map(|props| {
+                    let mut ok = OkResponse::new();
+                    ok.set_device_property_list(device_property_list_to_proto(&props));
+                    ok
+                })
+            }),
+        harness_request::OpOneof::DevicePropertiesAllReadonly(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                device.device_properties(&sel).all_readonly_with_cancel(&cancel).map(ok_string_map)
+            })
+        }
+        harness_request::OpOneof::DevicePropertiesApi(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                let default_val = req.default_value_opt().unwrap_or(1);
+                device.device_properties(&sel).api_with_cancel(default_val, &cancel).map(|api| {
+                    let mut r = Int32Response::new();
+                    r.set_value(api);
+                    let mut ok = OkResponse::new();
+                    ok.set_int32_value(r);
+                    ok
+                })
+            }),
+        harness_request::OpOneof::AmForceStop(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                am.force_stop_with_cancel(&sel, &proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::AmCrash(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                am.crash_with_cancel(&sel, &proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::AmGc(req) => proto_device_selector(req.device())
+            .and_then(|sel| am.gc_with_cancel(&sel, req.pid(), &cancel).map(|()| ok_empty())),
+        harness_request::OpOneof::AmCapabilities(req) => proto_device_selector(req.device())
+            .and_then(|sel| {
+                am.capabilities_with_cancel(&sel, &cancel).map(|res| {
+                    let mut ok = OkResponse::new();
+                    ok.set_am_capabilities(am_capabilities_to_proto(&res));
+                    ok
+                })
+            }),
+        harness_request::OpOneof::PmUninstall(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                pm.uninstall_with_cancel(&sel, &proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::PmClear(req) => {
+            proto_device_selector(req.device()).and_then(|sel| {
+                pm.clear_with_cancel(&sel, &proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty())
+            })
+        }
         other => {
             let mut err = HarnessError::new();
             err.set_kind(ErrorKind::Other);
@@ -620,6 +1092,24 @@ fn ok_string_list(vals: Vec<String>) -> OkResponse {
     ok
 }
 
+fn ok_bytes(bytes: &[u8]) -> OkResponse {
+    let mut r = BytesResponse::new();
+    r.set_data(bytes);
+    let mut ok = OkResponse::new();
+    ok.set_bytes_value(r);
+    ok
+}
+
+fn ok_string_map(entries: BTreeMap<String, String>) -> OkResponse {
+    let mut r = StringMapResponse::new();
+    for (k, v) in entries {
+        r.entries_mut().insert(k.as_str(), v.as_str());
+    }
+    let mut ok = OkResponse::new();
+    ok.set_string_map(r);
+    ok
+}
+
 fn map_adb_error(err: &AdbError) -> HarnessError {
     let mut out = HarnessError::new();
     out.set_debug_message(err.to_string());
@@ -641,6 +1131,20 @@ fn map_adb_error(err: &AdbError) -> HarnessError {
         AdbError::ClosedSession => out.set_kind(ErrorKind::ClosedSession),
         AdbError::ProtoDecode(_) => out.set_kind(ErrorKind::ProtoDecode),
         AdbError::InvalidArgument(_) => out.set_kind(ErrorKind::InvalidArgument),
+        AdbError::ActivityManager { device, command, error_output } => {
+            out.set_kind(ErrorKind::ActivityManager);
+            out.set_device(device_selector_to_proto(device));
+            out.set_command(command.as_str());
+            out.set_error_output(error_output.as_str());
+            out.set_is_command_not_supported(is_command_not_supported_output(error_output));
+        }
+        AdbError::PackageManager { device, command, error_output } => {
+            out.set_kind(ErrorKind::PackageManager);
+            out.set_device(device_selector_to_proto(device));
+            out.set_command(command.as_str());
+            out.set_error_output(error_output.as_str());
+            out.set_is_command_not_supported(is_command_not_supported_output(error_output));
+        }
         AdbError::Io(_) => out.set_kind(ErrorKind::Io),
     }
     out
@@ -947,6 +1451,131 @@ fn forward_socket_list_to_proto(list: &ForwardSocketList) -> ProtoForwardSocketL
         e.set_line_index(err.line_index as i32);
         e.set_raw_line_text(err.raw_line_text.as_str());
         out.errors_mut().push(e.as_view());
+    }
+    out
+}
+
+fn proto_shell_options(opts: protobuf::View<'_, ProtoShellOptions>) -> ShellOptions {
+    let terminal_type = match opts.terminal_type() {
+        ProtoShellTerminalType::Pty => Some(ShellTerminalType::Pty),
+        ProtoShellTerminalType::Raw => Some(ShellTerminalType::Raw),
+        _ => None,
+    };
+    let term_env = opts.term_env_opt().map(proto_str);
+    ShellOptions { terminal_type, term_env }
+}
+
+fn shell_protocol_to_proto(protocol: ShellProtocol) -> ShellProtocolChoice {
+    match protocol {
+        ShellProtocol::ShellV2 => ShellProtocolChoice::ShellV2,
+        ShellProtocol::Exec => ShellProtocolChoice::Exec,
+        ShellProtocol::Shell => ShellProtocolChoice::Shell,
+    }
+}
+
+fn shell_output_to_proto(out: &ShellOutput) -> ProtoShellOutput {
+    let mut p = ProtoShellOutput::new();
+    p.set_stdout(out.stdout.as_slice());
+    p.set_stderr(out.stderr.as_slice());
+    p.set_exit_code(out.exit_code);
+    p
+}
+
+fn shell_line_event_to_proto(ev: &ShellLineEvent) -> ProtoShellLineEvent {
+    let mut p = ProtoShellLineEvent::new();
+    match ev {
+        ShellLineEvent::StdoutLine(s) => p.set_stdout_line(s.as_str()),
+        ShellLineEvent::StderrLine(s) => p.set_stderr_line(s.as_str()),
+        ShellLineEvent::ExitCode(code) => p.set_exit_code(*code),
+    }
+    p
+}
+
+fn reverse_socket_list_to_proto(list: &ReverseSocketList) -> ProtoReverseSocketList {
+    let mut out = ProtoReverseSocketList::new();
+    for entry in &list.entries {
+        let mut p = ProtoReverseSocketInfo::new();
+        p.set_transport_name(entry.transport_name.as_str());
+        p.set_remote(entry.remote.to_query_string().as_str());
+        p.set_local(entry.local.to_query_string().as_str());
+        out.entries_mut().push(p.as_view());
+    }
+    for err in &list.errors {
+        let mut e = ProtoErrorLine::new();
+        e.set_message(err.message.as_str());
+        e.set_line_index(err.line_index as i32);
+        e.set_raw_line_text(err.raw_line_text.as_str());
+        out.errors_mut().push(e.as_view());
+    }
+    out
+}
+
+fn root_result_to_proto(res: &RootResult) -> ProtoRootResult {
+    let mut out = ProtoRootResult::new();
+    out.set_raw_status(res.raw_status.as_str());
+    out.set_status(res.status());
+    out.set_restarting(res.restarting());
+    out
+}
+
+fn app_process_list_to_proto(entries: &[AppProcessEntry]) -> ProtoAppProcessList {
+    let mut out = ProtoAppProcessList::new();
+    for entry in entries {
+        let mut p = ProtoAppProcessEntry::new();
+        p.set_pid(entry.pid);
+        p.set_debuggable(entry.debuggable);
+        p.set_profileable(entry.profileable);
+        p.set_instruction_set(entry.instruction_set.text());
+        if let Some(uid) = entry.user_id {
+            p.set_user_id(uid);
+        }
+        if let Some(ref name) = entry.process_name {
+            p.set_process_name(name.as_str());
+        }
+        if let Some(ref pkgs) = entry.package_names {
+            p.set_has_package_names_7(true);
+            for pkg in pkgs {
+                p.package_names_mut().push(pkg.as_str());
+            }
+        }
+        if let Some(w) = entry.waiting_for_debugger {
+            p.set_waiting_for_debugger(w);
+        }
+        if let Some(uid) = entry.uid {
+            p.set_uid(uid);
+        }
+        out.entries_mut().push(p.as_view());
+    }
+    out
+}
+
+fn device_property_list_to_proto(props: &[DeviceProperty]) -> ProtoDevicePropertyList {
+    let mut out = ProtoDevicePropertyList::new();
+    for prop in props {
+        let mut p = ProtoDeviceProperty::new();
+        p.set_name(prop.name.as_str());
+        p.set_value(prop.value.as_str());
+        out.entries_mut().push(p.as_view());
+    }
+    out
+}
+
+fn am_capabilities_to_proto(res: &AmCapabilitiesResult) -> ProtoAmCapabilitiesResult {
+    let mut out = ProtoAmCapabilitiesResult::new();
+    for c in &res.capabilities {
+        out.capabilities_mut().push(c.as_str());
+    }
+    for c in &res.vm_capabilities {
+        out.vm_capabilities_mut().push(c.as_str());
+    }
+    for c in &res.framework_capabilities {
+        out.framework_capabilities_mut().push(c.as_str());
+    }
+    if let Some(ref vi) = res.vm_info {
+        let mut p = ProtoAmVmInfo::new();
+        p.set_name(vi.name.as_str());
+        p.set_version(vi.version.as_str());
+        out.set_vm_info(p);
     }
     out
 }

@@ -14,9 +14,13 @@
 
 //! Sans-IO ADB wire protocol encoders and parsers.
 
+pub mod app_processes;
+pub mod device_props;
 pub mod devices;
 pub mod forward;
 pub mod mdns;
+pub mod reverse;
+pub mod shell_v2;
 
 use crate::error::{AdbError, Result};
 

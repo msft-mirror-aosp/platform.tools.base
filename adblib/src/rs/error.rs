@@ -38,6 +38,10 @@ pub enum AdbError {
     ProtoDecode(String),
     /// Caller passed an invalid argument (e.g. service string exceeding 65535 bytes).
     InvalidArgument(String),
+    /// An `am` (ActivityManager) shell command failed on the device.
+    ActivityManager { device: DeviceSelector, command: String, error_output: String },
+    /// A `pm` (PackageManager) shell command failed on the device.
+    PackageManager { device: DeviceSelector, command: String, error_output: String },
     /// Underlying I/O error.
     Io(io::Error),
 }
@@ -50,6 +54,26 @@ impl AdbError {
     pub fn is_eof(&self) -> bool {
         matches!(self, AdbError::Io(e) if e.kind() == io::ErrorKind::UnexpectedEof)
     }
+
+    /// Returns true if an `ActivityManager` or `PackageManager` error indicates the device does
+    /// not support the requested command.
+    pub fn is_command_not_supported(&self) -> bool {
+        match self {
+            AdbError::ActivityManager { error_output, .. }
+            | AdbError::PackageManager { error_output, .. } => {
+                is_command_not_supported_output(error_output)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Returns true if `am`/`pm` error output indicates an unsupported command, matching Kotlin's
+/// `AdbActivityManagerException.isCommandNotSupported` and
+/// `AdbPackageManagerException.isCommandNotSupported`.
+pub fn is_command_not_supported_output(error_output: &str) -> bool {
+    let lower = error_output.to_ascii_lowercase();
+    lower.contains("unknown command: ") || lower.contains("unknown command ")
 }
 
 impl fmt::Display for AdbError {
@@ -72,6 +96,12 @@ impl fmt::Display for AdbError {
             AdbError::ClosedSession => write!(f, "Session has been closed"),
             AdbError::ProtoDecode(msg) => write!(f, "ADB protobuf decode error: {msg}"),
             AdbError::InvalidArgument(msg) => write!(f, "Invalid argument: {msg}"),
+            AdbError::ActivityManager { device, command, error_output }
+            | AdbError::PackageManager { device, command, error_output } => write!(
+                f,
+                "Error executing '{command}' on {}: {error_output}",
+                device.short_description()
+            ),
             AdbError::Io(err) => write!(f, "ADB I/O error: {err}"),
         }
     }

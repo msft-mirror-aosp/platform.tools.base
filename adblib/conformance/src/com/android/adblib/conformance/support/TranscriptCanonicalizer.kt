@@ -553,17 +553,43 @@ object ConformanceDiff {
         }
         val refNoTrack = refReqs.filterNot(isTrack)
         val candNoTrack = candReqs.filterNot(isTrack)
-        // Cacheable metadata queries may be satisfied from cache on warm calls; compare distinct sets.
-        val refMeta = refNoTrack.filter(isCacheableMetadata).distinct().sorted()
-        val candMeta = candNoTrack.filter(isCacheableMetadata).distinct().sorted()
+        val isTransportSwitch = { req: String ->
+          req.startsWith("host:transport:") ||
+            req.startsWith("host:transport-id:") ||
+            req == "host:transport-usb" ||
+            req == "host:transport-local" ||
+            req == "host:transport-any" ||
+            req.startsWith("host:tport:")
+        }
+        fun partition(reqs: List<String>): Pair<List<String>, List<String>> {
+          val meta = mutableListOf<String>()
+          val fg = mutableListOf<String>()
+          var i = 0
+          while (i < reqs.size) {
+            val req = reqs[i]
+            if (isTransportSwitch(req) && i + 1 < reqs.size && isCacheableMetadata(reqs[i + 1])) {
+              meta.add(req)
+              meta.add(reqs[i + 1])
+              i += 2
+            } else if (isCacheableMetadata(req)) {
+              meta.add(req)
+              i += 1
+            } else {
+              fg.add(req)
+              i += 1
+            }
+          }
+          return meta.distinct().sorted() to fg.sorted()
+        }
+        val (refMeta, refFg) = partition(refNoTrack)
+        val (candMeta, candFg) = partition(candNoTrack)
+        // Cacheable metadata queries (and their immediately paired transport switches) may be satisfied from cache; compare distinct sets.
         Assert.assertEquals(
           "Cache-backed metadata requests diverged between ${reference.implLabel} and ${candidate.implLabel}",
           refMeta,
           candMeta,
         )
-        // Non-cacheable foreground service requests must match with exact multiset multiplicity.
-        val refFg = refNoTrack.filterNot(isCacheableMetadata).sorted()
-        val candFg = candNoTrack.filterNot(isCacheableMetadata).sorted()
+        // Non-cacheable foreground service requests (and their transport switches) must match with exact multiset multiplicity.
         Assert.assertEquals(
           "Cache-backed foreground requests diverged between ${reference.implLabel} and ${candidate.implLabel}",
           refFg,

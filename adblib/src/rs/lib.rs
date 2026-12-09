@@ -16,35 +16,52 @@
 
 #![forbid(unsafe_code)]
 
+pub mod activity_manager;
 pub mod channel;
 pub mod config;
+pub mod device_services;
 pub mod error;
 pub mod host_services;
+pub mod package_manager;
 pub mod protocol;
 pub mod server_controller;
 pub mod session;
+pub mod shell;
 pub mod types;
 
+pub use activity_manager::AdbActivityManagerServices;
 pub use adb_server_proto_rust_proto as proto;
 pub use channel::{
     AdbChannel, AdbServerSocket, CancelHandle, ChannelProvider, LocalHostChannelProvider,
 };
 pub use config::{AdbConfig, DEFAULT_BUFFER_SIZE};
-pub use error::{AdbError, Result};
+pub use device_services::{AdbDeviceServices, AppProcessTrackerIter, DeviceProperties};
+pub use error::{AdbError, Result, is_command_not_supported_output};
 pub use host_services::{AdbHostServices, DeviceTrackerIter, MdnsServicesTrackerIter};
+pub use package_manager::AdbPackageManagerServices;
 pub use server_controller::{
     AdbServerConfiguration, AdbServerController, AdbServerStartup,
     ChannelProviderWithServerStartup, DEFAULT_ADB_HOST_PORT, DefaultAdbServerStartup,
     ProcessResult, ProcessRunner, SystemProcessRunner, find_adb_on_path, find_adb_on_path_with,
 };
 pub use session::AdbSession;
+pub use shell::{
+    AbbCommand, ByteArrayCommandResult, ByteArrayShellCollector, BytesShellCollector,
+    BytesShellV2Collector, LegacyExecParams, LegacyToV2Adapter, LineShellCollector,
+    LineShellV2Collector, ShellCollector, ShellCommand, ShellLineIter, ShellV2Collector,
+    ShellV2ExecParams, TextShellCollector, TextShellV2Collector, V2ToLegacyAdapter,
+    escape_device_file_name, escape_device_path,
+};
 pub use types::{
-    DeviceAddress, DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceSelector,
+    AbbProtocol, AmCapabilitiesResult, AmVmInfo, AppProcessEntry, DeviceAddress,
+    DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceProperty, DeviceSelector,
     DeviceSelectorKind, DeviceState, ErrorLine, ForwardSocketInfo, ForwardSocketList,
-    ListWithErrors, MdnsBackend, MdnsCheckResult, MdnsPairingService, MdnsServiceInfo,
-    MdnsServiceList, MdnsServices, MdnsStatus, MdnsTcpService, MdnsTlsService,
-    MdnsTrackServiceInfo, PairResult, RAW_DEVICE_STATE_VALUE_KEY, ServerStatus,
-    ServiceInstanceName, SocketSpec, UsbBackend, WaitForState, WaitForTransport, features,
+    InstructionSet, ListWithErrors, MdnsBackend, MdnsCheckResult, MdnsPairingService,
+    MdnsServiceInfo, MdnsServiceList, MdnsServices, MdnsStatus, MdnsTcpService, MdnsTlsService,
+    MdnsTrackServiceInfo, PairResult, RAW_DEVICE_STATE_VALUE_KEY, ReverseSocketInfo,
+    ReverseSocketList, RootResult, ServerStatus, ServiceInstanceName, ShellLineEvent, ShellOptions,
+    ShellOutput, ShellProtocol, ShellTerminalType, ShellTextOutput, ShellWindowSize, SocketSpec,
+    UsbBackend, WaitForState, WaitForTransport, device_property_names, features,
 };
 
 #[cfg(test)]
@@ -400,5 +417,347 @@ mod tests {
         let failed_pair = parse_pair_result("Failed: Wrong password");
         assert!(!failed_pair.success);
         assert_eq!(failed_pair.device_address, None);
+    }
+
+    #[test]
+    fn shell_v2_header_round_trip_and_window_size() {
+        use crate::protocol::shell_v2::{
+            ShellV2PacketKind, decode_shell_v2_header, encode_shell_v2_header,
+            format_window_size_payload,
+        };
+
+        for kind in [
+            ShellV2PacketKind::Stdin,
+            ShellV2PacketKind::Stdout,
+            ShellV2PacketKind::Stderr,
+            ShellV2PacketKind::ExitCode,
+            ShellV2PacketKind::CloseStdin,
+            ShellV2PacketKind::WindowSizeChange,
+            ShellV2PacketKind::Invalid,
+        ] {
+            let hdr = encode_shell_v2_header(kind, 0x0102_0304);
+            assert_eq!(decode_shell_v2_header(hdr), (kind, 0x0102_0304));
+        }
+        assert_eq!(decode_shell_v2_header([99, 1, 0, 0, 0]), (ShellV2PacketKind::Invalid, 1));
+        assert_eq!(
+            format_window_size_payload(ShellWindowSize {
+                row_count: 24,
+                column_count: 80,
+                x_pixel_count: 640,
+                y_pixel_count: 480,
+            }),
+            "24x80,640x480"
+        );
+    }
+
+    #[test]
+    fn strip_crlf_processor_matches_across_arbitrary_chunk_splits() {
+        use crate::protocol::shell_v2::StripCrLfProcessor;
+
+        let samples: &[(&[u8], &[u8])] = &[
+            (b"", b""),
+            (b"hello\r\nworld\r\n", b"hello\nworld\n"),
+            (b"a\r\r\nb", b"a\r\nb"),
+            (b"trailing\r", b"trailing\r"),
+            (b"\r\n\r\n\r", b"\n\n\r"),
+            (b"no_crlf\nhere\rthere", b"no_crlf\nhere\rthere"),
+        ];
+
+        for &(input, expected) in samples {
+            for chunk_size in 1..=input.len().max(1) {
+                let mut proc = StripCrLfProcessor::new();
+                let mut out = Vec::new();
+                for chunk in input.chunks(chunk_size) {
+                    proc.process_chunk(chunk, &mut out);
+                }
+                proc.finish(&mut out);
+                assert_eq!(out, expected, "chunk_size={chunk_size}, input={input:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn utf8_stream_decoder_handles_split_multibyte_and_malformed_bytes() {
+        use crate::protocol::shell_v2::Utf8StreamDecoder;
+
+        // Multi-byte UTF-8 (2-byte, 3-byte, 4-byte) split 1 byte at a time.
+        let valid = "café 日本語 🚀 ok";
+        let bytes = valid.as_bytes();
+        for chunk_size in 1..=bytes.len() {
+            let mut dec = Utf8StreamDecoder::new();
+            let mut out = String::new();
+            for chunk in bytes.chunks(chunk_size) {
+                dec.decode(chunk, &mut out);
+            }
+            assert_eq!(out, valid, "chunk_size={chunk_size}");
+        }
+
+        // Malformed UTF-8 bytes are replaced with "?" (matching Kotlin AdbBufferDecoder).
+        let mixed: &[u8] = b"hi\xFF\xFEok\xC3(bad)end";
+        for chunk_size in [1, 2, 3, mixed.len()] {
+            let mut dec = Utf8StreamDecoder::new();
+            let mut out = String::new();
+            for chunk in mixed.chunks(chunk_size) {
+                dec.decode(chunk, &mut out);
+            }
+            assert_eq!(out, "hi??ok?(bad)end", "chunk_size={chunk_size}");
+        }
+    }
+
+    #[test]
+    fn line_splitter_splits_across_chunks_and_emits_trailing_line() {
+        use crate::protocol::shell_v2::LineSplitter;
+
+        let mut sp = LineSplitter::new();
+        let mut lines = Vec::new();
+        sp.push("hel", &mut lines);
+        assert!(lines.is_empty());
+        sp.push("lo\nwor", &mut lines);
+        assert_eq!(lines, vec!["hello"]);
+        lines.clear();
+        sp.push("ld\n\ntail", &mut lines);
+        assert_eq!(lines, vec!["world", ""]);
+        assert_eq!(sp.finish(), "tail");
+        // After finish, next finish is empty.
+        assert_eq!(sp.finish(), "");
+    }
+
+    #[test]
+    fn device_properties_parser_handles_single_multiline_cr_and_brackets() {
+        use crate::protocol::device_props::parse_device_properties;
+
+        let raw = [
+            "[ro.build.version.sdk]: [34]\r",
+            "[ro.bracket.test]: [foo]bar]\r",
+            "[ro.multiline]: [line 1\r",
+            "line 2\r",
+            "line 3]\r",
+            "not a property line\r",
+            "[]: [empty name ignored]\r",
+            "[ro.empty.val]: []\r",
+        ];
+        let parsed = parse_device_properties(raw, true);
+        assert_eq!(
+            parsed,
+            vec![
+                DeviceProperty {
+                    name: "ro.build.version.sdk".to_string(),
+                    value: "34".to_string(),
+                },
+                DeviceProperty {
+                    name: "ro.bracket.test".to_string(),
+                    value: "foo]bar".to_string(),
+                },
+                DeviceProperty {
+                    name: "ro.multiline".to_string(),
+                    value: "line 1\nline 2\nline 3".to_string(),
+                },
+                DeviceProperty { name: "ro.empty.val".to_string(), value: "".to_string() },
+            ]
+        );
+    }
+
+    #[test]
+    fn reverse_socket_list_and_app_process_parsers() {
+        use crate::protocol::app_processes::parse_app_processes;
+        use crate::protocol::reverse::parse_reverse_socket_list;
+        use adb_server_proto_rust_proto::{AppProcesses, ProcessEntry};
+
+        let rev = parse_reverse_socket_list("UsbFfs tcp:5000 localabstract:app\nbad\n");
+        assert_eq!(rev.entries.len(), 1);
+        assert_eq!(rev.entries[0].transport_name, "UsbFfs");
+        assert_eq!(rev.entries[0].remote, SocketSpec::Tcp(5000));
+        assert_eq!(rev.entries[0].local, SocketSpec::LocalAbstract("app".to_string()));
+        assert_eq!(rev.errors.len(), 1);
+        assert_eq!(rev.errors[0].line_index, 1);
+
+        // Empty track-app payload returns empty list.
+        assert!(parse_app_processes(&[]).unwrap().is_empty());
+
+        // API 31 entry (no user_id -> package_names is None) + API 36 entry (user_id present).
+        let mut msg = AppProcesses::new();
+        let mut p31 = ProcessEntry::new();
+        p31.set_pid(101);
+        p31.set_debuggable(true);
+        p31.set_profileable(false);
+        p31.set_architecture("arm64");
+        msg.process_mut().push(p31.as_view());
+
+        let mut p36 = ProcessEntry::new();
+        p36.set_pid(202);
+        p36.set_debuggable(false);
+        p36.set_profileable(true);
+        p36.set_architecture("custom_isa");
+        p36.set_user_id(0);
+        p36.set_process_name("com.example.app");
+        p36.package_names_mut().push("com.example.app");
+        p36.set_waiting_for_debugger(true);
+        p36.set_uid(10042);
+        msg.process_mut().push(p36.as_view());
+
+        let bytes = msg.serialize().unwrap();
+        let entries = parse_app_processes(&bytes).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].instruction_set, InstructionSet::Arm64);
+        assert!(entries[0].instruction_set.is_64_bit());
+        assert!(entries[0].instruction_set.is_arm());
+        assert_eq!(entries[0].package_names, None);
+
+        assert_eq!(entries[1].instruction_set, InstructionSet::Unknown("custom_isa".to_string()));
+        assert!(entries[1].instruction_set.is_unknown());
+        assert_eq!(entries[1].package_names, Some(vec!["com.example.app".to_string()]));
+        assert_eq!(entries[1].waiting_for_debugger, Some(true));
+        assert_eq!(entries[1].uid, Some(10042));
+
+        // On Windows, `upb`'s C `longjmp` on malformed protobuf bytes trips `/GUARD:CF` fast-fail
+        // in the current `goldfish_build` Windows toolchain. Keep coverage on Unix/macOS.
+        #[cfg(not(windows))]
+        assert!(matches!(parse_app_processes(&[0xFF, 0xFF, 0xFF]), Err(AdbError::ProtoDecode(_))));
+    }
+
+    #[test]
+    fn shell_escape_and_am_pm_error_rules() {
+        use crate::activity_manager::{check_am_output_for_error, validate_package_name};
+        use crate::package_manager::check_pm_output_for_error;
+        use crate::shell::{ExecService, format_exec_service_string, join_abb_args};
+
+        assert_eq!(
+            escape_device_path("/data/local/tmp/my file (1).apk"),
+            "/data/local/tmp/my\\ file\\ \\(1\\).apk"
+        );
+        assert!(matches!(
+            format_exec_service_string(ExecService::Shell, &["a,b".to_string()], "id"),
+            Err(AdbError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            join_abb_args(&["package", "bad\0arg"]),
+            Err(AdbError::InvalidArgument(_))
+        ));
+        assert!(validate_package_name("com.example.app_1").is_ok());
+        assert!(matches!(
+            validate_package_name("com.bad;rm -rf /"),
+            Err(AdbError::InvalidArgument(_))
+        ));
+
+        let dev = DeviceSelector::from_serial_number("emu-5554");
+
+        // AM API 26+: non-zero exit code -> error from stdout (last 10 lines).
+        let many_lines = (1..=15).map(|i| format!("line {i}")).collect::<Vec<_>>().join("\n");
+        let err = check_am_output_for_error(
+            &dev,
+            "am crash foo",
+            34,
+            &ByteArrayCommandResult {
+                stdout: many_lines.into_bytes(),
+                stderr: String::new(),
+                exit_code: 1,
+            },
+        )
+        .unwrap_err();
+        match &err {
+            AdbError::ActivityManager { error_output, .. } => {
+                assert_eq!(error_output.lines().count(), 10);
+                assert!(error_output.starts_with("line 6\n"));
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+
+        // AM API 24-25: non-empty stderr with exit_code 0 -> error.
+        let err24 = check_am_output_for_error(
+            &dev,
+            "am capabilities --protobuf",
+            25,
+            &ByteArrayCommandResult {
+                stdout: Vec::new(),
+                stderr: "Error: unknown command 'capabilities'".to_string(),
+                exit_code: 0,
+            },
+        )
+        .unwrap_err();
+        assert!(err24.is_command_not_supported());
+
+        // PM API 23: "usage:" lines stripped after error header.
+        let err_pm = check_pm_output_for_error(
+            &dev,
+            "pm clear com.missing",
+            23,
+            &ByteArrayCommandResult {
+                stdout: b"Error: Unknown command: clear\nusage: pm list packages\nmore usage"
+                    .to_vec(),
+                stderr: String::new(),
+                exit_code: 0,
+            },
+        )
+        .unwrap_err();
+        match &err_pm {
+            AdbError::PackageManager { error_output, .. } => {
+                assert_eq!(error_output, "Error: Unknown command: clear");
+                assert!(err_pm.is_command_not_supported());
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn shell_line_iter_cancel_and_drop_unblock_cleanly() {
+        use std::io::Read;
+
+        let listener =
+            TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        // Mock ADB server accepting `host:transport:s1` + `shell:stream` and emitting one line
+        // then holding the socket open until the client disconnects.
+        let server = thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut len_buf = [0u8; 4];
+            conn.read_exact(&mut len_buf).unwrap();
+            let len = parse_hex_length(&len_buf).unwrap();
+            let mut req = vec![0u8; len];
+            conn.read_exact(&mut req).unwrap();
+            conn.write_all(b"OKAY").unwrap();
+
+            conn.read_exact(&mut len_buf).unwrap();
+            let len = parse_hex_length(&len_buf).unwrap();
+            let mut req2 = vec![0u8; len];
+            conn.read_exact(&mut req2).unwrap();
+            conn.write_all(b"OKAY").unwrap();
+
+            conn.write_all(b"first-line\n").unwrap();
+            conn.flush().unwrap();
+
+            // Wait until client closes/cancels.
+            let mut sink = [0u8; 16];
+            let _ = conn.read(&mut sink);
+        });
+
+        let session = AdbSession::connect_localhost(port);
+        let cancel = CancelHandle::new();
+        let mut iter = session
+            .device()
+            .shell_command(&DeviceSelector::from_serial_number("s1"), "stream")
+            .force_legacy_shell()
+            .allow_strip_cr_lf_for_legacy_shell(false)
+            .with_cancel(cancel.clone())
+            .execute_lines()
+            .unwrap();
+
+        assert_eq!(
+            iter.next().unwrap().unwrap(),
+            ShellLineEvent::StdoutLine("first-line".to_string())
+        );
+
+        let cancel_clone = iter.cancel_handle();
+        let killer = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(40));
+            cancel_clone.cancel();
+        });
+
+        let second = iter.next().unwrap();
+        assert!(matches!(second, Err(AdbError::Cancelled)));
+        assert!(iter.next().is_none());
+        drop(iter);
+        killer.join().unwrap();
+        server.join().unwrap();
     }
 }

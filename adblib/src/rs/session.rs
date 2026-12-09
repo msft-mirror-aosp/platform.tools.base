@@ -17,10 +17,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::activity_manager::AdbActivityManagerServices;
 use crate::channel::{ChannelProvider, LocalHostChannelProvider};
 use crate::config::AdbConfig;
+use crate::device_services::AdbDeviceServices;
 use crate::error::{AdbError, Result};
 use crate::host_services::AdbHostServices;
+use crate::package_manager::AdbPackageManagerServices;
 
 /// Entry point to ADB host and device services.
 ///
@@ -65,6 +68,21 @@ impl AdbSession {
     /// Returns a handle to ADB host-level services (`host:*`).
     pub fn host(&self) -> AdbHostServices<'_> {
         AdbHostServices::new(self)
+    }
+
+    /// Returns a handle to ADB device-scoped services (`<transport>:*`).
+    pub fn device(&self) -> AdbDeviceServices<'_> {
+        AdbDeviceServices::new(self)
+    }
+
+    /// Returns a handle to ActivityManager (`am`) device services.
+    pub fn activity_manager(&self) -> AdbActivityManagerServices<'_> {
+        AdbActivityManagerServices::new(self)
+    }
+
+    /// Returns a handle to PackageManager (`pm`) device services.
+    pub fn package_manager(&self) -> AdbPackageManagerServices<'_> {
+        AdbPackageManagerServices::new(self)
     }
 
     /// Returns the configuration for this session.

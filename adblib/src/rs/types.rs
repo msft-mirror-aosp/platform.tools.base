@@ -648,3 +648,259 @@ pub mod features {
     pub const SENDRECV_V2_ZSTD: &str = "sendrecv_v2_zstd";
     pub const SENDRECV_V2_DRY_RUN_SEND: &str = "sendrecv_v2_dry_run_send";
 }
+
+/// Well-known Android device property names, mirroring Kotlin `DevicePropertyNames`.
+pub mod device_property_names {
+    pub const RO_BOOT_QEMU_AVD_NAME: &str = "ro.boot.qemu.avd_name";
+    pub const RO_BUILD_CHARACTERISTICS: &str = "ro.build.characteristics";
+    pub const RO_BUILD_TAGS: &str = "ro.build.tags";
+    pub const RO_BUILD_TYPE: &str = "ro.build.type";
+    pub const RO_BUILD_VERSION_CODENAME: &str = "ro.build.version.codename";
+    pub const RO_BUILD_VERSION_RELEASE: &str = "ro.build.version.release";
+    pub const RO_BUILD_VERSION_SDK: &str = "ro.build.version.sdk";
+    pub const RO_BUILD_VERSION_SDK_FULL: &str = "ro.build.version.sdk_full";
+    pub const RO_KERNEL_QEMU: &str = "ro.kernel.qemu";
+    pub const RO_KERNEL_QEMU_AVD_NAME: &str = "ro.kernel.qemu.avd_name";
+    pub const RO_MANUFACTURER: &str = "ro.manufacturer";
+    pub const RO_MODEL: &str = "ro.model";
+    pub const RO_PRODUCT_CPU_ABI: &str = "ro.product.cpu.abi";
+    pub const RO_PRODUCT_CPU_ABI2: &str = "ro.product.cpu.abi2";
+    pub const RO_PRODUCT_CPU_ABILIST: &str = "ro.product.cpu.abilist";
+    pub const RO_PRODUCT_MANUFACTURER: &str = "ro.product.manufacturer";
+    pub const RO_PRODUCT_MODEL: &str = "ro.product.model";
+    pub const RO_SF_LCD_DENSITY: &str = "ro.sf.lcd_density";
+    pub const QEMU_SF_LCD_DENSITY: &str = "qemu.sf.lcd_density";
+}
+
+/// A single reverse-forward rule returned by `reverse:list-forward`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReverseSocketInfo {
+    pub transport_name: String,
+    pub remote: SocketSpec,
+    pub local: SocketSpec,
+}
+
+/// List of reverse-forward rules plus parse errors from `reverse:list-forward`.
+pub type ReverseSocketList = ListWithErrors<ReverseSocketInfo>;
+
+/// Result of `AdbDeviceServices::root` / `unroot`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootResult {
+    /// Raw status text returned by `adbd` (including any trailing newline).
+    pub raw_status: String,
+}
+
+impl RootResult {
+    /// Creates a new [`RootResult`] from the raw `adbd` response text.
+    pub fn new(raw_status: impl Into<String>) -> Self {
+        Self { raw_status: raw_status.into() }
+    }
+
+    /// The status string with leading and trailing `'\n'` trimmed (matching Kotlin `rawStatus.trim('\n')`).
+    pub fn status(&self) -> &str {
+        self.raw_status.trim_matches('\n')
+    }
+
+    /// Returns true if `adbd` is restarting to switch root mode.
+    pub fn restarting(&self) -> bool {
+        self.status().starts_with("restarting")
+    }
+}
+
+/// CPU instruction set (architecture) used by an Android VM, mirroring Kotlin `InstructionSet`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum InstructionSet {
+    Arm,
+    Arm64,
+    Riscv64,
+    X86,
+    X86_64,
+    Unknown(String),
+}
+
+impl InstructionSet {
+    /// Parses an instruction set string (e.g. `"arm64"`, `"x86_64"`). Unrecognized values map to
+    /// [`Self::Unknown`].
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "arm" => Self::Arm,
+            "arm64" => Self::Arm64,
+            "riscv64" => Self::Riscv64,
+            "x86" => Self::X86,
+            "x86_64" => Self::X86_64,
+            other => Self::Unknown(other.to_string()),
+        }
+    }
+
+    /// Returns the wire text for this instruction set.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Arm => "arm",
+            Self::Arm64 => "arm64",
+            Self::Riscv64 => "riscv64",
+            Self::X86 => "x86",
+            Self::X86_64 => "x86_64",
+            Self::Unknown(s) => s.as_str(),
+        }
+    }
+
+    pub fn is_64_bit(&self) -> bool {
+        self.text().contains("64")
+    }
+
+    pub fn is_32_bit(&self) -> bool {
+        !self.is_64_bit()
+    }
+
+    pub fn is_arm(&self) -> bool {
+        self.text().starts_with("arm")
+    }
+
+    pub fn is_x86(&self) -> bool {
+        self.text().starts_with("x86")
+    }
+
+    pub fn is_riscv(&self) -> bool {
+        self.text().starts_with("riscv")
+    }
+
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown(_))
+    }
+}
+
+impl fmt::Display for InstructionSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.text())
+    }
+}
+
+/// A single app process entry returned by `track-app`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppProcessEntry {
+    pub pid: i32,
+    pub debuggable: bool,
+    pub profileable: bool,
+    pub instruction_set: InstructionSet,
+    pub user_id: Option<i64>,
+    pub process_name: Option<String>,
+    pub package_names: Option<Vec<String>>,
+    pub waiting_for_debugger: Option<bool>,
+    pub uid: Option<i64>,
+}
+
+/// A single property name/value pair returned by `getprop`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceProperty {
+    pub name: String,
+    pub value: String,
+}
+
+/// Terminal mode passed to ADB `shell` / `shell,v2` services.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShellTerminalType {
+    Pty,
+    Raw,
+}
+
+impl ShellTerminalType {
+    pub(crate) fn as_service_str(self) -> &'static str {
+        match self {
+            Self::Pty => "pty",
+            Self::Raw => "raw",
+        }
+    }
+}
+
+/// Execution options for `shell` / `shell,v2` service invocations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShellOptions {
+    pub terminal_type: Option<ShellTerminalType>,
+    pub term_env: Option<String>,
+}
+
+impl Default for ShellOptions {
+    fn default() -> Self {
+        Self {
+            terminal_type: Some(ShellTerminalType::Pty),
+            term_env: Some("xterm-256color".to_string()),
+        }
+    }
+}
+
+impl ShellOptions {
+    pub(crate) fn to_service_args(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(ref term) = self.term_env {
+            out.push(format!("TERM={term}"));
+        }
+        if let Some(tt) = self.terminal_type {
+            out.push(tt.as_service_str().to_string());
+        }
+        out
+    }
+}
+
+/// Terminal window dimensions for interactive `shell,v2` sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShellWindowSize {
+    pub row_count: i32,
+    pub column_count: i32,
+    pub y_pixel_count: i32,
+    pub x_pixel_count: i32,
+}
+
+/// Protocol selected by `ShellCommand`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ShellProtocol {
+    ShellV2,
+    Exec,
+    Shell,
+}
+
+/// Protocol selected by `AbbCommand`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AbbProtocol {
+    Abb,
+    AbbExec,
+}
+
+/// Raw binary output of a `shell,v2`, `abb`, or `ShellCommand` execution.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShellOutput {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub exit_code: i32,
+}
+
+/// Decoded UTF-8 text output of a shell command execution.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShellTextOutput {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: i32,
+}
+
+/// Streaming line event emitted by line-oriented shell collectors / iterators.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellLineEvent {
+    StdoutLine(String),
+    StderrLine(String),
+    ExitCode(i32),
+}
+
+/// Android VM name and version reported by `am capabilities --protobuf`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmVmInfo {
+    pub name: String,
+    pub version: String,
+}
+
+/// Result of `AdbActivityManagerServices::capabilities`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmCapabilitiesResult {
+    pub capabilities: Vec<String>,
+    pub vm_capabilities: Vec<String>,
+    pub framework_capabilities: Vec<String>,
+    pub vm_info: Option<AmVmInfo>,
+}
