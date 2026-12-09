@@ -1,6 +1,7 @@
 load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("@com_google_protobuf//rust:defs.bzl", "rust_proto_library")
 load("@rules_java//java:defs.bzl", "java_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 load("//tools/base/bazel:proto.bzl", "java_proto_library")
 
@@ -48,6 +49,19 @@ java_binary(
     runtime_deps = [":kotlin_tools_harness_lib"],
 )
 
+rust_binary(
+    name = "rust_tools_harness",
+    testonly = True,
+    srcs = ["rs/main.rs"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tools_harness_rust_proto",
+        "//tools/base/adblib:adblib_rust",
+        "//tools/base/adblib-tools:adblib_tools_rust",
+        "@com_google_protobuf//rust:protobuf",
+    ],
+)
+
 kotlin_library(
     name = "tools_conformance_support",
     testonly = True,
@@ -73,13 +87,15 @@ kotlin_test(
     srcs = ["test/com/android/adblib/tools/conformance/InstallerConformanceTest.kt"],
     data = [
         ":kotlin_tools_harness",
+        ":rust_tools_harness",
         "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
     ],
     jvm_flags = [
         "-Dtest.suite.jar=installer_test.jar",
         "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
         "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
-        "-Dadblib.tools.conformance.impls=KOTLIN",
+        "-Dadblib.tools.conformance.rust_harness.rlocation=$(rlocationpath :rust_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN,RUST",
     ],
     lint_enabled = False,
     tags = [
@@ -105,13 +121,15 @@ kotlin_test(
     srcs = ["test/com/android/adblib/tools/conformance/ScreenshotConformanceTest.kt"],
     data = [
         ":kotlin_tools_harness",
+        ":rust_tools_harness",
         "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
     ],
     jvm_flags = [
         "-Dtest.suite.jar=screenshot_test.jar",
         "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
         "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
-        "-Dadblib.tools.conformance.impls=KOTLIN",
+        "-Dadblib.tools.conformance.rust_harness.rlocation=$(rlocationpath :rust_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN,RUST",
     ],
     lint_enabled = False,
     tags = [
@@ -137,13 +155,15 @@ kotlin_test(
     srcs = ["test/com/android/adblib/tools/conformance/ScreenRecordConformanceTest.kt"],
     data = [
         ":kotlin_tools_harness",
+        ":rust_tools_harness",
         "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
     ],
     jvm_flags = [
         "-Dtest.suite.jar=screen_record_test.jar",
         "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
         "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
-        "-Dadblib.tools.conformance.impls=KOTLIN",
+        "-Dadblib.tools.conformance.rust_harness.rlocation=$(rlocationpath :rust_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN,RUST",
     ],
     lint_enabled = False,
     tags = [
@@ -169,13 +189,15 @@ kotlin_test(
     srcs = ["test/com/android/adblib/tools/conformance/EmulatorConsoleConformanceTest.kt"],
     data = [
         ":kotlin_tools_harness",
+        ":rust_tools_harness",
         "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
     ],
     jvm_flags = [
         "-Dtest.suite.jar=emulator_console_test.jar",
         "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
         "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
-        "-Dadblib.tools.conformance.impls=KOTLIN",
+        "-Dadblib.tools.conformance.rust_harness.rlocation=$(rlocationpath :rust_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN,RUST",
     ],
     lint_enabled = False,
     tags = [

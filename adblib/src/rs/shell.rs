@@ -47,6 +47,9 @@ pub trait ShellCollector {
     fn end(&mut self) -> Result<()> {
         Ok(())
     }
+
+    /// Always invoked once reading finishes (even on error) before joining any stdin writer thread.
+    fn finish(&mut self) {}
 }
 
 /// Collector for `shell,v2` and `abb` output streams (separate stdout/stderr and exit code).
@@ -63,6 +66,9 @@ pub trait ShellV2Collector {
         let _ = exit_code;
         Ok(())
     }
+
+    /// Always invoked once reading finishes (even on error) before joining any stdin writer thread.
+    fn finish(&mut self) {}
 }
 
 /// Collects raw `stdout` bytes from a legacy shell/exec/abb_exec invocation.
@@ -349,6 +355,10 @@ impl<C: ShellCollector> ShellV2Collector for LegacyToV2Adapter<'_, C> {
     fn end(&mut self, _exit_code: i32) -> Result<()> {
         self.inner.end()
     }
+
+    fn finish(&mut self) {
+        self.inner.finish();
+    }
 }
 
 /// Adapts a [`ShellV2Collector`] into a legacy [`ShellCollector`], forwarding `stdout` to
@@ -374,6 +384,10 @@ impl<C: ShellV2Collector> ShellCollector for V2ToLegacyAdapter<'_, C> {
 
     fn end(&mut self) -> Result<()> {
         self.inner.end(0)
+    }
+
+    fn finish(&mut self) {
+        self.inner.finish();
     }
 }
 
@@ -696,7 +710,8 @@ pub(crate) fn run_legacy_service(
         Ok(())
     })();
 
-    // Unblock stdin writer if still writing (e.g. command exited early, timed out, or failed).
+    // Notify collector (e.g. to close an interactive stdin pipe) and unblock stdin writer.
+    collector.finish();
     if stdin_task.is_some() {
         let _ = channel.shutdown_both();
     }
@@ -878,6 +893,7 @@ pub(crate) fn run_v2_service(
         Ok(())
     })();
 
+    collector.finish();
     let channel = reader.into_channel();
     if stdin_task.is_some() {
         let _ = channel.shutdown_both();

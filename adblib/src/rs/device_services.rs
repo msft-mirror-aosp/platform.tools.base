@@ -41,7 +41,8 @@ use crate::shell::{
 use crate::sync::{AdbDeviceSyncServices, SyncProgress};
 use crate::types::{
     AppProcessEntry, DeviceProperty, DeviceSelector, ReverseSocketList, RootResult, ShellLineEvent,
-    ShellTextOutput, SocketSpec, WaitForState, WaitForTransport, device_property_names, features,
+    ShellOptions, ShellTerminalType, ShellTextOutput, SocketSpec, WaitForState, WaitForTransport,
+    device_property_names, features,
 };
 
 /// Device-scoped ADB services (`<transport>:*`).
@@ -250,6 +251,17 @@ impl<'a> AdbDeviceServices<'a> {
         command: impl Into<String>,
     ) -> ShellCommand<'a> {
         ShellCommand::new(self.session, device.clone(), command.into())
+    }
+
+    /// Creates an interactive terminal [`ShellCommand`] (empty command) on `device`, mirroring
+    /// Kotlin's `AdbDeviceServices.shellTerminalSession`.
+    pub fn shell_terminal_session(
+        &self,
+        device: &DeviceSelector,
+        terminal_type: Option<ShellTerminalType>,
+    ) -> ShellCommand<'a> {
+        ShellCommand::new(self.session, device.clone(), String::new())
+            .with_shell_options(ShellOptions { terminal_type, ..ShellOptions::default() })
     }
 
     /// Convenience helper executing `command` and returning decoded UTF-8 output.

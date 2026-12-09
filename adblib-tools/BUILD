@@ -1,4 +1,5 @@
 load("@rules_java//java:defs.bzl", "java_test")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//tools/base/bazel:bazel.bzl", "iml_module")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 load("//tools/base/bazel:maven.bzl", "maven_library")
@@ -175,5 +176,28 @@ java_test(
         ":adblib.tools.daemon.test_support",
         ":adblib.tools.tests.testlib",
         "//tools/base/adblib:adblib.daemon.test_support",
+    ],
+)
+
+rust_library(
+    name = "adblib_tools_rust",
+    srcs = glob(["src/rs/**/*.rs"]),
+    crate_name = "adblib_tools",
+    crate_root = "src/rs/lib.rs",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//tools/base/adblib:adblib_rust",
+        "@crates//:log",
+    ],
+)
+
+rust_test(
+    name = "adblib_tools_rust_test",
+    size = "small",
+    crate = ":adblib_tools_rust",
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
     ],
 )
