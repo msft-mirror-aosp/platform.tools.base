@@ -25,6 +25,7 @@ import com.android.adblib.AdbProtocolErrorException
 import com.android.adblib.AdbServerChannelProvider
 import com.android.adblib.AdbSession
 import com.android.adblib.AdbSessionHost
+import com.android.adblib.AmCapabilitiesResult
 import com.android.adblib.AppProcessEntry
 import com.android.adblib.ByteBufferAdbInputChannel
 import com.android.adblib.ClosedSessionException
@@ -59,8 +60,11 @@ import com.android.adblib.SocketSpec
 import com.android.adblib.WaitForState
 import com.android.adblib.WaitForTransport
 import com.android.adblib.abbCommand
+import com.android.adblib.activityManagerServices
 import com.android.adblib.availableFeatures
 import com.android.adblib.conformance.proto.AbbProtocolChoice
+import com.android.adblib.conformance.proto.AmCapabilitiesResult as ProtoAmCapabilitiesResult
+import com.android.adblib.conformance.proto.AmVmInfo
 import com.android.adblib.conformance.proto.AppProcessEntry as ProtoAppProcessEntry
 import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.BoolResponse
@@ -122,6 +126,7 @@ import com.android.adblib.conformance.proto.WaitForTransport as ProtoWaitForTran
 import com.android.adblib.deviceProperties
 import com.android.adblib.hasAvailableFeature
 import com.android.adblib.isKnownDevice
+import com.android.adblib.packageManagerServices
 import com.android.adblib.rootAndWait
 import com.android.adblib.shellCommand
 import com.android.adblib.unRootAndWait
@@ -928,6 +933,35 @@ object KotlinHarnessMain {
           OkResponse.newBuilder().setInt32Value(Int32Response.newBuilder().setValue(api)).build(),
         )
       }
+      HarnessRequest.OpCase.AM_FORCE_STOP -> {
+        val req = request.amForceStop
+        session.activityManagerServices.forceStop(req.device.toAdblib(), req.packageName)
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.AM_CRASH -> {
+        val req = request.amCrash
+        session.activityManagerServices.crash(req.device.toAdblib(), req.packageName)
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.AM_GC -> {
+        val req = request.amGc
+        session.activityManagerServices.gc(req.device.toAdblib(), req.pid)
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.AM_CAPABILITIES -> {
+        val res = session.activityManagerServices.capabilities(request.amCapabilities.device.toAdblib())
+        emitOk(out, reqId, OkResponse.newBuilder().setAmCapabilities(res.toProto()).build())
+      }
+      HarnessRequest.OpCase.PM_UNINSTALL -> {
+        val req = request.pmUninstall
+        session.packageManagerServices.uninstall(req.device.toAdblib(), req.packageName)
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.PM_CLEAR -> {
+        val req = request.pmClear
+        session.packageManagerServices.clear(req.device.toAdblib(), req.packageName)
+        emitOk(out, reqId, okEmpty())
+      }
       HarnessRequest.OpCase.OP_NOT_SET,
       HarnessRequest.OpCase.OPEN_SESSION,
       HarnessRequest.OpCase.UPDATE_SESSION_PORT,
@@ -1271,6 +1305,16 @@ private fun AppProcessEntry.toProto(): ProtoAppProcessEntry {
 }
 
 private fun DeviceProperty.toProto(): ProtoDeviceProperty = ProtoDeviceProperty.newBuilder().setName(name).setValue(value).build()
+
+private fun AmCapabilitiesResult.toProto(): ProtoAmCapabilitiesResult {
+  val b =
+    ProtoAmCapabilitiesResult.newBuilder()
+      .addAllCapabilities(capabilities)
+      .addAllVmCapabilities(vmCapabilities)
+      .addAllFrameworkCapabilities(frameworkCapabilities)
+  vmInfo?.let { b.setVmInfo(AmVmInfo.newBuilder().setName(it.name).setVersion(it.version)) }
+  return b.build()
+}
 
 private fun ProtoWaitForState.toAdblib(): WaitForState =
   when (this) {

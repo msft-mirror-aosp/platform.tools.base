@@ -16,6 +16,11 @@
 package com.android.adblib.conformance.support
 
 import com.android.adblib.conformance.proto.AbbProtocolChoice
+import com.android.adblib.conformance.proto.AmCapabilitiesRequest
+import com.android.adblib.conformance.proto.AmCapabilitiesResult
+import com.android.adblib.conformance.proto.AmCrashRequest
+import com.android.adblib.conformance.proto.AmForceStopRequest
+import com.android.adblib.conformance.proto.AmGcRequest
 import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.CloseSessionRequest
 import com.android.adblib.conformance.proto.DeviceAbbCommandRequest
@@ -79,6 +84,8 @@ import com.android.adblib.conformance.proto.MdnsServices
 import com.android.adblib.conformance.proto.OkResponse
 import com.android.adblib.conformance.proto.OpenSessionRequest
 import com.android.adblib.conformance.proto.PairResult
+import com.android.adblib.conformance.proto.PmClearRequest
+import com.android.adblib.conformance.proto.PmUninstallRequest
 import com.android.adblib.conformance.proto.ReverseSocketList
 import com.android.adblib.conformance.proto.RootResult
 import com.android.adblib.conformance.proto.ServerStatus
@@ -776,6 +783,56 @@ class ConformanceContext(
       it.int32Value.value
     }
   }
+
+  // --- ActivityManager & PackageManager RPC helpers ---
+
+  fun amForceStop(device: DeviceSelector, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "amForceStop($packageName)",
+      builder = HarnessRequest.newBuilder().setAmForceStop(AmForceStopRequest.newBuilder().setDevice(device).setPackageName(packageName)),
+    ) {
+      it.empty
+    }
+
+  fun amCrash(device: DeviceSelector, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "amCrash($packageName)",
+      builder = HarnessRequest.newBuilder().setAmCrash(AmCrashRequest.newBuilder().setDevice(device).setPackageName(packageName)),
+    ) {
+      it.empty
+    }
+
+  fun amGc(device: DeviceSelector, pid: Int): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "amGc($pid)",
+      builder = HarnessRequest.newBuilder().setAmGc(AmGcRequest.newBuilder().setDevice(device).setPid(pid)),
+    ) {
+      it.empty
+    }
+
+  fun amCapabilities(device: DeviceSelector): HarnessOutcome<AmCapabilitiesResult> =
+    callUnary(
+      opName = "amCapabilities",
+      builder = HarnessRequest.newBuilder().setAmCapabilities(AmCapabilitiesRequest.newBuilder().setDevice(device)),
+    ) {
+      it.amCapabilities
+    }
+
+  fun pmUninstall(device: DeviceSelector, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "pmUninstall($packageName)",
+      builder = HarnessRequest.newBuilder().setPmUninstall(PmUninstallRequest.newBuilder().setDevice(device).setPackageName(packageName)),
+    ) {
+      it.empty
+    }
+
+  fun pmClear(device: DeviceSelector, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "pmClear($packageName)",
+      builder = HarnessRequest.newBuilder().setPmClear(PmClearRequest.newBuilder().setDevice(device).setPackageName(packageName)),
+    ) {
+      it.empty
+    }
 
   // --- Generic multiplexed primitives ---
 

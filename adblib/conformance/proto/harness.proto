@@ -85,9 +85,16 @@ message HarnessRequest {
     DevicePropertiesAllReadonlyRequest device_properties_all_readonly = 76;
     DevicePropertiesApiRequest device_properties_api = 77;
 
-    // Reserved for Milestone C2.3-C2.5:
+    // ActivityManager & PackageManager (100-119)
+    AmForceStopRequest am_force_stop = 100;
+    AmCrashRequest am_crash = 101;
+    AmGcRequest am_gc = 102;
+    AmCapabilitiesRequest am_capabilities = 103;
+    PmUninstallRequest pm_uninstall = 104;
+    PmClearRequest pm_clear = 105;
+
+    // Reserved for Milestone C2.4-C2.5:
     // 80-99: AdbDeviceSyncServices
-    // 100-119: ActivityManager & PackageManager
     // 120-139: ConnectedDevicesTracker & ConnectedDevice
   }
 }
@@ -135,6 +142,9 @@ message OkResponse {
     RootResult root_result = 67;
     DevicePropertyList device_property_list = 68;
     StringMapResponse string_map = 69;
+
+    // ActivityManager & PackageManager results (100-119)
+    AmCapabilitiesResult am_capabilities = 100;
   }
 }
 
@@ -791,4 +801,47 @@ message DevicePropertiesAllReadonlyRequest {
 message DevicePropertiesApiRequest {
   DeviceSelector device = 1;
   optional int32 default_value = 2;
+}
+
+// --- ActivityManager & PackageManager ---
+
+message AmVmInfo {
+  string name = 1;
+  string version = 2;
+}
+
+message AmCapabilitiesResult {
+  repeated string capabilities = 1;
+  repeated string vm_capabilities = 2;
+  repeated string framework_capabilities = 3;
+  optional AmVmInfo vm_info = 4;
+}
+
+message AmForceStopRequest {
+  DeviceSelector device = 1;
+  string package_name = 2;
+}
+
+message AmCrashRequest {
+  DeviceSelector device = 1;
+  string package_name = 2;
+}
+
+message AmGcRequest {
+  DeviceSelector device = 1;
+  int32 pid = 2;
+}
+
+message AmCapabilitiesRequest {
+  DeviceSelector device = 1;
+}
+
+message PmUninstallRequest {
+  DeviceSelector device = 1;
+  string package_name = 2;
+}
+
+message PmClearRequest {
+  DeviceSelector device = 1;
+  string package_name = 2;
 }

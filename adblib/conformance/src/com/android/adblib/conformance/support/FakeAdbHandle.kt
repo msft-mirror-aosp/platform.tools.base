@@ -27,6 +27,7 @@ import com.android.fakeadbserver.daemon.proto.FailHostServiceRequest
 import com.android.fakeadbserver.daemon.proto.GetDeviceInfoRequest
 import com.android.fakeadbserver.daemon.proto.GetDeviceLogsRequest
 import com.android.fakeadbserver.daemon.proto.GetFeaturesRequest
+import com.android.fakeadbserver.daemon.proto.GetGcPidsRequest
 import com.android.fakeadbserver.daemon.proto.GetPortForwardersRequest
 import com.android.fakeadbserver.daemon.proto.GetReceivedRequestsRequest
 import com.android.fakeadbserver.daemon.proto.HasClientRequest
@@ -38,8 +39,10 @@ import com.android.fakeadbserver.daemon.proto.MdnsServiceType
 import com.android.fakeadbserver.daemon.proto.PortForwarderInfo
 import com.android.fakeadbserver.daemon.proto.RegisterNetworkDeviceRequest
 import com.android.fakeadbserver.daemon.proto.RegisterStaticShellHandlerRequest
+import com.android.fakeadbserver.daemon.proto.RemoveDeviceServiceRequest
 import com.android.fakeadbserver.daemon.proto.RestartDeviceRequest
 import com.android.fakeadbserver.daemon.proto.RestartServerRequest
+import com.android.fakeadbserver.daemon.proto.RestoreDeviceServiceRequest
 import com.android.fakeadbserver.daemon.proto.SetDelayStdoutRequest
 import com.android.fakeadbserver.daemon.proto.SetDeviceStatusRequest
 import com.android.fakeadbserver.daemon.proto.SetFeaturesRequest
@@ -393,5 +396,29 @@ class FakeAdbHandle(
         )
         .stringList
         .valuesList
+
+    fun gcPids(): List<Int> =
+      client
+        .call(ControlRequest.newBuilder().setGetGcPids(GetGcPidsRequest.newBuilder().setServerId(serverId).setSerial(serial)))
+        .intList
+        .valuesList
+
+    fun removeService(serviceName: String) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setRemoveDeviceService(
+            RemoveDeviceServiceRequest.newBuilder().setServerId(serverId).setSerial(serial).setServiceName(serviceName)
+          )
+      )
+    }
+
+    fun restoreService(serviceName: String) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setRestoreDeviceService(
+            RestoreDeviceServiceRequest.newBuilder().setServerId(serverId).setSerial(serial).setServiceName(serviceName)
+          )
+      )
+    }
   }
 }
