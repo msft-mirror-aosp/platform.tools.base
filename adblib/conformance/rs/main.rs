@@ -28,18 +28,21 @@ use std::time::Duration;
 
 use adblib::{
     AdbConfig, AdbError, AdbSession, AmCapabilitiesResult, AppProcessEntry, BytesShellCollector,
-    BytesShellV2Collector, CancelHandle, DeviceAddress, DeviceConnectionType, DeviceInfo,
-    DeviceInfoFormat, DeviceList, DeviceProperty, DeviceSelector, DeviceSelectorKind, DeviceState,
-    ForwardSocketList, LegacyExecParams, LocalHostChannelProvider, MdnsBackend, MdnsCheckResult,
-    MdnsServiceList, MdnsServices, MdnsStatus, MdnsTrackServiceInfo, PairResult, ReverseSocketList,
-    RootResult, ServerStatus, ShellLineEvent, ShellOptions, ShellOutput, ShellProtocol,
-    ShellTerminalType, ShellV2ExecParams, SocketSpec, UsbBackend, WaitForState, WaitForTransport,
+    BytesShellV2Collector, CancelHandle, ConnectedDevice, ConnectedDeviceList, DeviceAddress,
+    DeviceConnectionType, DeviceInfo, DeviceInfoFormat, DeviceList, DeviceProperty, DeviceSelector,
+    DeviceSelectorKind, DeviceState, ForwardSocketList, LegacyExecParams, LocalHostChannelProvider,
+    MdnsBackend, MdnsCheckResult, MdnsServiceList, MdnsServices, MdnsStatus, MdnsTrackServiceInfo,
+    PairResult, ReverseSocketList, RootResult, ServerStatus, ShellLineEvent, ShellOptions,
+    ShellOutput, ShellProtocol, ShellTerminalType, ShellV2ExecParams, SocketSpec, StateFlowStatus,
+    StateFlowStatusKind, TrackedDeviceList, UsbBackend, WaitForState, WaitForTransport,
     is_command_not_supported_output,
 };
 use harness_rust_proto::{
     AbbProtocolChoice, AmCapabilitiesResult as ProtoAmCapabilitiesResult,
     AmVmInfo as ProtoAmVmInfo, AppProcessEntry as ProtoAppProcessEntry,
-    AppProcessList as ProtoAppProcessList, BoolResponse, BytesResponse,
+    AppProcessList as ProtoAppProcessList, BoolResponse, BytesResponse, ConnectedDeviceAmOp,
+    ConnectedDeviceHandleResponse, ConnectedDevicePmOp, ConnectedDevicePropertiesOp,
+    ConnectedDeviceReverseForwardOp, ConnectedDeviceStateResponse,
     DeviceConnectionType as ProtoDeviceConnectionType, DeviceInfo as ProtoDeviceInfo,
     DeviceInfoFormat as ProtoDeviceInfoFormat, DeviceList as ProtoDeviceList,
     DeviceProperty as ProtoDeviceProperty, DevicePropertyList as ProtoDevicePropertyList,
@@ -58,8 +61,9 @@ use harness_rust_proto::{
     ServiceInstanceName as ProtoServiceInstanceName, ShellCommandResult as ProtoShellCommandResult,
     ShellLineEvent as ProtoShellLineEvent, ShellOptions as ProtoShellOptions,
     ShellOutput as ProtoShellOutput, ShellProtocolChoice,
-    ShellTerminalType as ProtoShellTerminalType, SocketSpec as ProtoSocketSpec, StreamEnd,
-    StreamItem, StringListResponse, StringMapResponse, StringResponse,
+    ShellTerminalType as ProtoShellTerminalType, SocketSpec as ProtoSocketSpec,
+    StateFlowStatusKind as ProtoStateFlowStatusKind, StreamEnd, StreamItem, StringListResponse,
+    StringMapResponse, StringResponse, TrackedDeviceListSnapshot, TrackerSnapshot,
     UsbBackend as ProtoUsbBackend, WaitForState as ProtoWaitForState,
     WaitForTransport as ProtoWaitForTransport, device_selector, harness_request, socket_spec,
 };
@@ -70,6 +74,23 @@ const MAX_FRAME_LEN: usize = 128 * 1024 * 1024;
 struct SessionHandle {
     session: AdbSession,
     port: Arc<AtomicU16>,
+    next_device_handle_id: AtomicU64,
+    connected_devices: Mutex<HashMap<u64, ConnectedDevice>>,
+}
+
+impl SessionHandle {
+    fn require_connected_device(&self, handle_id: u64) -> Result<ConnectedDevice, AdbError> {
+        self.connected_devices
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&handle_id)
+            .cloned()
+            .ok_or_else(|| {
+                AdbError::InvalidArgument(format!(
+                    "Unknown connected device handle_id: {handle_id}"
+                ))
+            })
+    }
 }
 
 struct HarnessState {
@@ -273,11 +294,15 @@ fn dispatch(state: Arc<HarnessState>, request: HarnessRequest) {
             });
             let session = AdbSession::new(Arc::new(provider), config);
             let new_id = state.next_session_id.fetch_add(1, Ordering::Relaxed);
-            state
-                .sessions
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .insert(new_id, Arc::new(SessionHandle { session, port }));
+            state.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(
+                new_id,
+                Arc::new(SessionHandle {
+                    session,
+                    port,
+                    next_device_handle_id: AtomicU64::new(1),
+                    connected_devices: Mutex::new(HashMap::new()),
+                }),
+            );
 
             let mut resp = OpenSessionResponse::new();
             resp.set_session_id(new_id);
@@ -339,6 +364,22 @@ fn dispatch(state: Arc<HarnessState>, request: HarnessRequest) {
             };
             if let Some(h) = handle {
                 h.session.close();
+            }
+            if !keep_handle {
+                let to_cancel: Vec<CancelHandle> = {
+                    let cancels = state
+                        .active_cancels
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    cancels
+                        .values()
+                        .filter(|(sid, _)| *sid == session_id)
+                        .map(|(_, c)| c.clone())
+                        .collect()
+                };
+                for c in to_cancel {
+                    c.cancel();
+                }
             }
             state.emit_ok(req_id, ok_empty());
         }
@@ -469,6 +510,78 @@ fn execute_operation(state: &HarnessState, request: HarnessRequest, cancel: Canc
                 }),
                 Err(err) => state.emit_error(req_id, map_adb_error(&err)),
             }
+            return;
+        }
+        harness_request::OpOneof::TrackerSubscribe(req) => {
+            let max_items = req.max_items_opt().filter(|&n| n > 0);
+            match handle
+                .session
+                .connected_devices_tracker()
+                .map(|t| t.subscribe_with_cancel(cancel))
+            {
+                Ok(iter) => collect_stream(state, req_id, iter, max_items, |list| {
+                    let mut item = StreamItem::new();
+                    item.set_tracker_snapshot(tracker_snapshot_to_proto(&list));
+                    item
+                }),
+                Err(err) => state.emit_error(req_id, map_adb_error(&err)),
+            }
+            return;
+        }
+        harness_request::OpOneof::SessionTrackDevices(req) => {
+            let max_items = req.max_items_opt().filter(|&n| n > 0);
+            let iter_res = if req.retry_delay_ms() > 0 {
+                handle.session.track_devices_with_retry_delay_and_cancel(
+                    Duration::from_millis(req.retry_delay_ms()),
+                    cancel,
+                )
+            } else {
+                handle.session.track_devices_with_cancel(cancel)
+            };
+            match iter_res {
+                Ok(iter) => collect_stream(state, req_id, iter, max_items, |tracked| {
+                    let mut item = StreamItem::new();
+                    item.set_tracked_device_list(tracked_device_list_to_proto(&tracked));
+                    item
+                }),
+                Err(err) => state.emit_error(req_id, map_adb_error(&err)),
+            }
+            return;
+        }
+        harness_request::OpOneof::SessionTrackDeviceInfo(req) => {
+            let sel = match proto_device_selector(req.device()) {
+                Ok(s) => s,
+                Err(e) => {
+                    state.emit_error(req_id, map_adb_error(&e));
+                    return;
+                }
+            };
+            let max_items = req.max_items_opt().filter(|&n| n > 0);
+            match handle.session.track_device_info_with_cancel(&sel, cancel) {
+                Ok(iter) => collect_stream(state, req_id, iter, max_items, |info| {
+                    let mut item = StreamItem::new();
+                    item.set_device_info(device_info_to_proto(&info));
+                    item
+                }),
+                Err(err) => state.emit_error(req_id, map_adb_error(&err)),
+            }
+            return;
+        }
+        harness_request::OpOneof::ConnectedDeviceInfoStream(req) => {
+            let dev = match handle.require_connected_device(req.handle_id()) {
+                Ok(d) => d,
+                Err(e) => {
+                    state.emit_error(req_id, map_adb_error(&e));
+                    return;
+                }
+            };
+            let max_items = req.max_items_opt().filter(|&n| n > 0);
+            let iter = dev.subscribe_device_info_with_cancel(cancel);
+            collect_stream(state, req_id, iter, max_items, |info| {
+                let mut item = StreamItem::new();
+                item.set_device_info(device_info_to_proto(&info));
+                item
+            });
             return;
         }
         _ => {}
@@ -1007,6 +1120,195 @@ fn execute_operation(state: &HarnessState, request: HarnessRequest, cancel: Canc
             proto_device_selector(req.device()).and_then(|sel| {
                 pm.clear_with_cancel(&sel, &proto_str(req.package_name()), &cancel)
                     .map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::TrackerDevices(_) => {
+            handle.session.connected_devices_tracker().map(|t| {
+                let snap = t.snapshot();
+                let mut ok = OkResponse::new();
+                ok.set_tracker_snapshot(tracker_snapshot_to_proto(&snap));
+                ok
+            })
+        }
+        harness_request::OpOneof::TrackerWaitForDevice(req) => {
+            handle.session.connected_devices_tracker().and_then(|t| {
+                let dev =
+                    t.wait_for_device_with_cancel(&proto_str(req.serial_number()), None, &cancel)?;
+                let info = dev.device_info();
+                let handle_id = handle.next_device_handle_id.fetch_add(1, Ordering::Relaxed);
+                handle
+                    .connected_devices
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(handle_id, dev);
+                let mut resp = ConnectedDeviceHandleResponse::new();
+                resp.set_handle_id(handle_id);
+                resp.set_device_info(device_info_to_proto(&info));
+                let mut ok = OkResponse::new();
+                ok.set_connected_device_handle(resp);
+                Ok(ok)
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceInfo(req) => {
+            handle.require_connected_device(req.handle_id()).map(|dev| {
+                let mut resp = ConnectedDeviceStateResponse::new();
+                resp.set_device_info(device_info_to_proto(&dev.device_info()));
+                resp.set_is_online(dev.is_online());
+                let mut ok = OkResponse::new();
+                ok.set_connected_device_state(resp);
+                ok
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceWaitUntilState(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| {
+                let target = proto_device_state(req.target_state())?;
+                dev.wait_until_state_with_cancel(target, None, &cancel).map(|()| ok_empty())
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceIsRoot(req) => handle
+            .require_connected_device(req.handle_id())
+            .and_then(|dev| dev.is_root_with_cancel(&cancel).map(ok_bool)),
+        harness_request::OpOneof::ConnectedDeviceAvailableFeatures(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| {
+                if let Some(feat) = req.check_feature_opt() {
+                    dev.has_available_feature_with_cancel(&proto_str(feat), &cancel).map(ok_bool)
+                } else {
+                    dev.available_features_with_cancel(&cancel).map(ok_string_list)
+                }
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceProperties(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| match req.op() {
+                ConnectedDevicePropertiesOp::All => {
+                    dev.device_properties().all_with_cancel(&cancel).map(|props| {
+                        let mut ok = OkResponse::new();
+                        ok.set_device_property_list(device_property_list_to_proto(&props));
+                        ok
+                    })
+                }
+                ConnectedDevicePropertiesOp::AllReadonly => {
+                    dev.device_properties().all_readonly_with_cancel(&cancel).map(ok_string_map)
+                }
+                ConnectedDevicePropertiesOp::Api => {
+                    let def = req.default_api_opt().unwrap_or(1);
+                    dev.device_properties().api_with_cancel(def, &cancel).map(|api| {
+                        let mut r = Int32Response::new();
+                        r.set_value(api);
+                        let mut ok = OkResponse::new();
+                        ok.set_int32_value(r);
+                        ok
+                    })
+                }
+                other => Err(AdbError::InvalidArgument(format!(
+                    "Unsupported ConnectedDevicePropertiesOp: {other:?}"
+                ))),
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceShellText(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| {
+                let stdin = req.stdin_opt().map(|b| b.to_vec());
+                let timeout = (req.command_timeout_ms() > 0)
+                    .then(|| Duration::from_millis(req.command_timeout_ms()));
+                let out = dev.shell().execute_as_text_with_options(
+                    &proto_str(req.command()),
+                    stdin,
+                    timeout,
+                    None,
+                    &cancel,
+                )?;
+                let mut p = ProtoShellOutput::new();
+                p.set_stdout(out.stdout.as_bytes());
+                p.set_stderr(out.stderr.as_bytes());
+                p.set_exit_code(out.exit_code);
+                let mut ok = OkResponse::new();
+                ok.set_shell_output(p);
+                Ok(ok)
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceReverseForward(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| match req.op() {
+                ConnectedDeviceReverseForwardOp::Add => {
+                    let remote = proto_socket_spec(req.remote())?;
+                    let local = proto_socket_spec(req.local())?;
+                    dev.reverse_forward()
+                        .add_with_cancel(&remote, &local, req.rebind(), &cancel)
+                        .map(|port| {
+                            let mut r = OptionalStringResponse::new();
+                            if let Some(p) = port {
+                                r.set_value(p.as_str());
+                            }
+                            let mut ok = OkResponse::new();
+                            ok.set_optional_string(r);
+                            ok
+                        })
+                }
+                ConnectedDeviceReverseForwardOp::Kill => {
+                    let remote = proto_socket_spec(req.remote())?;
+                    dev.reverse_forward().kill_with_cancel(&remote, &cancel).map(|()| ok_empty())
+                }
+                ConnectedDeviceReverseForwardOp::KillAll => {
+                    dev.reverse_forward().kill_all_with_cancel(&cancel).map(|()| ok_empty())
+                }
+                ConnectedDeviceReverseForwardOp::List => {
+                    dev.reverse_forward().list_with_cancel(&cancel).map(|list| {
+                        let mut ok = OkResponse::new();
+                        ok.set_reverse_socket_list(reverse_socket_list_to_proto(&list));
+                        ok
+                    })
+                }
+                other => Err(AdbError::InvalidArgument(format!(
+                    "Unsupported ConnectedDeviceReverseForwardOp: {other:?}"
+                ))),
+            })
+        }
+        harness_request::OpOneof::ConnectedDeviceAm(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| match req.op() {
+                ConnectedDeviceAmOp::Capabilities => {
+                    dev.activity_manager().capabilities_with_cancel(&cancel).map(|res| {
+                        let mut ok = OkResponse::new();
+                        ok.set_am_capabilities(am_capabilities_to_proto(&res));
+                        ok
+                    })
+                }
+                ConnectedDeviceAmOp::ForceStop => dev
+                    .activity_manager()
+                    .force_stop_with_cancel(&proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty()),
+                ConnectedDeviceAmOp::Crash => dev
+                    .activity_manager()
+                    .crash_with_cancel(&proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty()),
+                ConnectedDeviceAmOp::Gc => {
+                    dev.activity_manager().gc_with_cancel(req.pid(), &cancel).map(|()| ok_empty())
+                }
+                ConnectedDeviceAmOp::IsCapabilitiesSupported => dev
+                    .activity_manager()
+                    .is_capabilities_supported_with_cancel(&cancel)
+                    .map(ok_bool),
+                ConnectedDeviceAmOp::IsCrashSupported => {
+                    dev.activity_manager().is_crash_supported_with_cancel(&cancel).map(ok_bool)
+                }
+                ConnectedDeviceAmOp::IsGcSupported => {
+                    dev.activity_manager().is_gc_supported_with_cancel(&cancel).map(ok_bool)
+                }
+                other => Err(AdbError::InvalidArgument(format!(
+                    "Unsupported ConnectedDeviceAmOp: {other:?}"
+                ))),
+            })
+        }
+        harness_request::OpOneof::ConnectedDevicePm(req) => {
+            handle.require_connected_device(req.handle_id()).and_then(|dev| match req.op() {
+                ConnectedDevicePmOp::Uninstall => dev
+                    .package_manager()
+                    .uninstall_with_cancel(&proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty()),
+                ConnectedDevicePmOp::Clear => dev
+                    .package_manager()
+                    .clear_with_cancel(&proto_str(req.package_name()), &cancel)
+                    .map(|()| ok_empty()),
+                other => Err(AdbError::InvalidArgument(format!(
+                    "Unsupported ConnectedDevicePmOp: {other:?}"
+                ))),
             })
         }
         other => {
@@ -1577,5 +1879,55 @@ fn am_capabilities_to_proto(res: &AmCapabilitiesResult) -> ProtoAmCapabilitiesRe
         p.set_version(vi.version.as_str());
         out.set_vm_info(p);
     }
+    out
+}
+
+fn proto_device_state(state: ProtoDeviceState) -> Result<DeviceState, AdbError> {
+    match state {
+        ProtoDeviceState::Online => Ok(DeviceState::Online),
+        ProtoDeviceState::Offline => Ok(DeviceState::Offline),
+        ProtoDeviceState::Bootloader => Ok(DeviceState::Bootloader),
+        ProtoDeviceState::Host => Ok(DeviceState::Host),
+        ProtoDeviceState::Recovery => Ok(DeviceState::Recovery),
+        ProtoDeviceState::Rescue => Ok(DeviceState::Rescue),
+        ProtoDeviceState::NoPermissions => Ok(DeviceState::NoPermissions),
+        ProtoDeviceState::Sideload => Ok(DeviceState::Sideload),
+        ProtoDeviceState::Unauthorized => Ok(DeviceState::Unauthorized),
+        ProtoDeviceState::Authorizing => Ok(DeviceState::Authorizing),
+        ProtoDeviceState::Connecting => Ok(DeviceState::Connecting),
+        ProtoDeviceState::Unknown => Ok(DeviceState::Unknown),
+        ProtoDeviceState::Fastbootd => Ok(DeviceState::Fastbootd),
+        ProtoDeviceState::Detached => Ok(DeviceState::Detached),
+        ProtoDeviceState::Disconnected => Ok(DeviceState::Disconnected),
+        other => Err(AdbError::InvalidArgument(format!("Unsupported DeviceState: {other:?}"))),
+    }
+}
+
+fn flow_status_to_proto_kind(status: &StateFlowStatus) -> ProtoStateFlowStatusKind {
+    match status.kind {
+        StateFlowStatusKind::StartOfFlow => ProtoStateFlowStatusKind::StartOfFlow,
+        StateFlowStatusKind::Active => ProtoStateFlowStatusKind::Active,
+        StateFlowStatusKind::Retrying => ProtoStateFlowStatusKind::Retrying,
+        StateFlowStatusKind::EndOfFlow => ProtoStateFlowStatusKind::EndOfFlow,
+    }
+}
+
+fn tracker_snapshot_to_proto(list: &ConnectedDeviceList) -> TrackerSnapshot {
+    let mut out = TrackerSnapshot::new();
+    for dev in &list.devices {
+        let p = device_info_to_proto(&dev.device_info());
+        out.devices_mut().push(p.as_view());
+    }
+    out.set_flow_status(flow_status_to_proto_kind(&list.flow_status));
+    out.set_has_error(list.flow_status.current_error.is_some());
+    out
+}
+
+fn tracked_device_list_to_proto(tracked: &TrackedDeviceList) -> TrackedDeviceListSnapshot {
+    let mut out = TrackedDeviceListSnapshot::new();
+    out.set_device_list(device_list_to_proto(&tracked.device_list));
+    out.set_flow_status(flow_status_to_proto_kind(&tracked.flow_status));
+    out.set_has_error(tracked.flow_status.current_error.is_some());
+    out.set_connection_id(tracked.connection_id);
     out
 }

@@ -617,20 +617,16 @@ impl DeviceProperties<'_> {
         cancel: &CancelHandle,
     ) -> Result<BTreeMap<String, String>> {
         self.session.check_open()?;
-        // Reproduce Kotlin's ConnectedDevicesDeviceCacheProvider probe before R4 caching.
-        match self.session.host().get_serial_no_with_cancel(&self.device, false, cancel) {
-            Ok(_) | Err(AdbError::HostFail { .. }) | Err(AdbError::DeviceFail { .. }) => {}
-            Err(err) => return Err(err),
-        }
-
-        let props = self.all_with_cancel(cancel)?;
-        let mut map = BTreeMap::new();
-        for prop in props {
-            if prop.name.starts_with("ro.") {
-                map.insert(prop.name, prop.value);
+        self.session.with_device_cache_if_available(&self.device, "allReadonly", cancel, || {
+            let props = self.all_with_cancel(cancel)?;
+            let mut map = BTreeMap::new();
+            for prop in props {
+                if prop.name.starts_with("ro.") {
+                    map.insert(prop.name, prop.value);
+                }
             }
-        }
-        Ok(map)
+            Ok(map)
+        })
     }
 
     /// Returns the device's Android API level (`ro.build.version.sdk`), or `default` if absent
@@ -667,18 +663,21 @@ impl DeviceProperties<'_> {
     }
 
     fn shell_outputs_crlf(&self, cancel: &CancelHandle) -> Result<bool> {
-        match self.session.host().get_serial_no_with_cancel(&self.device, false, cancel) {
-            Ok(_) | Err(AdbError::HostFail { .. }) | Err(AdbError::DeviceFail { .. }) => {}
-            Err(err) => return Err(err),
-        }
-        let mut collector = TextShellCollector::new();
-        self.session.device().shell_with_cancel(
+        self.session.with_device_cache_if_available(
             &self.device,
-            "echo foo",
-            &mut collector,
-            LegacyExecParams { strip_cr_lf: false, ..LegacyExecParams::default() },
+            "shellOutputsCrLf",
             cancel,
-        )?;
-        Ok(collector.into_string().ends_with("\r\n"))
+            || {
+                let mut collector = TextShellCollector::new();
+                self.session.device().shell_with_cancel(
+                    &self.device,
+                    "echo foo",
+                    &mut collector,
+                    LegacyExecParams { strip_cr_lf: false, ..LegacyExecParams::default() },
+                    cancel,
+                )?;
+                Ok(collector.into_string().ends_with("\r\n"))
+            },
+        )
     }
 }

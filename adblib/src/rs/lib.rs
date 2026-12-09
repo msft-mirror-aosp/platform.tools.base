@@ -19,6 +19,8 @@
 pub mod activity_manager;
 pub mod channel;
 pub mod config;
+pub mod connected_device;
+pub mod connected_devices_tracker;
 pub mod device_services;
 pub mod error;
 pub mod host_services;
@@ -35,6 +37,14 @@ pub use channel::{
     AdbChannel, AdbServerSocket, CancelHandle, ChannelProvider, LocalHostChannelProvider,
 };
 pub use config::{AdbConfig, DEFAULT_BUFFER_SIZE};
+pub use connected_device::{
+    ActivityManager, ConnectedDevice, DeviceCache, DeviceInfoIter, PackageManager,
+    ReverseForwardManager, ShellManager,
+};
+pub use connected_devices_tracker::{
+    ConnectedDeviceList, ConnectedDeviceListIter, ConnectedDevicesTracker, DeviceInfoTrackerIter,
+    TrackedDeviceListIter,
+};
 pub use device_services::{AdbDeviceServices, AppProcessTrackerIter, DeviceProperties};
 pub use error::{AdbError, Result, is_command_not_supported_output};
 pub use host_services::{AdbHostServices, DeviceTrackerIter, MdnsServicesTrackerIter};
@@ -61,7 +71,8 @@ pub use types::{
     MdnsTrackServiceInfo, PairResult, RAW_DEVICE_STATE_VALUE_KEY, ReverseSocketInfo,
     ReverseSocketList, RootResult, ServerStatus, ServiceInstanceName, ShellLineEvent, ShellOptions,
     ShellOutput, ShellProtocol, ShellTerminalType, ShellTextOutput, ShellWindowSize, SocketSpec,
-    UsbBackend, WaitForState, WaitForTransport, device_property_names, features,
+    StateFlowStatus, StateFlowStatusKind, TrackedDeviceList, UsbBackend, WaitForState,
+    WaitForTransport, device_property_names, features,
 };
 
 #[cfg(test)]
@@ -758,6 +769,199 @@ mod tests {
         assert!(iter.next().is_none());
         drop(iter);
         killer.join().unwrap();
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn device_cache_caches_ok_retries_err_and_clears_on_close() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let cache = DeviceCache::new();
+        assert!(!cache.is_closed());
+        assert!(cache.is_empty());
+
+        let calls = AtomicUsize::new(0);
+        // Failed compute is not cached; next call retries and succeeds.
+        let res1: Result<String> = cache.get_or_try_put("k", || {
+            let n = calls.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                Err(AdbError::Protocol("transient".to_string()))
+            } else {
+                Ok("cached-val".to_string())
+            }
+        });
+        assert!(res1.is_err());
+        assert!(cache.is_empty());
+
+        let res2: String = cache
+            .get_or_try_put("k", || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok("cached-val".to_string())
+            })
+            .unwrap();
+        assert_eq!(res2, "cached-val");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(cache.len(), 1);
+
+        // Subsequent lookup hits cache without invoking compute closure.
+        let res3: String = cache
+            .get_or_try_put("k", || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok("should-not-run".to_string())
+            })
+            .unwrap();
+        assert_eq!(res3, "cached-val");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Same key with a distinct type is stored independently.
+        assert_eq!(cache.get_or_put::<i32, _>("k", || 42), 42);
+        assert_eq!(cache.len(), 2);
+
+        // Closing clears entries and rejects fallible lookups with Cancelled.
+        cache.close_and_clear();
+        assert!(cache.is_closed());
+        assert!(cache.is_empty());
+        assert!(matches!(
+            cache.get_or_try_put::<String, _>("k", || Ok("x".to_string())),
+            Err(AdbError::Cancelled)
+        ));
+    }
+
+    #[test]
+    fn cancel_handle_sleep_interruptible_wakes_immediately() {
+        let cancel = CancelHandle::new();
+        let c = cancel.clone();
+        let t = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            c.cancel();
+        });
+        let started = Instant::now();
+        assert!(!cancel.sleep_interruptible(Duration::from_secs(10)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        t.join().unwrap();
+    }
+
+    #[test]
+    fn connected_devices_tracker_lifecycle_reconnect_waiters_and_drop_cleanup() {
+        use std::io::Read;
+        use std::sync::mpsc;
+
+        let listener =
+            TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (phase_tx, phase_rx) = mpsc::channel::<&'static str>();
+
+        let write_frame = |conn: &mut TcpStream, body: &str| {
+            let pfx = encode_length_prefix(body.len()).unwrap();
+            let _ = conn.write_all(&pfx);
+            let _ = conn.write_all(body.as_bytes());
+            let _ = conn.flush();
+        };
+        let read_req = |conn: &mut TcpStream| -> String {
+            let mut len_buf = [0u8; 4];
+            conn.read_exact(&mut len_buf).unwrap();
+            let len = parse_hex_length(&len_buf).unwrap();
+            let mut req = vec![0u8; len];
+            conn.read_exact(&mut req).unwrap();
+            String::from_utf8(req).unwrap()
+        };
+
+        let server = thread::spawn(move || {
+            // Connection 1: host-features (long format fallback) -> track-devices-l
+            let (mut c1_feat, _) = listener.accept().unwrap();
+            assert_eq!(read_req(&mut c1_feat), "host:host-features");
+            c1_feat.write_all(b"OKAY").unwrap();
+            write_frame(&mut c1_feat, "shell_v2");
+            drop(c1_feat);
+
+            let (mut c1_track, _) = listener.accept().unwrap();
+            assert_eq!(read_req(&mut c1_track), "host:track-devices-l");
+            c1_track.write_all(b"OKAY").unwrap();
+            write_frame(&mut c1_track, "dev-1 offline transport_id:1\n");
+
+            assert_eq!(phase_rx.recv().unwrap(), "go_online");
+            write_frame(&mut c1_track, "dev-1 device transport_id:1\n");
+
+            assert_eq!(phase_rx.recv().unwrap(), "drop_conn");
+            drop(c1_track);
+
+            // Connection 2 after retry: reconnect with same serial -> new handle identity.
+            let (mut c2_feat, _) = listener.accept().unwrap();
+            assert_eq!(read_req(&mut c2_feat), "host:host-features");
+            c2_feat.write_all(b"OKAY").unwrap();
+            write_frame(&mut c2_feat, "shell_v2");
+            drop(c2_feat);
+
+            let (mut c2_track, _) = listener.accept().unwrap();
+            assert_eq!(read_req(&mut c2_track), "host:track-devices-l");
+            c2_track.write_all(b"OKAY").unwrap();
+            write_frame(&mut c2_track, "dev-1 device transport_id:2\n");
+
+            // Hold open until client session closes/drops.
+            let mut sink = [0u8; 16];
+            let _ = c2_track.read(&mut sink);
+        });
+
+        let cfg = AdbConfig {
+            track_devices_retry_delay: Duration::from_millis(25),
+            ..AdbConfig::default()
+        };
+        let session = AdbSession::connect_localhost_with_config(port, cfg);
+        let tracker = session.connected_devices_tracker().unwrap();
+
+        let dev1 = tracker.wait_for_device("dev-1", Some(Duration::from_secs(3))).unwrap();
+        assert!(!dev1.is_online());
+        assert!(dev1.is_connected());
+        dev1.cache().get_or_put("marker", || 123_i32);
+
+        // Spawn waiter for ONLINE, then trigger transition.
+        let dev1_for_waiter = dev1.clone();
+        let waiter =
+            thread::spawn(move || dev1_for_waiter.wait_until_online(Some(Duration::from_secs(3))));
+        phase_tx.send("go_online").unwrap();
+        waiter.join().unwrap().unwrap();
+        assert!(dev1.is_online());
+        assert_eq!(dev1.cache().get::<i32>("marker"), Some(123));
+
+        // Drop ADB tracking connection -> dev1 disconnects, cache clears, reconnect gets NEW handle.
+        let dev1_for_disc = dev1.clone();
+        let disc_waiter = thread::spawn(move || {
+            dev1_for_disc.wait_until_state(DeviceState::Disconnected, Some(Duration::from_secs(3)))
+        });
+        phase_tx.send("drop_conn").unwrap();
+        disc_waiter.join().unwrap().unwrap();
+        assert!(!dev1.is_connected());
+        assert!(dev1.cache().is_closed());
+        assert_eq!(dev1.cache().get::<i32>("marker"), None);
+        assert!(matches!(
+            dev1.wait_until_online(Some(Duration::from_secs(1))),
+            Err(AdbError::Io(_))
+        ));
+
+        // Wait for reconnect to produce a brand-new handle for dev-1.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let dev2 = loop {
+            if let Some(candidate) = tracker.device_by_serial("dev-1")
+                && candidate != dev1
+            {
+                break candidate;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for reconnect");
+            thread::sleep(Duration::from_millis(10));
+        };
+        assert_ne!(dev1, dev2);
+        assert!(dev2.is_online());
+        assert!(!dev2.cache().is_closed());
+        assert_eq!(dev2.cache().get::<i32>("marker"), None);
+
+        // Dropping session + all handles without explicit close() must shut down tracker cleanly.
+        let sub = tracker.subscribe();
+        drop(dev1);
+        drop(dev2);
+        drop(tracker);
+        drop(sub);
+        drop(session);
+
         server.join().unwrap();
     }
 }

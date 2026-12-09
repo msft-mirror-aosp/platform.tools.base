@@ -16,8 +16,8 @@
 
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 /// Computes `Instant::now() + timeout` without panicking on overflow (returning `None` for
@@ -40,10 +40,29 @@ pub struct CancelHandle {
     state: Arc<CancelState>,
 }
 
+type WakerFn = Box<dyn Fn() + Send + Sync>;
+
+/// RAII guard returned by [`CancelHandle::attach_waker`] that unregisters the waker on drop.
+pub struct CancelWakerGuard {
+    state: Weak<CancelState>,
+    id: u64,
+}
+
+impl Drop for CancelWakerGuard {
+    fn drop(&mut self) {
+        if let Some(state) = self.state.upgrade() {
+            let mut wakers = state.wakers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            wakers.retain(|(id, _)| *id != self.id);
+        }
+    }
+}
+
 #[derive(Default)]
 struct CancelState {
     cancelled: AtomicBool,
+    next_waker_id: AtomicU64,
     streams: Mutex<Vec<Weak<TcpStream>>>,
+    wakers: Mutex<Vec<(u64, WakerFn)>>,
 }
 
 impl std::fmt::Debug for CancelHandle {
@@ -66,12 +85,23 @@ impl CancelHandle {
     /// Cancels all operations associated with this handle and shuts down any attached sockets.
     pub fn cancel(&self) {
         self.state.cancelled.store(true, Ordering::SeqCst);
-        let mut streams =
-            self.state.streams.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for weak in streams.drain(..) {
+        let streams: Vec<Weak<TcpStream>> = {
+            let mut guard =
+                self.state.streams.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.drain(..).collect()
+        };
+        for weak in streams {
             if let Some(stream) = weak.upgrade() {
                 let _ = stream.shutdown(Shutdown::Both);
             }
+        }
+        let wakers: Vec<WakerFn> = {
+            let mut guard =
+                self.state.wakers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.drain(..).map(|(_, f)| f).collect()
+        };
+        for waker in wakers {
+            waker();
         }
     }
 
@@ -87,6 +117,61 @@ impl CancelHandle {
         streams.retain(|w| w.strong_count() > 0);
         streams.push(Arc::downgrade(stream));
         Ok(())
+    }
+
+    /// Registers a wakeup closure invoked when [`Self::cancel`] is called (or immediately if
+    /// already cancelled). Dropping the returned [`CancelWakerGuard`] unregisters the waker.
+    pub fn attach_waker(&self, waker: impl Fn() + Send + Sync + 'static) -> CancelWakerGuard {
+        let id = self.state.next_waker_id.fetch_add(1, Ordering::Relaxed);
+        let mut wakers = self.state.wakers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.is_cancelled() {
+            drop(wakers);
+            waker();
+            return CancelWakerGuard { state: Weak::new(), id };
+        }
+        wakers.push((id, Box::new(waker)));
+        CancelWakerGuard { state: Arc::downgrade(&self.state), id }
+    }
+
+    /// Sleeps up to `duration`, waking immediately if [`Self::cancel`] is triggered.
+    /// Returns `true` if the full duration elapsed, or `false` if cancelled.
+    pub fn sleep_interruptible(&self, duration: Duration) -> bool {
+        if self.is_cancelled() {
+            return false;
+        }
+        if duration.is_zero() {
+            return true;
+        }
+        let pair = Arc::new((Mutex::new(()), Condvar::new()));
+        let pair_for_waker = Arc::clone(&pair);
+        let _waker_guard = self.attach_waker(move || {
+            let _g = pair_for_waker.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            pair_for_waker.1.notify_all();
+        });
+
+        let deadline = checked_deadline(duration);
+        let mut guard = pair.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if self.is_cancelled() {
+                return false;
+            }
+            match deadline {
+                Some(dl) => {
+                    let remaining = dl.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return true;
+                    }
+                    let (new_guard, _) = pair
+                        .1
+                        .wait_timeout(guard, remaining)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    guard = new_guard;
+                }
+                None => {
+                    guard = pair.1.wait(guard).unwrap_or_else(|poisoned| poisoned.into_inner());
+                }
+            }
+        }
     }
 }
 

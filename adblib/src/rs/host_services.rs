@@ -377,25 +377,19 @@ impl<'a> AdbHostServices<'a> {
         cancel: &CancelHandle,
     ) -> Result<Vec<String>> {
         self.session.check_open()?;
-        // Reproduce Kotlin's ConnectedDevicesDeviceCacheProvider probe: resolve serial number
-        // via get_serial_no(force_round_trip=false), swallowing FAIL responses so non-serial
-        // selectors emit the identical `:get-serialno` request on the wire.
-        match self.get_serial_no_with_cancel(device, false, cancel) {
-            Ok(_) | Err(AdbError::HostFail { .. }) | Err(AdbError::DeviceFail { .. }) => {}
-            Err(err) => return Err(err),
-        }
-
-        let device_features: HashSet<String> =
-            self.features_with_cancel(device, cancel)?.into_iter().collect();
-        let host_features = self.host_features_with_cancel(cancel)?;
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for f in host_features {
-            if device_features.contains(&f) && seen.insert(f.clone()) {
-                out.push(f);
+        self.session.with_device_cache_if_available(device, "availableFeaturesKey", cancel, || {
+            let device_features: HashSet<String> =
+                self.features_with_cancel(device, cancel)?.into_iter().collect();
+            let host_features = self.host_features_with_cancel(cancel)?;
+            let mut seen = HashSet::new();
+            let mut out = Vec::new();
+            for f in host_features {
+                if device_features.contains(&f) && seen.insert(f.clone()) {
+                    out.push(f);
+                }
             }
-        }
-        Ok(out)
+            Ok(out)
+        })
     }
 
     /// Returns true if `feature` is supported by both `device` and the ADB host.

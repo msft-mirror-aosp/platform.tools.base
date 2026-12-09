@@ -335,6 +335,10 @@ impl<E> ListWithErrors<E> {
         Self { entries, errors }
     }
 
+    pub fn empty() -> Self {
+        Self { entries: Vec::new(), errors: Vec::new() }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
@@ -903,4 +907,64 @@ pub struct AmCapabilitiesResult {
     pub vm_capabilities: Vec<String>,
     pub framework_capabilities: Vec<String>,
     pub vm_info: Option<AmVmInfo>,
+}
+
+/// Lifecycle phase of a tracked device stream, mirroring Kotlin `StateFlowStatus.ValueKind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StateFlowStatusKind {
+    StartOfFlow,
+    Active,
+    Retrying,
+    EndOfFlow,
+}
+
+/// Status metadata attached to snapshots from `AdbSession::track_devices` and
+/// `ConnectedDevicesTracker`, mirroring Kotlin `StateFlowStatus`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateFlowStatus {
+    pub kind: StateFlowStatusKind,
+    pub current_error: Option<String>,
+}
+
+impl StateFlowStatus {
+    pub fn start_of_flow() -> Self {
+        Self { kind: StateFlowStatusKind::StartOfFlow, current_error: None }
+    }
+
+    pub fn active() -> Self {
+        Self { kind: StateFlowStatusKind::Active, current_error: None }
+    }
+
+    pub fn retrying(error: impl Into<String>) -> Self {
+        Self { kind: StateFlowStatusKind::Retrying, current_error: Some(error.into()) }
+    }
+
+    pub fn end_of_flow() -> Self {
+        Self { kind: StateFlowStatusKind::EndOfFlow, current_error: None }
+    }
+
+    pub fn is_start_of_flow(&self) -> bool {
+        self.kind == StateFlowStatusKind::StartOfFlow
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.kind == StateFlowStatusKind::Active
+    }
+
+    pub fn is_retrying(&self) -> bool {
+        self.kind == StateFlowStatusKind::Retrying
+    }
+
+    pub fn is_end_of_flow(&self) -> bool {
+        self.kind == StateFlowStatusKind::EndOfFlow
+    }
+}
+
+/// Snapshot emitted by `AdbSession::track_devices`, pairing a [`DeviceList`] with its
+/// connection ID and [`StateFlowStatus`], mirroring Kotlin `TrackedDeviceList`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackedDeviceList {
+    pub connection_id: i32,
+    pub device_list: DeviceList,
+    pub flow_status: StateFlowStatus,
 }
