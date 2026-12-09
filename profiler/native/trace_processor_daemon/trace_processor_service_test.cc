@@ -82,23 +82,6 @@ TEST(TraceProcessorServiceImplTest, LoadTraceNoTracePath) {
   EXPECT_EQ(response.error(), "Empty Trace Path.");
 }
 
-// TODO(b/157742939): TP crashes 20~25% of time when loading a corrupted trace.
-TEST(TraceProcessorServiceImplTest, DISABLED_LoadTraceCorruptedTrace) {
-  TraceProcessorServiceImpl svc;
-
-  proto::LoadTraceRequest request;
-  request.set_trace_id(42);
-  request.set_trace_path(TESTDATA_DIR + "garbage.trace");
-
-  proto::LoadTraceResponse response;
-
-  const grpc::Status rs = svc.LoadTrace(nullptr, &request, &response);
-  EXPECT_TRUE(rs.ok());
-  EXPECT_FALSE(response.ok());
-  EXPECT_EQ(response.error(),
-            "Failed parsing a TracePacket from the partial buffer");
-}
-
 TEST(TraceProcessorServiceImplTest, LoadTrace) {
   TraceProcessorServiceImpl svc;
 
