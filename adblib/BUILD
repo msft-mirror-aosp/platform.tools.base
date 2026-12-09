@@ -1,3 +1,6 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@com_google_protobuf//rust:defs.bzl", "rust_proto_library")
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//tools/base/bazel:bazel.bzl", "iml_module")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 load("//tools/base/bazel:maven.bzl", "maven_library")
@@ -147,4 +150,45 @@ java_proto_library(
         "proto/mdns.proto",
     ],
     visibility = ["//visibility:public"],
+)
+
+proto_library(
+    name = "adb_server_proto",
+    srcs = [
+        "proto/am_capabilities.proto",
+        "proto/app_processes.proto",
+        "proto/devices.proto",
+        "proto/mdns.proto",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+rust_proto_library(
+    name = "adb_server_proto_rust_proto",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":adb_server_proto"],
+)
+
+rust_library(
+    name = "adblib_rust",
+    srcs = glob(["src/rs/**/*.rs"]),
+    crate_name = "adblib",
+    crate_root = "src/rs/lib.rs",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":adb_server_proto_rust_proto",
+        "@com_google_protobuf//rust:protobuf",
+    ],
+)
+
+rust_test(
+    name = "adblib_rust_test",
+    size = "small",
+    crate = ":adblib_rust",
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
 )

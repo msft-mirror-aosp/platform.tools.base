@@ -168,6 +168,19 @@ python.toolchain(python_version = "3.11")
 
 bazel_dep(name = "rules_license", version = "1.0.0")
 bazel_dep(name = "protobuf", version = "35.1", repo_name = "com_google_protobuf")
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = [
+        # Fixes rust_proto_library in protobuf 35.1:
+        # 1. Pin syn to ">=2, <3" with "full" feature so protobuf_macros compiles (Cargo otherwise resolves syn 3.x).
+        # 2. Match our supported_platform_triples (including x86_64-apple-darwin for Intel macOS).
+        # 3. Qualify "//rust:use_upb_kernel" with Label() and make it public so rust_proto_library works from external repos.
+        "//tools/base/bazel/bzlmod:protobuf_rust_fixes.patch",
+    ],
+    version = "35.1",
+)
+
 bazel_dep(name = "rules_jvm_external", version = "7.1")
 bazel_dep(name = "rules_java", version = "9.8.0")
 bazel_dep(name = "rules_pkg", version = "1.3.0")

@@ -1,0 +1,49 @@
+diff --git a/MODULE.bazel b/MODULE.bazel
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -211,10 +211,19 @@
+     version = ">=1",
+ )
+ crate.spec(
++    features = ["full"],
+     package = "syn",
+-    version = ">=2",
++    version = ">=2, <3",
+ )
+-crate.from_specs()
++crate.from_specs(
++    supported_platform_triples = [
++        "aarch64-apple-darwin",
++        "aarch64-unknown-linux-gnu",
++        "x86_64-apple-darwin",
++        "x86_64-pc-windows-msvc",
++        "x86_64-unknown-linux-gnu",
++    ],
++)
+ use_repo(crate, crate_index = "crates")
+ 
+ # Keep this list minimal; these dependencies will be part of the common `maven` install and could affect end-user projects.
+diff --git a/rust/BUILD b/rust/BUILD
+--- a/rust/BUILD
++++ b/rust/BUILD
+@@ -335,7 +335,7 @@
+     flag_values = {
+         ":rust_proto_library_kernel": "upb",
+     },
+-    visibility = ["//:__subpackages__"],
++    visibility = ["//visibility:public"],
+ )
+ 
+ pkg_files(
+diff --git a/rust/defs.bzl b/rust/defs.bzl
+--- a/rust/defs.bzl
++++ b/rust/defs.bzl
+@@ -36,7 +36,7 @@
+     native.alias(
+         name = name + "_rust_proto",
+         actual = select({
+-            "//rust:use_upb_kernel": name + "_upb_rust_proto",
++            Label("//rust:use_upb_kernel"): name + "_upb_rust_proto",
+             "//conditions:default": name + "_cpp_rust_proto",
+         }),
+         **alias_args
