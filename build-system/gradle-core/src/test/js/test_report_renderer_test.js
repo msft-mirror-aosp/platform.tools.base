@@ -367,6 +367,388 @@ test('Screenshot single-suite report preserves classic matrix and delegates deta
   assert.match(layout.querySelector('.screenshot-main-content').textContent, /cardLightPreview/);
 });
 
+test('ScreenshotSuitePlugin sidebar clears stale preview and shows fallback details when switching to test without screenshot metadata', async (t) => {
+  const mixedSummary = [
+    summary('Aggregated', 'debug', { total: 5, pass: 2, fail: 2, skipped: 1 }),
+    summary('screenshotTest', 'debug', { total: 4, pass: 2, fail: 1, skipped: 1 }),
+    summary('unitTest', 'debug', { total: 1, fail: 1 }),
+  ];
+  const renderFailStackTrace =
+    'com.android.tools.screenshot.ScreenshotRenderException: Screenshot rendering failed: missing class';
+  const screenshotReport = {
+    projectName: ':app',
+    relativeRootDir: '',
+    variants: ['debug'],
+    testSuites: ['screenshotTest', 'unitTest'],
+    targets: ['default'],
+    numberOfModules: 1,
+    numberOfPackages: 1,
+    numberOfClasses: 1,
+    suiteDescriptors: {
+      screenshotTest: {
+        adapterId: 'screenshot',
+        title: 'Screenshot Test',
+        summaryColumns: [],
+      },
+      unitTest: {
+        adapterId: 'default',
+        title: 'Unit Test',
+        summaryColumns: [],
+      },
+    },
+    modules: [
+      {
+        name: ':app',
+        testSuiteSummaries: mixedSummary,
+        packages: [
+          {
+            name: 'com.example.ui',
+            testSuiteSummaries: mixedSummary,
+            classes: [
+              {
+                name: 'CardScreenshotTest',
+                testSuiteSummaries: mixedSummary,
+                testCases: [
+                  {
+                    name: 'cardLightPreview',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [
+                          summary('Aggregated', 'debug', { total: 1, pass: 1 }),
+                          summary('screenshotTest', 'debug', { total: 1, pass: 1 }),
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'screenshotTest',
+                            variantResults: {
+                              debug: {
+                                status: 'pass',
+                                adapterId: 'screenshot',
+                                methodName: 'CardLightPreview',
+                                previewName: 'Light',
+                                refImagePath: 'golden/light.png',
+                                newImagePath: 'actual/light.png',
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    name: 'cardRenderFailure',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [
+                          summary('Aggregated', 'debug', { total: 1, fail: 1 }),
+                          summary('screenshotTest', 'debug', { total: 1, fail: 1 }),
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'screenshotTest',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                adapterId: 'default',
+                                stackTraceId: 'st-render-fail',
+                              },
+                            },
+                          },
+                        ],
+                        commonStackTraces: [
+                          {
+                            id: 'st-render-fail',
+                            stackTrace: renderFailStackTrace,
+                            occurrences: { screenshotTest: ['debug'] },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    name: 'cardSkippedPreview',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [
+                          summary('Aggregated', 'debug', { total: 1, skipped: 1 }),
+                          summary('screenshotTest', 'debug', { total: 1, skipped: 1 }),
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'Aggregated',
+                            variantResults: {
+                              debug: {
+                                status: 'skipped',
+                                adapterId: 'default',
+                              },
+                            },
+                          },
+                          {
+                            testSuiteName: 'screenshotTest',
+                            variantResults: {
+                              debug: {
+                                status: 'skipped',
+                                adapterId: 'default',
+                              },
+                              release: {
+                                status: 'fail',
+                                adapterId: 'default',
+                                stackTraceId: 'st-other-variant',
+                              },
+                            },
+                          },
+                        ],
+                        commonStackTraces: [
+                          {
+                            id: 'st-other-variant',
+                            stackTrace: 'com.android.tools.screenshot.ScreenshotRenderException: unrelated release failure',
+                            occurrences: { screenshotTest: ['release'] },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    name: 'cardPassedNoMetadata',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [
+                          summary('Aggregated', 'debug', { total: 1, pass: 1 }),
+                          summary('screenshotTest', 'debug', { total: 1, pass: 1 }),
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'screenshotTest',
+                            variantResults: {
+                              debug: {
+                                status: 'pass',
+                                adapterId: 'default',
+                              },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    name: 'cardUnitOnlyFailure',
+                    targets: [
+                      {
+                        name: 'default',
+                        testSuiteSummaries: [
+                          summary('Aggregated', 'debug', { total: 1, fail: 1 }),
+                          summary('unitTest', 'debug', { total: 1, fail: 1 }),
+                        ],
+                        testSuiteResults: [
+                          {
+                            testSuiteName: 'Aggregated',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                adapterId: 'default',
+                                stackTraceId: 'st-unit-fail',
+                              },
+                            },
+                          },
+                          {
+                            testSuiteName: 'unitTest',
+                            variantResults: {
+                              debug: {
+                                status: 'fail',
+                                adapterId: 'default',
+                                stackTraceId: 'st-unit-fail',
+                              },
+                            },
+                          },
+                        ],
+                        commonStackTraces: [
+                          {
+                            id: 'st-unit-fail',
+                            stackTrace: 'java.lang.AssertionError: unit assertion failed',
+                            occurrences: { unitTest: ['debug'] },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const { document, app, ScreenshotSuitePlugin, getClipboardText, flushAsync } =
+    await createReportHarness(t, screenshotReport);
+  // Multi-suite report keeps active suite filter on 'all', exercising Aggregated-suite skipping.
+  assert.equal(app.state.filters.testSuite, 'all');
+
+  // Open the passing screenshot preview first.
+  const lightTrigger = document.getElementById('results-data').querySelector('[data-test-case="cardLightPreview"]');
+  assert.ok(lightTrigger);
+  lightTrigger.click();
+
+  const layout = document.getElementById('stack-trace-grid').querySelector('.screenshot-layout');
+  assert.ok(layout, 'Expected ScreenshotSuitePlugin .screenshot-layout');
+  const mainContent = layout.querySelector('.screenshot-main-content');
+  assert.match(mainContent.textContent, /cardLightPreview/);
+  assert.equal(mainContent.querySelectorAll('img.preview-img').length, 2);
+
+  // Switch via sidebar to the render failure without PreviewScreenshot.* metadata.
+  const sidebarItems = [...layout.querySelectorAll('.sidebar-test-item')];
+  assert.equal(sidebarItems.length, 5);
+  const renderFailItem = sidebarItems.find(el => el.dataset.testCase === 'cardRenderFailure');
+  assert.ok(renderFailItem);
+  renderFailItem.click();
+
+  assert.equal(renderFailItem.classList.contains('active'), true);
+  assert.equal(mainContent.querySelectorAll('img.preview-img').length, 0);
+  assert.doesNotMatch(mainContent.textContent, /cardLightPreview/);
+  assert.equal(mainContent.querySelector('.status-badge-lg.fail')?.textContent.trim(), 'FAILED');
+  assert.match(mainContent.textContent, /cardRenderFailure/);
+  assert.match(mainContent.textContent, /Screenshot Render Failure/);
+  assert.match(mainContent.querySelector('.error-stack-pre')?.textContent || '', /ScreenshotRenderException/);
+  assert.match(mainContent.textContent, /No Screenshot Data Available/);
+  const copyBtn = mainContent.querySelector('#btn-copy-stack-trace');
+  assert.ok(copyBtn);
+  assert.equal(copyBtn.getAttribute('type'), 'button');
+  copyBtn.click();
+  await flushAsync();
+  assert.equal(await getClipboardText(), renderFailStackTrace);
+  assert.match(document.title, /^Stack Trace: cardRenderFailure - /);
+
+  // Switch via sidebar to the skipped test (filters.testSuite === 'all', debug active only) —
+  // must skip 'Aggregated', not inherit release's stack trace, use neutral badge, and omit error box.
+  const skippedItem = sidebarItems.find(el => el.dataset.testCase === 'cardSkippedPreview');
+  assert.ok(skippedItem);
+  skippedItem.click();
+
+  assert.equal(mainContent.querySelectorAll('img.preview-img').length, 0);
+  assert.equal(mainContent.querySelector('.status-badge-lg.neutral')?.textContent.trim(), 'SKIPPED');
+  assert.equal(mainContent.querySelector('.screenshot-error-box'), null);
+  assert.doesNotMatch(mainContent.textContent, /unrelated release failure/);
+  assert.doesNotMatch(mainContent.textContent, /Suite:\s*aggregated/i);
+  assert.match(mainContent.textContent, /Suite:\s*screenshotTest/);
+
+  // Switch via sidebar to the passing metadata-less test — omits error box and renders PASSED badge.
+  const passedNoMetaItem = sidebarItems.find(el => el.dataset.testCase === 'cardPassedNoMetadata');
+  assert.ok(passedNoMetaItem);
+  passedNoMetaItem.click();
+
+  assert.equal(mainContent.querySelectorAll('img.preview-img').length, 0);
+  assert.equal(mainContent.querySelector('.status-badge-lg.pass')?.textContent.trim(), 'PASSED');
+  assert.equal(mainContent.querySelector('.screenshot-error-box'), null);
+  assert.match(mainContent.textContent, /No Screenshot Data Available/);
+
+  // Even when a concrete suite filter has no match on a sibling test, fallback prefers a concrete
+  // suite ('unitTest') over 'Aggregated'.
+  app.state.filters.testSuite = 'screenshotTest';
+  const unitOnlyItem = sidebarItems.find(el => el.dataset.testCase === 'cardUnitOnlyFailure');
+  assert.ok(unitOnlyItem);
+  unitOnlyItem.click();
+
+  assert.equal(mainContent.querySelector('.status-badge-lg.fail')?.textContent.trim(), 'FAILED');
+  assert.doesNotMatch(mainContent.textContent, /Suite:\s*aggregated/i);
+  assert.match(mainContent.textContent, /Suite:\s*unitTest/);
+  assert.match(mainContent.querySelector('.error-stack-pre')?.textContent || '', /unit assertion failed/);
+
+  // Switching back to the screenshot preview restores its images and PASSED state.
+  const lightSidebarItem = sidebarItems.find(el => el.dataset.testCase === 'cardLightPreview');
+  assert.ok(lightSidebarItem);
+  lightSidebarItem.click();
+
+  assert.equal(mainContent.querySelector('.status-badge-lg.pass')?.textContent.trim(), 'PASSED');
+  assert.deepEqual(
+    [...mainContent.querySelectorAll('img.preview-img')].map(img => img.getAttribute('src')),
+    ['golden/light.png', 'actual/light.png']
+  );
+  assert.equal(app.state.detailViewMode, 'screenshot');
+
+  // Edge cases in getFallbackTestCaseData / renderFallbackMainContent:
+  // 1) Sparse/null variantResults entries are skipped instead of normalized to PASS.
+  const sparseCase = {
+    name: 'sparseVariantCase',
+    targets: [
+      {
+        name: 'default',
+        testSuiteResults: [
+          {
+            testSuiteName: 'screenshotTest',
+            variantResults: {
+              debug: null,
+              release: { status: 'fail', stackTraceId: 'st-rel' },
+            },
+          },
+        ],
+        commonStackTraces: [{ id: 'st-rel', stackTrace: 'release failure trace' }],
+      },
+    ],
+  };
+  const sparseFallback = ScreenshotSuitePlugin.getFallbackTestCaseData(sparseCase, app);
+  assert.equal(sparseFallback.variantName, 'release');
+  assert.equal(sparseFallback.status, 'fail');
+  assert.equal(sparseFallback.stackTrace, 'release failure trace');
+
+  // 2) Empty variantResults reads target.commonStackTraces and tolerates undefined .stackTrace.
+  const targetTraceOnlyCase = {
+    name: 'targetTraceOnlyCase',
+    targets: [
+      {
+        name: 'default',
+        testSuiteResults: [],
+        commonStackTraces: [{ id: 'st-target', stackTrace: 'ScreenshotRenderException: target trace' }],
+      },
+    ],
+  };
+  const targetTraceFallback = ScreenshotSuitePlugin.getFallbackTestCaseData(targetTraceOnlyCase, app);
+  assert.equal(targetTraceFallback.status, 'fail');
+  assert.equal(targetTraceFallback.stackTrace, 'ScreenshotRenderException: target trace');
+
+  const undefinedTraceCase = {
+    name: 'undefinedTraceCase',
+    targets: [
+      {
+        name: 'default',
+        testSuiteResults: [],
+        commonStackTraces: [{ id: 'st-missing' }],
+      },
+    ],
+  };
+  const undefinedTraceFallback = ScreenshotSuitePlugin.getFallbackTestCaseData(undefinedTraceCase, app);
+  assert.equal(undefinedTraceFallback.stackTrace, '');
+  ScreenshotSuitePlugin.renderFallbackMainContent(mainContent, undefinedTraceCase, app);
+  assert.equal(mainContent.querySelector('.status-badge-lg.neutral')?.textContent.trim(), 'SKIPPED');
+  assert.equal(mainContent.querySelector('.screenshot-error-box'), null);
+
+  // 3) Aggregated-only testSuiteResults falls back to Aggregated when no concrete suite exists.
+  const aggregatedOnlyCase = {
+    name: 'aggregatedOnlyCase',
+    targets: [
+      {
+        name: 'default',
+        testSuiteResults: [
+          {
+            testSuiteName: 'Aggregated',
+            variantResults: {
+              debug: { status: 'fail', stackTraceId: 'st-agg' },
+            },
+          },
+        ],
+        commonStackTraces: [{ id: 'st-agg', stackTrace: 'aggregated only trace' }],
+      },
+    ],
+  };
+  const aggregatedOnlyFallback = ScreenshotSuitePlugin.getFallbackTestCaseData(aggregatedOnlyCase, app);
+  assert.equal(aggregatedOnlyFallback.suiteName, 'Aggregated');
+  assert.equal(aggregatedOnlyFallback.stackTrace, 'aggregated only trace');
+});
+
 test('Backup single-suite report renders rich list, filters, lazy logs/rules, D2D neutral allowBackup, and Copy context', async (t) => {
   const backupReport = {
     projectName: ':app',

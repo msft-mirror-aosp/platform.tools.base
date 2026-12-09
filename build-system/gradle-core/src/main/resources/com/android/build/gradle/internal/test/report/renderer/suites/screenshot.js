@@ -147,6 +147,8 @@ const ScreenshotSuitePlugin = {
       let item = screenshotItems.find(i => activeVariants.includes(i.variantName)) || screenshotItems[0];
       if (item) {
         this.renderScreenshotMainContent(mainContent, testCaseEntry.testCase, item, app);
+      } else {
+        this.renderFallbackMainContent(mainContent, testCaseEntry.testCase, app);
       }
     }
 
@@ -239,20 +241,86 @@ const ScreenshotSuitePlugin = {
 
     container.appendChild(layout);
 
-    this.renderScreenshotMainContent(mainContent, testCase, item, app);
+    if (item) {
+      this.renderScreenshotMainContent(mainContent, testCase, item, app);
+    } else {
+      this.renderFallbackMainContent(mainContent, testCase, app);
+    }
   },
 
-  renderScreenshotMainContent(mainContent, testCase, item, app) {
-    mainContent.innerHTML = '';
-    const isPassed = item.status === TEST_STATUS.PASS;
-    const isFailed = item.status === TEST_STATUS.FAIL;
-    const statusClass = isPassed ? TEST_STATUS.PASS : (isFailed ? TEST_STATUS.FAIL : 'error');
-    const statusText = isPassed ? 'PASSED' : (isFailed ? 'FAILED' : 'ERROR');
+  getFallbackTestCaseData(testCase, app) {
+    const activeVariants = (app && app.state && app.state.filters && app.state.filters.variants) || [];
+    const activeSuite = (app && app.state && app.state.filters && app.state.filters.testSuite) || 'all';
+    const isAggregatedFilter = activeSuite === 'all' || activeSuite === AGGREGATED_SUITE_NAME;
+    const targets = testCase.target ? [testCase.target] : (testCase.targets || [testCase]);
+    const candidates = [];
 
-    const wrapper = document.createElement('div');
-    wrapper.className = 'screenshot-view-container';
+    targets.forEach(target => {
+      if (!target) return;
+      const results = target.testSuiteResults || [];
+      results.forEach(suiteResult => {
+        const suiteName = suiteResult.testSuiteName || '';
+        const variantResults = suiteResult.variantResults || {};
+        for (const [variantName, res] of Object.entries(variantResults)) {
+          if (!res) continue;
+          const status = UIUtils.normalizeStatus(res.status) || TEST_STATUS.PASS;
+          const stackTrace = app.resolveRunStackTrace(res, suiteName, variantName, target, testCase) || '';
+          candidates.push({
+            targetName: target.name || '',
+            suiteName,
+            variantName,
+            status,
+            stackTrace,
+          });
+        }
+      });
+    });
 
-    // 1. Header Card
+    const concreteCandidates = candidates.filter(c => c.suiteName !== AGGREGATED_SUITE_NAME);
+    const baseCandidates = concreteCandidates.length > 0 ? concreteCandidates : candidates;
+    const filteredBySuite = !isAggregatedFilter
+      ? baseCandidates.filter(c => c.suiteName === activeSuite)
+      : baseCandidates;
+    const suitePool = filteredBySuite.length > 0 ? filteredBySuite : baseCandidates;
+    const filteredByVariant = activeVariants.length > 0
+      ? suitePool.filter(c => activeVariants.includes(c.variantName))
+      : suitePool;
+    const pool = filteredByVariant.length > 0 ? filteredByVariant : suitePool;
+
+    const selected = pool.find(c => c.status === TEST_STATUS.FAIL) || pool[0];
+    if (selected) return selected;
+
+    const targetTraces = targets.flatMap(t => (t && t.commonStackTraces) || []);
+    const fallbackTraces = targetTraces.length > 0 ? targetTraces : (testCase.commonStackTraces || []);
+    const fallbackTraceEntry = fallbackTraces.find(st => st && st.stackTrace);
+    const fallbackTrace = fallbackTraceEntry ? fallbackTraceEntry.stackTrace : '';
+    return {
+      targetName: '',
+      suiteName: '',
+      variantName: '',
+      status: fallbackTrace ? TEST_STATUS.FAIL : TEST_STATUS.SKIPPED,
+      stackTrace: fallbackTrace,
+    };
+  },
+
+  createHeaderCard(testCaseName, metaBadges, status) {
+    const normStatus = UIUtils.normalizeStatus(status);
+    const isPassed = normStatus === TEST_STATUS.PASS;
+    const isFailed = normStatus === TEST_STATUS.FAIL;
+    const isSkipped = normStatus === TEST_STATUS.SKIPPED;
+    const statusClass = isPassed
+      ? TEST_STATUS.PASS
+      : (isFailed ? TEST_STATUS.FAIL : (isSkipped ? 'neutral' : 'error'));
+    const statusText = isPassed
+      ? 'PASSED'
+      : (isFailed ? 'FAILED' : (isSkipped ? 'SKIPPED' : 'ERROR'));
+
+    const badgesHtml = metaBadges.length > 0
+      ? `<div class="screenshot-meta-badges">${metaBadges.map(({ label, value }) =>
+          `<span class="meta-pill"><span class="meta-pill-label">${UIUtils.escapeHTML(label)}:</span> ${UIUtils.escapeHTML(value)}</span>`
+        ).join('')}</div>`
+      : '';
+
     const headerCard = document.createElement('div');
     headerCard.className = 'screenshot-header-card';
     headerCard.innerHTML = `
@@ -263,71 +331,132 @@ const ScreenshotSuitePlugin = {
             <circle cx="8.5" cy="8.5" r="1.5"/>
             <polyline points="21 15 16 10 5 21"/>
           </svg>
-          <span>${UIUtils.escapeHTML(testCase.name)}</span>
+          <span>${UIUtils.escapeHTML(testCaseName)}</span>
         </div>
-        <div class="screenshot-meta-badges">
-          <span class="meta-pill"><span class="meta-pill-label">Method:</span> ${UIUtils.escapeHTML(item.methodName)}</span>
-          <span class="meta-pill"><span class="meta-pill-label">Preview:</span> ${UIUtils.escapeHTML(item.previewName)}</span>
-          <span class="meta-pill"><span class="meta-pill-label">Variant:</span> ${UIUtils.escapeHTML(item.variantName)}</span>
-          <span class="meta-pill"><span class="meta-pill-label">Suite:</span> ${UIUtils.escapeHTML(UIUtils.formatSuiteName(item.suiteName))}</span>
-        </div>
+        ${badgesHtml}
       </div>
       <div>
         <span class="status-badge-lg ${statusClass}">${statusText}</span>
       </div>
     `;
-    wrapper.appendChild(headerCard);
+    return headerCard;
+  },
+
+  createErrorBox(errorTitle, stackTrace, app) {
+    const safeTrace = stackTrace ? UIUtils.escapeHTML(stackTrace) : '';
+    const errorBox = document.createElement('div');
+    errorBox.className = 'screenshot-error-box';
+    errorBox.innerHTML = `
+      <div class="error-box-header">
+        <div class="error-box-title">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          <span>${UIUtils.escapeHTML(errorTitle)}</span>
+        </div>
+        ${stackTrace ? `<button type="button" class="copy-btn" id="btn-copy-stack-trace">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          <span>Copy Stack Trace</span>
+        </button>` : ''}
+      </div>
+      ${stackTrace ? `<pre class="error-stack-pre">${safeTrace}</pre>` : ''}
+    `;
+
+    const copyBtn = errorBox.querySelector('#btn-copy-stack-trace');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        app.copyToClipboard(stackTrace, copyBtn);
+      });
+    }
+    return errorBox;
+  },
+
+  renderFallbackMainContent(mainContent, testCase, app) {
+    mainContent.innerHTML = '';
+    const fallback = this.getFallbackTestCaseData(testCase, app);
+    const status = UIUtils.normalizeStatus(fallback.status);
+    const isPassed = status === TEST_STATUS.PASS;
+    const isSkipped = status === TEST_STATUS.SKIPPED;
+    const stackTrace = fallback.stackTrace || '';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'screenshot-view-container';
+
+    const metaBadges = [];
+    if (fallback.variantName) {
+      metaBadges.push({ label: 'Variant', value: fallback.variantName });
+    }
+    if (fallback.suiteName) {
+      metaBadges.push({ label: 'Suite', value: UIUtils.formatSuiteName(fallback.suiteName) });
+    }
+    wrapper.appendChild(this.createHeaderCard(testCase.name, metaBadges, status));
+
+    if ((!isPassed && !isSkipped) || stackTrace) {
+      let errorTitle = isSkipped ? 'Test Skipped' : 'Screenshot Test Failure';
+      if (!isSkipped && stackTrace && (stackTrace.includes('ScreenshotRenderException') || stackTrace.includes('Screenshot rendering failed'))) {
+        errorTitle = 'Screenshot Render Failure';
+      }
+      wrapper.appendChild(this.createErrorBox(errorTitle, stackTrace, app));
+    }
+
+    const emptyCard = document.createElement('div');
+    emptyCard.className = 'screenshot-comparison-card';
+    emptyCard.innerHTML = `
+      <div class="img-placeholder-card">
+        <div class="placeholder-icon">ℹ️</div>
+        <div class="placeholder-title">No Screenshot Data Available</div>
+        <div class="placeholder-desc">This test did not record preview screenshot metadata (for example, rendering failed before comparison).</div>
+      </div>
+    `;
+    wrapper.appendChild(emptyCard);
+
+    mainContent.appendChild(wrapper);
+  },
+
+  renderScreenshotMainContent(mainContent, testCase, item, app) {
+    mainContent.innerHTML = '';
+    const status = UIUtils.normalizeStatus(item.status);
+    const isPassed = status === TEST_STATUS.PASS;
+    const isSkipped = status === TEST_STATUS.SKIPPED;
+    const stackTrace = item.stackTrace || '';
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'screenshot-view-container';
+
+    // 1. Header Card
+    const metaBadges = [
+      { label: 'Method', value: item.methodName },
+      { label: 'Preview', value: item.previewName },
+      { label: 'Variant', value: item.variantName },
+      { label: 'Suite', value: UIUtils.formatSuiteName(item.suiteName) },
+    ];
+    wrapper.appendChild(this.createHeaderCard(testCase.name, metaBadges, status));
 
     // 2. Error Section (if test failed or error or stack trace exists)
-    if (!isPassed || item.stackTrace) {
-      const errorBox = document.createElement('div');
-      errorBox.className = 'screenshot-error-box';
-
-      let errorTitle = 'Screenshot Test Failure';
-      if (item.stackTrace.includes('ScreenshotImageNotFoundException') || item.stackTrace.includes('Reference image file does not exist')) {
-        errorTitle = 'Reference Image Missing';
-      } else if (item.stackTrace.includes('Size Mismatch')) {
-        errorTitle = 'Image Size Mismatch';
-      } else if (item.stackTrace.includes('mismatch') || item.stackTrace.includes('differ')) {
-        errorTitle = 'Screenshot Pixel Mismatch';
+    if ((!isPassed && !isSkipped) || stackTrace) {
+      let errorTitle = isSkipped ? 'Test Skipped' : 'Screenshot Test Failure';
+      if (!isSkipped && stackTrace) {
+        if (stackTrace.includes('ScreenshotImageNotFoundException') || stackTrace.includes('Reference image file does not exist')) {
+          errorTitle = 'Reference Image Missing';
+        } else if (stackTrace.includes('Size Mismatch')) {
+          errorTitle = 'Image Size Mismatch';
+        } else if (stackTrace.includes('mismatch') || stackTrace.includes('differ')) {
+          errorTitle = 'Screenshot Pixel Mismatch';
+        }
       }
-
-      const safeTrace = UIUtils.escapeHTML(item.stackTrace);
-      errorBox.innerHTML = `
-        <div class="error-box-header">
-          <div class="error-box-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="10"/>
-              <line x1="12" y1="8" x2="12" y2="12"/>
-              <line x1="12" y1="16" x2="12.01" y2="16"/>
-            </svg>
-            <span>${UIUtils.escapeHTML(errorTitle)}</span>
-          </div>
-          ${item.stackTrace ? `<button class="copy-btn" id="btn-copy-stack-trace">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-            </svg>
-            <span>Copy Stack Trace</span>
-          </button>` : ''}
-        </div>
-        ${item.stackTrace ? `<pre class="error-stack-pre">${safeTrace}</pre>` : ''}
-      `;
-      wrapper.appendChild(errorBox);
-
-      const copyBtn = errorBox.querySelector('#btn-copy-stack-trace');
-      if (copyBtn) {
-        copyBtn.addEventListener('click', () => {
-          app.copyToClipboard(item.stackTrace, copyBtn);
-        });
-      }
+      wrapper.appendChild(this.createErrorBox(errorTitle, stackTrace, app));
     }
 
     // 3. Image Differences & Comparison Card
     const comparisonCard = document.createElement('div');
     comparisonCard.className = 'screenshot-comparison-card';
 
-    const isSizeMismatch = item.stackTrace && item.stackTrace.includes('Size Mismatch');
+    const isSizeMismatch = Boolean(stackTrace && stackTrace.includes('Size Mismatch'));
     const disableSlider = isPassed || isSizeMismatch;
 
     const hasValidRef = this.hasValidImagePath(item.refImagePath);
