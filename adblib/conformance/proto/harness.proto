@@ -60,8 +60,19 @@ message HarnessRequest {
     HostDisconnectRequest host_disconnect = 42;
     HostWaitForRequest host_wait_for = 43;
 
-    // Reserved for Milestone C2:
-    // 50-79: AdbDeviceServices, Shell, ABB
+    // AdbDeviceServices — Shell, Exec & ABB (50-65)
+    DeviceShellRequest device_shell = 50;
+    DeviceExecRequest device_exec = 51;
+    DeviceRawExecRequest device_raw_exec = 52;
+    DeviceShellV2Request device_shell_v2 = 53;
+    DeviceShellCommandRequest device_shell_command = 54;
+    DeviceShellStreamRequest device_shell_stream = 55;
+    DeviceAbbExecRequest device_abb_exec = 56;
+    DeviceAbbRequest device_abb = 57;
+    DeviceAbbCommandRequest device_abb_command = 58;
+
+    // Reserved for Milestone C2.2-C2.5:
+    // 66-79: AdbDeviceServices (reverse, root, trackApp, properties)
     // 80-99: AdbDeviceSyncServices
     // 100-119: ActivityManager & PackageManager
     // 120-139: ConnectedDevicesTracker & ConnectedDevice
@@ -91,6 +102,7 @@ message OkResponse {
     StringResponse string_value = 5;
     OptionalStringResponse optional_string = 6;
     StringListResponse string_list = 7;
+    BytesResponse bytes_value = 8;
 
     // AdbHostServices results (20-49)
     ServerStatus server_status = 20;
@@ -100,6 +112,10 @@ message OkResponse {
     PairResult pair_result = 24;
     DeviceStateResponse device_state = 25;
     ForwardSocketList forward_socket_list = 26;
+
+    // Shell / ABB results (50-65)
+    ShellOutput shell_output = 50;
+    ShellCommandResult shell_command_result = 51;
   }
 }
 
@@ -107,6 +123,7 @@ message StreamItem {
   oneof item {
     DeviceList device_list = 1;
     MdnsServices mdns_services = 2;
+    ShellLineEvent shell_line = 3;
   }
 }
 
@@ -165,6 +182,10 @@ message OptionalStringResponse {
 
 message StringListResponse {
   repeated string values = 1;
+}
+
+message BytesResponse {
+  bytes data = 1;
 }
 
 // --- Session & lifecycle ---
@@ -507,4 +528,144 @@ message HostWaitForRequest {
   DeviceSelector device = 1;
   WaitForState state = 2;
   WaitForTransport transport = 3;
+}
+
+// --- Shell, Exec & ABB types and requests ---
+
+enum ShellProtocolChoice {
+  SHELL_PROTOCOL_CHOICE_UNSPECIFIED = 0;
+  SHELL_PROTOCOL_CHOICE_SHELL_V2 = 1;
+  SHELL_PROTOCOL_CHOICE_EXEC = 2;
+  SHELL_PROTOCOL_CHOICE_SHELL = 3;
+}
+
+enum AbbProtocolChoice {
+  ABB_PROTOCOL_CHOICE_UNSPECIFIED = 0;
+  ABB_PROTOCOL_CHOICE_ABB = 1;
+  ABB_PROTOCOL_CHOICE_ABB_EXEC = 2;
+}
+
+enum ShellTerminalType {
+  SHELL_TERMINAL_TYPE_UNSPECIFIED = 0;
+  SHELL_TERMINAL_TYPE_PTY = 1;
+  SHELL_TERMINAL_TYPE_RAW = 2;
+}
+
+message ShellOptions {
+  ShellTerminalType terminal_type = 1;
+  optional string term_env = 2;
+}
+
+message ShellOutput {
+  bytes stdout = 1;
+  bytes stderr = 2;
+  int32 exit_code = 3;
+}
+
+message ShellLineEvent {
+  oneof kind {
+    string stdout_line = 1;
+    string stderr_line = 2;
+    int32 exit_code = 3;
+  }
+}
+
+message ShellCommandResult {
+  bytes stdout = 1;
+  bytes stderr = 2;
+  int32 exit_code = 3;
+  ShellProtocolChoice selected_protocol = 4;
+  repeated ShellLineEvent lines = 5;
+}
+
+message DeviceShellRequest {
+  DeviceSelector device = 1;
+  string command = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  int32 buffer_size = 5;
+  optional bool shutdown_output = 6;
+  bool strip_cr_lf = 7;
+  optional ShellOptions shell_options = 8;
+}
+
+message DeviceExecRequest {
+  DeviceSelector device = 1;
+  string command = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  int32 buffer_size = 5;
+  optional bool shutdown_output = 6;
+}
+
+message DeviceRawExecRequest {
+  DeviceSelector device = 1;
+  string command = 2;
+  optional bytes stdin = 3;
+}
+
+message DeviceShellV2Request {
+  DeviceSelector device = 1;
+  string command = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  int32 buffer_size = 5;
+  optional ShellOptions shell_options = 6;
+}
+
+message DeviceShellCommandRequest {
+  DeviceSelector device = 1;
+  string command = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  uint64 command_output_timeout_ms = 5;
+  int32 buffer_size = 6;
+  optional bool allow_shell_v2 = 7;
+  optional bool allow_legacy_exec = 8;
+  optional bool allow_legacy_shell = 9;
+  ShellProtocolChoice force_protocol = 10;
+  optional bool shutdown_output_for_legacy_shell = 11;
+  optional bool allow_strip_cr_lf_for_legacy_shell = 12;
+  bool collect_lines = 13;
+  bool legacy_collector = 14;
+  optional ShellOptions shell_options = 15;
+}
+
+message DeviceShellStreamRequest {
+  DeviceSelector device = 1;
+  string command = 2;
+  optional uint32 max_items = 3;
+  int32 buffer_size = 4;
+  ShellProtocolChoice force_protocol = 5;
+}
+
+message DeviceAbbExecRequest {
+  DeviceSelector device = 1;
+  repeated string args = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  int32 buffer_size = 5;
+  optional bool shutdown_output = 6;
+}
+
+message DeviceAbbRequest {
+  DeviceSelector device = 1;
+  repeated string args = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  int32 buffer_size = 5;
+}
+
+message DeviceAbbCommandRequest {
+  DeviceSelector device = 1;
+  repeated string args = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+  uint64 command_output_timeout_ms = 5;
+  int32 buffer_size = 6;
+  optional bool allow_shell_v2_protocol = 7;
+  optional bool allow_exec_protocol = 8;
+  AbbProtocolChoice force_protocol = 9;
+  optional bool shutdown_output_for_exec_protocol = 10;
+  bool legacy_collector = 11;
 }

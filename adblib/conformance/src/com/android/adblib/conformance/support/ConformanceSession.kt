@@ -15,10 +15,20 @@
  */
 package com.android.adblib.conformance.support
 
+import com.android.adblib.conformance.proto.AbbProtocolChoice
 import com.android.adblib.conformance.proto.CloseSessionRequest
+import com.android.adblib.conformance.proto.DeviceAbbCommandRequest
+import com.android.adblib.conformance.proto.DeviceAbbExecRequest
+import com.android.adblib.conformance.proto.DeviceAbbRequest
+import com.android.adblib.conformance.proto.DeviceExecRequest
 import com.android.adblib.conformance.proto.DeviceInfoFormat
 import com.android.adblib.conformance.proto.DeviceList
+import com.android.adblib.conformance.proto.DeviceRawExecRequest
 import com.android.adblib.conformance.proto.DeviceSelector
+import com.android.adblib.conformance.proto.DeviceShellCommandRequest
+import com.android.adblib.conformance.proto.DeviceShellRequest
+import com.android.adblib.conformance.proto.DeviceShellStreamRequest
+import com.android.adblib.conformance.proto.DeviceShellV2Request
 import com.android.adblib.conformance.proto.DeviceState
 import com.android.adblib.conformance.proto.EmptyResponse
 import com.android.adblib.conformance.proto.ForwardSocketList
@@ -56,11 +66,17 @@ import com.android.adblib.conformance.proto.OkResponse
 import com.android.adblib.conformance.proto.OpenSessionRequest
 import com.android.adblib.conformance.proto.PairResult
 import com.android.adblib.conformance.proto.ServerStatus
+import com.android.adblib.conformance.proto.ShellCommandResult
+import com.android.adblib.conformance.proto.ShellLineEvent
+import com.android.adblib.conformance.proto.ShellOptions
+import com.android.adblib.conformance.proto.ShellOutput
+import com.android.adblib.conformance.proto.ShellProtocolChoice
 import com.android.adblib.conformance.proto.SocketSpec
 import com.android.adblib.conformance.proto.StreamItem
 import com.android.adblib.conformance.proto.UpdateSessionPortRequest
 import com.android.adblib.conformance.proto.WaitForState
 import com.android.adblib.conformance.proto.WaitForTransport
+import com.google.protobuf.ByteString
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeoutException
@@ -425,6 +441,200 @@ class ConformanceContext(
     ) {
       it.empty
     }
+
+  // --- Shell, Exec & ABB RPC helpers ---
+
+  fun deviceShell(
+    device: DeviceSelector,
+    command: String,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+    shutdownOutput: Boolean? = null,
+    stripCrLf: Boolean = false,
+    shellOptions: ShellOptions? = null,
+  ): HarnessOutcome<ByteArray> {
+    val req =
+      DeviceShellRequest.newBuilder()
+        .setDevice(device)
+        .setCommand(command)
+        .setCommandTimeoutMs(commandTimeoutMs)
+        .setBufferSize(bufferSize)
+        .setStripCrLf(stripCrLf)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    shutdownOutput?.let { req.setShutdownOutput(it) }
+    shellOptions?.let { req.setShellOptions(it) }
+    return callUnary("deviceShell", HarnessRequest.newBuilder().setDeviceShell(req)) {
+      it.bytesValue.data.toByteArray()
+    }
+  }
+
+  fun deviceExec(
+    device: DeviceSelector,
+    command: String,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+    shutdownOutput: Boolean? = null,
+  ): HarnessOutcome<ByteArray> {
+    val req =
+      DeviceExecRequest.newBuilder().setDevice(device).setCommand(command).setCommandTimeoutMs(commandTimeoutMs).setBufferSize(bufferSize)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    shutdownOutput?.let { req.setShutdownOutput(it) }
+    return callUnary("deviceExec", HarnessRequest.newBuilder().setDeviceExec(req)) {
+      it.bytesValue.data.toByteArray()
+    }
+  }
+
+  fun deviceRawExec(
+    device: DeviceSelector,
+    command: String,
+    stdin: ByteArray? = null,
+  ): HarnessOutcome<ByteArray> {
+    val req = DeviceRawExecRequest.newBuilder().setDevice(device).setCommand(command)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    return callUnary("deviceRawExec", HarnessRequest.newBuilder().setDeviceRawExec(req)) {
+      it.bytesValue.data.toByteArray()
+    }
+  }
+
+  fun deviceShellV2(
+    device: DeviceSelector,
+    command: String,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+    shellOptions: ShellOptions? = null,
+  ): HarnessOutcome<ShellOutput> {
+    val req =
+      DeviceShellV2Request.newBuilder()
+        .setDevice(device)
+        .setCommand(command)
+        .setCommandTimeoutMs(commandTimeoutMs)
+        .setBufferSize(bufferSize)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    shellOptions?.let { req.setShellOptions(it) }
+    return callUnary("deviceShellV2", HarnessRequest.newBuilder().setDeviceShellV2(req)) {
+      it.shellOutput
+    }
+  }
+
+  fun deviceShellCommand(
+    device: DeviceSelector,
+    command: String,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    commandOutputTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+    allowShellV2: Boolean? = null,
+    allowLegacyExec: Boolean? = null,
+    allowLegacyShell: Boolean? = null,
+    forceProtocol: ShellProtocolChoice = ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_UNSPECIFIED,
+    shutdownOutputForLegacyShell: Boolean? = null,
+    allowStripCrLfForLegacyShell: Boolean? = null,
+    collectLines: Boolean = false,
+    legacyCollector: Boolean = false,
+    shellOptions: ShellOptions? = null,
+  ): HarnessOutcome<ShellCommandResult> {
+    val req =
+      DeviceShellCommandRequest.newBuilder()
+        .setDevice(device)
+        .setCommand(command)
+        .setCommandTimeoutMs(commandTimeoutMs)
+        .setCommandOutputTimeoutMs(commandOutputTimeoutMs)
+        .setBufferSize(bufferSize)
+        .setForceProtocol(forceProtocol)
+        .setCollectLines(collectLines)
+        .setLegacyCollector(legacyCollector)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    allowShellV2?.let { req.setAllowShellV2(it) }
+    allowLegacyExec?.let { req.setAllowLegacyExec(it) }
+    allowLegacyShell?.let { req.setAllowLegacyShell(it) }
+    shutdownOutputForLegacyShell?.let { req.setShutdownOutputForLegacyShell(it) }
+    allowStripCrLfForLegacyShell?.let { req.setAllowStripCrLfForLegacyShell(it) }
+    shellOptions?.let { req.setShellOptions(it) }
+    return callUnary("deviceShellCommand", HarnessRequest.newBuilder().setDeviceShellCommand(req)) {
+      it.shellCommandResult
+    }
+  }
+
+  fun startDeviceShellStream(
+    device: DeviceSelector,
+    command: String,
+    maxItems: Int? = null,
+    bufferSize: Int = 0,
+    forceProtocol: ShellProtocolChoice = ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_UNSPECIFIED,
+  ): StreamHandle<ShellLineEvent> {
+    val req =
+      DeviceShellStreamRequest.newBuilder().setDevice(device).setCommand(command).setBufferSize(bufferSize).setForceProtocol(forceProtocol)
+    if (maxItems != null) {
+      req.setMaxItems(maxItems)
+    }
+    return startStream("deviceShellStream", HarnessRequest.newBuilder().setDeviceShellStream(req)) {
+      it.shellLine
+    }
+  }
+
+  fun deviceAbbExec(
+    device: DeviceSelector,
+    args: List<String>,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+    shutdownOutput: Boolean? = null,
+  ): HarnessOutcome<ByteArray> {
+    val req =
+      DeviceAbbExecRequest.newBuilder().setDevice(device).addAllArgs(args).setCommandTimeoutMs(commandTimeoutMs).setBufferSize(bufferSize)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    shutdownOutput?.let { req.setShutdownOutput(it) }
+    return callUnary("deviceAbbExec", HarnessRequest.newBuilder().setDeviceAbbExec(req)) {
+      it.bytesValue.data.toByteArray()
+    }
+  }
+
+  fun deviceAbb(
+    device: DeviceSelector,
+    args: List<String>,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+  ): HarnessOutcome<ShellOutput> {
+    val req =
+      DeviceAbbRequest.newBuilder().setDevice(device).addAllArgs(args).setCommandTimeoutMs(commandTimeoutMs).setBufferSize(bufferSize)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    return callUnary("deviceAbb", HarnessRequest.newBuilder().setDeviceAbb(req)) { it.shellOutput }
+  }
+
+  fun deviceAbbCommand(
+    device: DeviceSelector,
+    args: List<String>,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+    commandOutputTimeoutMs: Long = 0L,
+    bufferSize: Int = 0,
+    allowShellV2Protocol: Boolean? = null,
+    allowExecProtocol: Boolean? = null,
+    forceProtocol: AbbProtocolChoice = AbbProtocolChoice.ABB_PROTOCOL_CHOICE_UNSPECIFIED,
+    shutdownOutputForExecProtocol: Boolean? = null,
+    legacyCollector: Boolean = false,
+  ): HarnessOutcome<ShellOutput> {
+    val req =
+      DeviceAbbCommandRequest.newBuilder()
+        .setDevice(device)
+        .addAllArgs(args)
+        .setCommandTimeoutMs(commandTimeoutMs)
+        .setCommandOutputTimeoutMs(commandOutputTimeoutMs)
+        .setBufferSize(bufferSize)
+        .setForceProtocol(forceProtocol)
+        .setLegacyCollector(legacyCollector)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    allowShellV2Protocol?.let { req.setAllowShellV2Protocol(it) }
+    allowExecProtocol?.let { req.setAllowExecProtocol(it) }
+    shutdownOutputForExecProtocol?.let { req.setShutdownOutputForExecProtocol(it) }
+    return callUnary("deviceAbbCommand", HarnessRequest.newBuilder().setDeviceAbbCommand(req)) {
+      it.shellOutput
+    }
+  }
 
   // --- Generic multiplexed primitives ---
 

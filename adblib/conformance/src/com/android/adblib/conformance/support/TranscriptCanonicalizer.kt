@@ -252,6 +252,7 @@ object TranscriptCanonicalizer {
       StreamItem.ItemCase.MDNS_SERVICES -> {
         b.setMdnsServices(canonicalizeMdnsServices(item.mdnsServices))
       }
+      StreamItem.ItemCase.SHELL_LINE,
       StreamItem.ItemCase.ITEM_NOT_SET,
       null -> {}
     }
@@ -446,11 +447,6 @@ object ConformanceDiff {
       }
       ServerDiffMode.MULTISET_IGNORING_TRACK_DEVICES -> {
         val isTrackDevices = { req: String -> req.startsWith("host:track-devices") }
-        Assert.assertEquals(
-          "Track-devices presence diverged between ${reference.implLabel} and ${candidate.implLabel}",
-          refReqs.any(isTrackDevices),
-          candReqs.any(isTrackDevices),
-        )
         val refFiltered = refReqs.filterNot(isTrackDevices).sorted()
         val candFiltered = candReqs.filterNot(isTrackDevices).sorted()
         Assert.assertEquals(

@@ -25,6 +25,7 @@ import com.android.adblib.AdbProtocolErrorException
 import com.android.adblib.AdbServerChannelProvider
 import com.android.adblib.AdbSession
 import com.android.adblib.AdbSessionHost
+import com.android.adblib.ByteBufferAdbInputChannel
 import com.android.adblib.ClosedSessionException
 import com.android.adblib.DeviceAddress
 import com.android.adblib.DeviceConnectionType
@@ -35,6 +36,7 @@ import com.android.adblib.DeviceState
 import com.android.adblib.ErrorLine
 import com.android.adblib.ForwardSocketInfo
 import com.android.adblib.ForwardSocketList
+import com.android.adblib.INFINITE_DURATION
 import com.android.adblib.MdnsCheckResult
 import com.android.adblib.MdnsServiceInfo
 import com.android.adblib.MdnsServiceList
@@ -43,11 +45,19 @@ import com.android.adblib.MdnsStatus
 import com.android.adblib.MdnsTrackServiceInfo
 import com.android.adblib.PairResult
 import com.android.adblib.ServerStatus
+import com.android.adblib.ShellCollector
+import com.android.adblib.ShellCommand
+import com.android.adblib.ShellCommandOutputElement
+import com.android.adblib.ShellOptions
+import com.android.adblib.ShellV2Collector
 import com.android.adblib.SocketSpec
 import com.android.adblib.WaitForState
 import com.android.adblib.WaitForTransport
+import com.android.adblib.abbCommand
 import com.android.adblib.availableFeatures
+import com.android.adblib.conformance.proto.AbbProtocolChoice
 import com.android.adblib.conformance.proto.BoolResponse
+import com.android.adblib.conformance.proto.BytesResponse
 import com.android.adblib.conformance.proto.CancelRequest
 import com.android.adblib.conformance.proto.DeviceConnectionType as ProtoDeviceConnectionType
 import com.android.adblib.conformance.proto.DeviceInfo as ProtoDeviceInfo
@@ -82,6 +92,12 @@ import com.android.adblib.conformance.proto.OptionalStringResponse
 import com.android.adblib.conformance.proto.PairResult as ProtoPairResult
 import com.android.adblib.conformance.proto.ServerStatus as ProtoServerStatus
 import com.android.adblib.conformance.proto.ServiceInstanceName as ProtoServiceInstanceName
+import com.android.adblib.conformance.proto.ShellCommandResult
+import com.android.adblib.conformance.proto.ShellLineEvent
+import com.android.adblib.conformance.proto.ShellOptions as ProtoShellOptions
+import com.android.adblib.conformance.proto.ShellOutput
+import com.android.adblib.conformance.proto.ShellProtocolChoice
+import com.android.adblib.conformance.proto.ShellTerminalType
 import com.android.adblib.conformance.proto.SocketSpec as ProtoSocketSpec
 import com.android.adblib.conformance.proto.StreamEnd
 import com.android.adblib.conformance.proto.StreamItem
@@ -92,12 +108,17 @@ import com.android.adblib.conformance.proto.WaitForState as ProtoWaitForState
 import com.android.adblib.conformance.proto.WaitForTransport as ProtoWaitForTransport
 import com.android.adblib.hasAvailableFeature
 import com.android.adblib.isKnownDevice
+import com.android.adblib.shellCommand
+import com.android.adblib.withLineCollector
 import com.android.fakeadbserver.daemon.ControlFraming
+import com.google.protobuf.ByteString
 import com.google.protobuf.InvalidProtocolBufferException
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.nio.channels.InterruptedByTimeoutException
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
@@ -114,7 +135,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -290,6 +314,15 @@ object KotlinHarnessMain {
       HarnessRequest.OpCase.HOST_GET_SERIAL_NO -> request.hostGetSerialNo.device
       HarnessRequest.OpCase.HOST_GET_DEV_PATH -> request.hostGetDevPath.device
       HarnessRequest.OpCase.HOST_WAIT_FOR -> request.hostWaitFor.device
+      HarnessRequest.OpCase.DEVICE_SHELL -> request.deviceShell.device
+      HarnessRequest.OpCase.DEVICE_EXEC -> request.deviceExec.device
+      HarnessRequest.OpCase.DEVICE_RAW_EXEC -> request.deviceRawExec.device
+      HarnessRequest.OpCase.DEVICE_SHELL_V2 -> request.deviceShellV2.device
+      HarnessRequest.OpCase.DEVICE_SHELL_COMMAND -> request.deviceShellCommand.device
+      HarnessRequest.OpCase.DEVICE_SHELL_STREAM -> request.deviceShellStream.device
+      HarnessRequest.OpCase.DEVICE_ABB_EXEC -> request.deviceAbbExec.device
+      HarnessRequest.OpCase.DEVICE_ABB -> request.deviceAbb.device
+      HarnessRequest.OpCase.DEVICE_ABB_COMMAND -> request.deviceAbbCommand.device
       else -> null
     }
 
@@ -324,6 +357,7 @@ object KotlinHarnessMain {
     val reqId = request.requestId
     val session = requireSessionHandle(request.sessionId).session
     val hostServices = session.hostServices
+    val deviceServices = session.deviceServices
 
     when (request.opCase) {
       HarnessRequest.OpCase.HOST_VERSION -> {
@@ -474,6 +508,320 @@ object KotlinHarnessMain {
         )
         emitOk(out, reqId, okEmpty())
       }
+      HarnessRequest.OpCase.DEVICE_SHELL -> {
+        val req = request.deviceShell
+        val stdin = if (req.hasStdin()) ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())) else null
+        val timeout = if (req.commandTimeoutMs > 0) Duration.ofMillis(req.commandTimeoutMs) else INFINITE_DURATION
+        val shutdown = if (req.hasShutdownOutput()) req.shutdownOutput else true
+        val options = if (req.hasShellOptions()) req.shellOptions.toAdblib() else null
+        val bytes =
+          if (req.bufferSize > 0) {
+            deviceServices
+              .shell(
+                device = req.device.toAdblib(),
+                command = req.command,
+                shellCollector = BytesShellCollector(),
+                shellOptions = options,
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                bufferSize = req.bufferSize,
+                shutdownOutput = shutdown,
+                stripCrLf = req.stripCrLf,
+              )
+              .first()
+          } else {
+            deviceServices
+              .shell(
+                device = req.device.toAdblib(),
+                command = req.command,
+                shellCollector = BytesShellCollector(),
+                shellOptions = options,
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                shutdownOutput = shutdown,
+                stripCrLf = req.stripCrLf,
+              )
+              .first()
+          }
+        emitOk(out, reqId, okBytes(bytes))
+      }
+      HarnessRequest.OpCase.DEVICE_EXEC -> {
+        val req = request.deviceExec
+        val stdin = if (req.hasStdin()) ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())) else null
+        val timeout = if (req.commandTimeoutMs > 0) Duration.ofMillis(req.commandTimeoutMs) else INFINITE_DURATION
+        val shutdown = if (req.hasShutdownOutput()) req.shutdownOutput else true
+        val bytes =
+          if (req.bufferSize > 0) {
+            deviceServices
+              .exec(
+                device = req.device.toAdblib(),
+                command = req.command,
+                shellCollector = BytesShellCollector(),
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                bufferSize = req.bufferSize,
+                shutdownOutput = shutdown,
+              )
+              .first()
+          } else {
+            deviceServices
+              .exec(
+                device = req.device.toAdblib(),
+                command = req.command,
+                shellCollector = BytesShellCollector(),
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                shutdownOutput = shutdown,
+              )
+              .first()
+          }
+        emitOk(out, reqId, okBytes(bytes))
+      }
+      HarnessRequest.OpCase.DEVICE_RAW_EXEC -> {
+        val req = request.deviceRawExec
+        val outBytes = ByteArrayOutputStream()
+        deviceServices.rawExec(req.device.toAdblib(), req.command).use { channel ->
+          kotlinx.coroutines.coroutineScope {
+            val writerJob =
+              if (req.hasStdin()) {
+                launch {
+                  val buf = ByteBuffer.wrap(req.stdin.toByteArray())
+                  channel.writeExactly(buf)
+                  channel.shutdownOutput()
+                }
+              } else {
+                null
+              }
+            val readBuf = ByteBuffer.allocate(8192)
+            while (true) {
+              readBuf.clear()
+              channel.readBuffer(readBuf)
+              val n = readBuf.position()
+              if (n == 0) break
+              outBytes.write(readBuf.array(), 0, n)
+            }
+            writerJob?.join()
+          }
+        }
+        emitOk(out, reqId, okBytes(outBytes.toByteArray()))
+      }
+      HarnessRequest.OpCase.DEVICE_SHELL_V2 -> {
+        val req = request.deviceShellV2
+        val stdin = if (req.hasStdin()) ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())) else null
+        val timeout = if (req.commandTimeoutMs > 0) Duration.ofMillis(req.commandTimeoutMs) else INFINITE_DURATION
+        val options = if (req.hasShellOptions()) req.shellOptions.toAdblib() else null
+        val result =
+          if (req.bufferSize > 0) {
+            deviceServices
+              .shellV2(
+                device = req.device.toAdblib(),
+                command = req.command,
+                shellCollector = BytesShellV2Collector(),
+                shellOptions = options,
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                bufferSize = req.bufferSize,
+              )
+              .first()
+          } else {
+            deviceServices
+              .shellV2(
+                device = req.device.toAdblib(),
+                command = req.command,
+                shellCollector = BytesShellV2Collector(),
+                shellOptions = options,
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+              )
+              .first()
+          }
+        emitOk(out, reqId, OkResponse.newBuilder().setShellOutput(result.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_SHELL_COMMAND -> {
+        val req = request.deviceShellCommand
+        var selectedProtocol = ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_UNSPECIFIED
+        var base: ShellCommand<*> = deviceServices.shellCommand(req.device.toAdblib(), req.command)
+        if (req.hasStdin()) {
+          base = base.withStdin(ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())))
+        }
+        if (req.commandTimeoutMs > 0) {
+          base = base.withCommandTimeout(Duration.ofMillis(req.commandTimeoutMs))
+        }
+        if (req.commandOutputTimeoutMs > 0) {
+          base = base.withCommandOutputTimeout(Duration.ofMillis(req.commandOutputTimeoutMs))
+        }
+        if (req.bufferSize > 0) {
+          base = base.withBufferSize(req.bufferSize)
+        }
+        if (req.hasAllowShellV2()) {
+          base = base.allowShellV2(req.allowShellV2)
+        }
+        if (req.hasAllowLegacyExec()) {
+          base = base.allowLegacyExec(req.allowLegacyExec)
+        }
+        if (req.hasAllowLegacyShell()) {
+          base = base.allowLegacyShell(req.allowLegacyShell)
+        }
+        when (req.forceProtocol) {
+          ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_SHELL_V2 -> base = base.forceShellV2()
+          ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_EXEC -> base = base.forceLegacyExec()
+          ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_SHELL -> base = base.forceLegacyShell()
+          else -> {}
+        }
+        if (req.hasShutdownOutputForLegacyShell()) {
+          base = base.shutdownOutputForLegacyShell(req.shutdownOutputForLegacyShell)
+        }
+        if (req.hasAllowStripCrLfForLegacyShell()) {
+          base = base.allowStripCrLfForLegacyShell(req.allowStripCrLfForLegacyShell)
+        }
+        if (req.hasShellOptions()) {
+          base = base.withShellOptions(req.shellOptions.toAdblib())
+        }
+        base = base.withCommandOverride { command, protocol ->
+          selectedProtocol = protocol.toProto()
+          command
+        }
+
+        val resBuilder = ShellCommandResult.newBuilder()
+        when {
+          req.collectLines -> {
+            val events = base.withLineCollector().execute().toList()
+            resBuilder.setSelectedProtocol(selectedProtocol)
+            for (ev in events) {
+              resBuilder.addLines(ev.toProto())
+            }
+          }
+          req.legacyCollector -> {
+            val bytes = base.withLegacyCollector(BytesShellCollector()).execute().first()
+            resBuilder.setSelectedProtocol(selectedProtocol).setStdout(ByteString.copyFrom(bytes)).setExitCode(0)
+          }
+          else -> {
+            val output = base.withCollector(BytesShellV2Collector()).execute().first()
+            resBuilder
+              .setSelectedProtocol(selectedProtocol)
+              .setStdout(ByteString.copyFrom(output.stdout))
+              .setStderr(ByteString.copyFrom(output.stderr))
+              .setExitCode(output.exitCode)
+          }
+        }
+        emitOk(out, reqId, OkResponse.newBuilder().setShellCommandResult(resBuilder).build())
+      }
+      HarnessRequest.OpCase.DEVICE_SHELL_STREAM -> {
+        val req = request.deviceShellStream
+        var cmd = deviceServices.shellCommand(req.device.toAdblib(), req.command).withLineCollector()
+        if (req.bufferSize > 0) {
+          cmd = cmd.withBufferSize(req.bufferSize)
+        }
+        when (req.forceProtocol) {
+          ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_SHELL_V2 -> cmd = cmd.forceShellV2()
+          ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_EXEC -> cmd = cmd.forceLegacyExec()
+          ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_SHELL -> cmd = cmd.forceLegacyShell()
+          else -> {}
+        }
+        val maxItems = if (req.hasMaxItems() && req.maxItems > 0) req.maxItems else null
+        collectStream(out, reqId, cmd.execute(), maxItems) { ev ->
+          StreamItem.newBuilder().setShellLine(ev.toProto()).build()
+        }
+      }
+      HarnessRequest.OpCase.DEVICE_ABB_EXEC -> {
+        val req = request.deviceAbbExec
+        val stdin = if (req.hasStdin()) ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())) else null
+        val timeout = if (req.commandTimeoutMs > 0) Duration.ofMillis(req.commandTimeoutMs) else INFINITE_DURATION
+        val shutdown = if (req.hasShutdownOutput()) req.shutdownOutput else true
+        val bytes =
+          if (req.bufferSize > 0) {
+            deviceServices
+              .abb_exec(
+                device = req.device.toAdblib(),
+                args = req.argsList,
+                shellCollector = BytesShellCollector(),
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                bufferSize = req.bufferSize,
+                shutdownOutput = shutdown,
+              )
+              .first()
+          } else {
+            deviceServices
+              .abb_exec(
+                device = req.device.toAdblib(),
+                args = req.argsList,
+                shellCollector = BytesShellCollector(),
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                shutdownOutput = shutdown,
+              )
+              .first()
+          }
+        emitOk(out, reqId, okBytes(bytes))
+      }
+      HarnessRequest.OpCase.DEVICE_ABB -> {
+        val req = request.deviceAbb
+        val stdin = if (req.hasStdin()) ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())) else null
+        val timeout = if (req.commandTimeoutMs > 0) Duration.ofMillis(req.commandTimeoutMs) else INFINITE_DURATION
+        val result =
+          if (req.bufferSize > 0) {
+            deviceServices
+              .abb(
+                device = req.device.toAdblib(),
+                args = req.argsList,
+                shellCollector = BytesShellV2Collector(),
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+                bufferSize = req.bufferSize,
+              )
+              .first()
+          } else {
+            deviceServices
+              .abb(
+                device = req.device.toAdblib(),
+                args = req.argsList,
+                shellCollector = BytesShellV2Collector(),
+                stdinChannel = stdin,
+                commandTimeout = timeout,
+              )
+              .first()
+          }
+        emitOk(out, reqId, OkResponse.newBuilder().setShellOutput(result.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_ABB_COMMAND -> {
+        val req = request.deviceAbbCommand
+        var base = deviceServices.abbCommand(req.device.toAdblib(), req.argsList)
+        if (req.hasStdin()) {
+          base = base.withStdin(ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())))
+        }
+        if (req.commandTimeoutMs > 0) {
+          base = base.withCommandTimeout(Duration.ofMillis(req.commandTimeoutMs))
+        }
+        if (req.commandOutputTimeoutMs > 0) {
+          base = base.withCommandOutputTimeout(Duration.ofMillis(req.commandOutputTimeoutMs))
+        }
+        if (req.bufferSize > 0) {
+          base = base.withBufferSize(req.bufferSize)
+        }
+        if (req.hasAllowShellV2Protocol()) {
+          base = base.allowShellV2Protocol(req.allowShellV2Protocol)
+        }
+        if (req.hasAllowExecProtocol()) {
+          base = base.allowExecProtocol(req.allowExecProtocol)
+        }
+        when (req.forceProtocol) {
+          AbbProtocolChoice.ABB_PROTOCOL_CHOICE_ABB -> base = base.forceShellV2Protocol()
+          AbbProtocolChoice.ABB_PROTOCOL_CHOICE_ABB_EXEC -> base = base.forceExecProtocol()
+          else -> {}
+        }
+        if (req.hasShutdownOutputForExecProtocol()) {
+          base = base.shutdownOutputForExecProtocol(req.shutdownOutputForExecProtocol)
+        }
+        val output =
+          if (req.legacyCollector) {
+            val bytes = base.withLegacyCollector(BytesShellCollector()).execute().first()
+            RawShellV2Output(bytes, ByteArray(0), 0)
+          } else {
+            base.withCollector(BytesShellV2Collector()).execute().first()
+          }
+        emitOk(out, reqId, OkResponse.newBuilder().setShellOutput(output.toProto()).build())
+      }
       HarnessRequest.OpCase.OP_NOT_SET,
       HarnessRequest.OpCase.OPEN_SESSION,
       HarnessRequest.OpCase.UPDATE_SESSION_PORT,
@@ -507,6 +855,9 @@ object KotlinHarnessMain {
 
   private fun okStringList(values: Collection<String>): OkResponse =
     OkResponse.newBuilder().setStringList(StringListResponse.newBuilder().addAllValues(values)).build()
+
+  private fun okBytes(bytes: ByteArray): OkResponse =
+    OkResponse.newBuilder().setBytesValue(BytesResponse.newBuilder().setData(ByteString.copyFrom(bytes))).build()
 
   // Single mechanical error mapping expression. No retries, rewrites, or heuristics.
   private fun mapError(t: Throwable, fallbackSelector: ProtoDeviceSelector? = null): HarnessError {
@@ -804,3 +1155,72 @@ private fun ProtoWaitForTransport.toAdblib(): WaitForTransport =
     ProtoWaitForTransport.WAIT_FOR_TRANSPORT_UNSPECIFIED,
     ProtoWaitForTransport.UNRECOGNIZED -> throw IllegalArgumentException("WaitForTransport is not set: $this")
   }
+
+private fun ProtoShellOptions.toAdblib(): ShellOptions {
+  val type =
+    when (terminalType) {
+      ShellTerminalType.SHELL_TERMINAL_TYPE_PTY -> ShellOptions.ShellTerminalType.Pty
+      ShellTerminalType.SHELL_TERMINAL_TYPE_RAW -> ShellOptions.ShellTerminalType.Raw
+      else -> null
+    }
+  val term = if (hasTermEnv()) termEnv else null
+  return ShellOptions(terminalType = type, termEnvironmentVariable = term)
+}
+
+private fun ShellCommand.Protocol.toProto(): ShellProtocolChoice =
+  when (this) {
+    ShellCommand.Protocol.SHELL_V2 -> ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_SHELL_V2
+    ShellCommand.Protocol.EXEC -> ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_EXEC
+    ShellCommand.Protocol.SHELL -> ShellProtocolChoice.SHELL_PROTOCOL_CHOICE_SHELL
+  }
+
+private fun ShellCommandOutputElement.toProto(): ShellLineEvent =
+  when (this) {
+    is ShellCommandOutputElement.StdoutLine -> ShellLineEvent.newBuilder().setStdoutLine(contents).build()
+    is ShellCommandOutputElement.StderrLine -> ShellLineEvent.newBuilder().setStderrLine(contents).build()
+    is ShellCommandOutputElement.ExitCode -> ShellLineEvent.newBuilder().setExitCode(exitCode).build()
+  }
+
+private class RawShellV2Output(val stdout: ByteArray, val stderr: ByteArray, val exitCode: Int) {
+  fun toProto(): ShellOutput =
+    ShellOutput.newBuilder().setStdout(ByteString.copyFrom(stdout)).setStderr(ByteString.copyFrom(stderr)).setExitCode(exitCode).build()
+}
+
+private class BytesShellCollector : ShellCollector<ByteArray> {
+  private val buffer = ByteArrayOutputStream()
+
+  override suspend fun start(collector: FlowCollector<ByteArray>) {}
+
+  override suspend fun collect(collector: FlowCollector<ByteArray>, stdout: ByteBuffer) {
+    val chunk = ByteArray(stdout.remaining())
+    stdout.get(chunk)
+    buffer.write(chunk)
+  }
+
+  override suspend fun end(collector: FlowCollector<ByteArray>) {
+    collector.emit(buffer.toByteArray())
+  }
+}
+
+private class BytesShellV2Collector : ShellV2Collector<RawShellV2Output> {
+  private val stdoutBuf = ByteArrayOutputStream()
+  private val stderrBuf = ByteArrayOutputStream()
+
+  override suspend fun start(collector: FlowCollector<RawShellV2Output>) {}
+
+  override suspend fun collectStdout(collector: FlowCollector<RawShellV2Output>, stdout: ByteBuffer) {
+    val chunk = ByteArray(stdout.remaining())
+    stdout.get(chunk)
+    stdoutBuf.write(chunk)
+  }
+
+  override suspend fun collectStderr(collector: FlowCollector<RawShellV2Output>, stderr: ByteBuffer) {
+    val chunk = ByteArray(stderr.remaining())
+    stderr.get(chunk)
+    stderrBuf.write(chunk)
+  }
+
+  override suspend fun end(collector: FlowCollector<RawShellV2Output>, exitCode: Int) {
+    collector.emit(RawShellV2Output(stdoutBuf.toByteArray(), stderrBuf.toByteArray(), exitCode))
+  }
+}

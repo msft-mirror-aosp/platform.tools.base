@@ -35,12 +35,16 @@ import com.android.fakeadbserver.daemon.proto.InstallHostHandlerPresetRequest
 import com.android.fakeadbserver.daemon.proto.MdnsServiceType
 import com.android.fakeadbserver.daemon.proto.PortForwarderInfo
 import com.android.fakeadbserver.daemon.proto.RegisterNetworkDeviceRequest
+import com.android.fakeadbserver.daemon.proto.RegisterStaticShellHandlerRequest
 import com.android.fakeadbserver.daemon.proto.RestartServerRequest
+import com.android.fakeadbserver.daemon.proto.SetDelayStdoutRequest
 import com.android.fakeadbserver.daemon.proto.SetDeviceStatusRequest
 import com.android.fakeadbserver.daemon.proto.SetFeaturesRequest
 import com.android.fakeadbserver.daemon.proto.SetMdnsEnabledRequest
+import com.android.fakeadbserver.daemon.proto.ShellProtocol
 import com.android.fakeadbserver.daemon.proto.StartServerRequest
 import com.android.fakeadbserver.daemon.proto.StopServerRequest
+import com.google.protobuf.ByteString
 
 /**
  * Per-test handle to a fresh `FakeAdbServer` instance hosted inside `fakeadbserver_daemon`.
@@ -93,6 +97,28 @@ class FakeAdbHandle(
       ControlRequest.newBuilder()
         .setFailHostService(FailHostServiceRequest.newBuilder().setServerId(serverId).setService(service).setMessage(message))
     )
+  }
+
+  fun registerStaticShellHandler(
+    protocol: ShellProtocol,
+    command: String,
+    argsEquals: String? = null,
+    stdout: ByteArray = ByteArray(0),
+    stderr: ByteArray = ByteArray(0),
+    exitCode: Int = 0,
+    writeOk: Boolean = true,
+  ) {
+    val req =
+      RegisterStaticShellHandlerRequest.newBuilder()
+        .setServerId(serverId)
+        .setProtocol(protocol)
+        .setCommand(command)
+        .setStdout(ByteString.copyFrom(stdout))
+        .setStderr(ByteString.copyFrom(stderr))
+        .setExitCode(exitCode)
+        .setWriteOk(writeOk)
+    argsEquals?.let { req.setArgsEquals(it) }
+    client.call(ControlRequest.newBuilder().setRegisterStaticShellHandler(req))
   }
 
   fun connectDevice(
@@ -242,6 +268,13 @@ class FakeAdbHandle(
       client.call(
         ControlRequest.newBuilder()
           .setSetDeviceStatus(SetDeviceStatusRequest.newBuilder().setServerId(serverId).setSerial(serial).setStatus(status))
+      )
+    }
+
+    fun setDelayStdout(delayMs: Long) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setSetDelayStdout(SetDelayStdoutRequest.newBuilder().setServerId(serverId).setSerial(serial).setDelayMs(delayMs))
       )
     }
 
