@@ -71,8 +71,21 @@ message HarnessRequest {
     DeviceAbbRequest device_abb = 57;
     DeviceAbbCommandRequest device_abb_command = 58;
 
-    // Reserved for Milestone C2.2-C2.5:
-    // 66-79: AdbDeviceServices (reverse, root, trackApp, properties)
+    // AdbDeviceServices — Reverse, Root, TrackApp & Properties (66-79)
+    DeviceReverseForwardRequest device_reverse_forward = 66;
+    DeviceReverseKillForwardRequest device_reverse_kill_forward = 67;
+    DeviceReverseKillForwardAllRequest device_reverse_kill_forward_all = 68;
+    DeviceReverseListForwardRequest device_reverse_list_forward = 69;
+    DeviceRootRequest device_root = 70;
+    DeviceUnRootRequest device_un_root = 71;
+    DeviceRootAndWaitRequest device_root_and_wait = 72;
+    DeviceUnRootAndWaitRequest device_un_root_and_wait = 73;
+    DeviceTrackAppRequest device_track_app = 74;
+    DevicePropertiesAllRequest device_properties_all = 75;
+    DevicePropertiesAllReadonlyRequest device_properties_all_readonly = 76;
+    DevicePropertiesApiRequest device_properties_api = 77;
+
+    // Reserved for Milestone C2.3-C2.5:
     // 80-99: AdbDeviceSyncServices
     // 100-119: ActivityManager & PackageManager
     // 120-139: ConnectedDevicesTracker & ConnectedDevice
@@ -116,6 +129,12 @@ message OkResponse {
     // Shell / ABB results (50-65)
     ShellOutput shell_output = 50;
     ShellCommandResult shell_command_result = 51;
+
+    // Reverse, Root & Properties results (66-79)
+    ReverseSocketList reverse_socket_list = 66;
+    RootResult root_result = 67;
+    DevicePropertyList device_property_list = 68;
+    StringMapResponse string_map = 69;
   }
 }
 
@@ -124,6 +143,7 @@ message StreamItem {
     DeviceList device_list = 1;
     MdnsServices mdns_services = 2;
     ShellLineEvent shell_line = 3;
+    AppProcessList app_process_list = 4;
   }
 }
 
@@ -186,6 +206,10 @@ message StringListResponse {
 
 message BytesResponse {
   bytes data = 1;
+}
+
+message StringMapResponse {
+  map<string, string> entries = 1;
 }
 
 // --- Session & lifecycle ---
@@ -668,4 +692,103 @@ message DeviceAbbCommandRequest {
   AbbProtocolChoice force_protocol = 9;
   optional bool shutdown_output_for_exec_protocol = 10;
   bool legacy_collector = 11;
+}
+
+// --- Reverse forward, Root, TrackApp & DeviceProperties ---
+
+message ReverseSocketInfo {
+  string transport_name = 1;
+  string remote = 2;
+  string local = 3;
+}
+
+message ReverseSocketList {
+  repeated ReverseSocketInfo entries = 1;
+  repeated ErrorLine errors = 2;
+}
+
+message RootResult {
+  string raw_status = 1;
+  string status = 2;
+  bool restarting = 3;
+}
+
+message AppProcessEntry {
+  int32 pid = 1;
+  bool debuggable = 2;
+  bool profileable = 3;
+  string instruction_set = 4;
+  optional int64 user_id = 5;
+  optional string process_name = 6;
+  bool has_package_names = 7;
+  repeated string package_names = 8;
+  optional bool waiting_for_debugger = 9;
+  optional int64 uid = 10;
+}
+
+message AppProcessList {
+  repeated AppProcessEntry entries = 1;
+}
+
+message DeviceProperty {
+  string name = 1;
+  string value = 2;
+}
+
+message DevicePropertyList {
+  repeated DeviceProperty entries = 1;
+}
+
+message DeviceReverseForwardRequest {
+  DeviceSelector device = 1;
+  SocketSpec remote = 2;
+  SocketSpec local = 3;
+  bool rebind = 4;
+}
+
+message DeviceReverseKillForwardRequest {
+  DeviceSelector device = 1;
+  SocketSpec remote = 2;
+}
+
+message DeviceReverseKillForwardAllRequest {
+  DeviceSelector device = 1;
+}
+
+message DeviceReverseListForwardRequest {
+  DeviceSelector device = 1;
+}
+
+message DeviceRootRequest {
+  DeviceSelector device = 1;
+}
+
+message DeviceUnRootRequest {
+  DeviceSelector device = 1;
+}
+
+message DeviceRootAndWaitRequest {
+  DeviceSelector device = 1;
+}
+
+message DeviceUnRootAndWaitRequest {
+  DeviceSelector device = 1;
+}
+
+message DeviceTrackAppRequest {
+  DeviceSelector device = 1;
+  optional uint32 max_items = 2;
+}
+
+message DevicePropertiesAllRequest {
+  DeviceSelector device = 1;
+}
+
+message DevicePropertiesAllReadonlyRequest {
+  DeviceSelector device = 1;
+}
+
+message DevicePropertiesApiRequest {
+  DeviceSelector device = 1;
+  optional int32 default_value = 2;
 }

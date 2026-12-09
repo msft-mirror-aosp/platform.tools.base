@@ -29,6 +29,8 @@ import com.android.fakeadbserver.daemon.proto.GetDeviceLogsRequest
 import com.android.fakeadbserver.daemon.proto.GetFeaturesRequest
 import com.android.fakeadbserver.daemon.proto.GetPortForwardersRequest
 import com.android.fakeadbserver.daemon.proto.GetReceivedRequestsRequest
+import com.android.fakeadbserver.daemon.proto.HasClientRequest
+import com.android.fakeadbserver.daemon.proto.HasProfileableProcessRequest
 import com.android.fakeadbserver.daemon.proto.HostConnectionType
 import com.android.fakeadbserver.daemon.proto.HostHandlerPreset
 import com.android.fakeadbserver.daemon.proto.InstallHostHandlerPresetRequest
@@ -36,13 +38,18 @@ import com.android.fakeadbserver.daemon.proto.MdnsServiceType
 import com.android.fakeadbserver.daemon.proto.PortForwarderInfo
 import com.android.fakeadbserver.daemon.proto.RegisterNetworkDeviceRequest
 import com.android.fakeadbserver.daemon.proto.RegisterStaticShellHandlerRequest
+import com.android.fakeadbserver.daemon.proto.RestartDeviceRequest
 import com.android.fakeadbserver.daemon.proto.RestartServerRequest
 import com.android.fakeadbserver.daemon.proto.SetDelayStdoutRequest
 import com.android.fakeadbserver.daemon.proto.SetDeviceStatusRequest
 import com.android.fakeadbserver.daemon.proto.SetFeaturesRequest
 import com.android.fakeadbserver.daemon.proto.SetMdnsEnabledRequest
 import com.android.fakeadbserver.daemon.proto.ShellProtocol
+import com.android.fakeadbserver.daemon.proto.StartClientRequest
+import com.android.fakeadbserver.daemon.proto.StartProfileableProcessRequest
 import com.android.fakeadbserver.daemon.proto.StartServerRequest
+import com.android.fakeadbserver.daemon.proto.StopClientRequest
+import com.android.fakeadbserver.daemon.proto.StopProfileableProcessRequest
 import com.android.fakeadbserver.daemon.proto.StopServerRequest
 import com.google.protobuf.ByteString
 
@@ -252,17 +259,108 @@ class FakeAdbHandle(
   }
 
   inner class FakeDeviceHandle(val serial: String, val initialTransportId: Int) {
-    val transportId: Int
-      get() {
-        val info =
-          client
-            .call(ControlRequest.newBuilder().setGetDeviceInfo(GetDeviceInfoRequest.newBuilder().setServerId(serverId).setSerial(serial)))
-            .deviceInfo
-        if (!info.exists) {
-          throw NoSuchElementException("Device '$serial' not found on server $serverId")
+    private fun info() =
+      client
+        .call(ControlRequest.newBuilder().setGetDeviceInfo(GetDeviceInfoRequest.newBuilder().setServerId(serverId).setSerial(serial)))
+        .deviceInfo
+        .also { info ->
+          if (!info.exists) {
+            throw NoSuchElementException("Device '$serial' not found on server $serverId")
+          }
         }
-        return info.transportId
-      }
+
+    val transportId: Int
+      get() = info().transportId
+
+    val status: DeviceStatus
+      get() = info().status
+
+    val isRoot: Boolean
+      get() = info().isRoot
+
+    fun restart(isRoot: Boolean? = null): Int {
+      val req = RestartDeviceRequest.newBuilder().setServerId(serverId).setSerial(serial)
+      isRoot?.let { req.setIsRoot(it) }
+      val tid = client.call(ControlRequest.newBuilder().setRestartDevice(req)).restartDevice.transportId
+      setStatus(DeviceStatus.DEVICE_STATUS_ONLINE)
+      return tid
+    }
+
+    fun startClient(
+      pid: Int,
+      userId: Int = 0,
+      uid: Int = 0,
+      processName: String,
+      packageName: String = processName,
+      isWaiting: Boolean = false,
+    ) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setStartClient(
+            StartClientRequest.newBuilder()
+              .setServerId(serverId)
+              .setSerial(serial)
+              .setPid(pid)
+              .setUserId(userId)
+              .setUid(uid)
+              .setProcessName(processName)
+              .setPackageName(packageName)
+              .setIsWaiting(isWaiting)
+          )
+      )
+    }
+
+    fun stopClient(pid: Int) {
+      client.call(
+        ControlRequest.newBuilder().setStopClient(StopClientRequest.newBuilder().setServerId(serverId).setSerial(serial).setPid(pid))
+      )
+    }
+
+    fun hasClient(pid: Int): Boolean =
+      client
+        .call(ControlRequest.newBuilder().setHasClient(HasClientRequest.newBuilder().setServerId(serverId).setSerial(serial).setPid(pid)))
+        .boolValue
+        .value
+
+    fun startProfileableProcess(
+      pid: Int,
+      architecture: String = "x86",
+      userId: Int = 0,
+      uid: Int = 10,
+      processName: String = "",
+      packageName: String = processName,
+    ) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setStartProfileableProcess(
+            StartProfileableProcessRequest.newBuilder()
+              .setServerId(serverId)
+              .setSerial(serial)
+              .setPid(pid)
+              .setArchitecture(architecture)
+              .setUserId(userId)
+              .setUid(uid)
+              .setProcessName(processName)
+              .setPackageName(packageName)
+          )
+      )
+    }
+
+    fun stopProfileableProcess(pid: Int) {
+      client.call(
+        ControlRequest.newBuilder()
+          .setStopProfileableProcess(StopProfileableProcessRequest.newBuilder().setServerId(serverId).setSerial(serial).setPid(pid))
+      )
+    }
+
+    fun hasProfileableProcess(pid: Int): Boolean =
+      client
+        .call(
+          ControlRequest.newBuilder()
+            .setHasProfileableProcess(HasProfileableProcessRequest.newBuilder().setServerId(serverId).setSerial(serial).setPid(pid))
+        )
+        .boolValue
+        .value
 
     fun setStatus(status: DeviceStatus) {
       client.call(

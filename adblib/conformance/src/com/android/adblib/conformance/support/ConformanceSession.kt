@@ -16,6 +16,7 @@
 package com.android.adblib.conformance.support
 
 import com.android.adblib.conformance.proto.AbbProtocolChoice
+import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.CloseSessionRequest
 import com.android.adblib.conformance.proto.DeviceAbbCommandRequest
 import com.android.adblib.conformance.proto.DeviceAbbExecRequest
@@ -23,13 +24,26 @@ import com.android.adblib.conformance.proto.DeviceAbbRequest
 import com.android.adblib.conformance.proto.DeviceExecRequest
 import com.android.adblib.conformance.proto.DeviceInfoFormat
 import com.android.adblib.conformance.proto.DeviceList
+import com.android.adblib.conformance.proto.DevicePropertiesAllReadonlyRequest
+import com.android.adblib.conformance.proto.DevicePropertiesAllRequest
+import com.android.adblib.conformance.proto.DevicePropertiesApiRequest
+import com.android.adblib.conformance.proto.DevicePropertyList
 import com.android.adblib.conformance.proto.DeviceRawExecRequest
+import com.android.adblib.conformance.proto.DeviceReverseForwardRequest
+import com.android.adblib.conformance.proto.DeviceReverseKillForwardAllRequest
+import com.android.adblib.conformance.proto.DeviceReverseKillForwardRequest
+import com.android.adblib.conformance.proto.DeviceReverseListForwardRequest
+import com.android.adblib.conformance.proto.DeviceRootAndWaitRequest
+import com.android.adblib.conformance.proto.DeviceRootRequest
 import com.android.adblib.conformance.proto.DeviceSelector
 import com.android.adblib.conformance.proto.DeviceShellCommandRequest
 import com.android.adblib.conformance.proto.DeviceShellRequest
 import com.android.adblib.conformance.proto.DeviceShellStreamRequest
 import com.android.adblib.conformance.proto.DeviceShellV2Request
 import com.android.adblib.conformance.proto.DeviceState
+import com.android.adblib.conformance.proto.DeviceTrackAppRequest
+import com.android.adblib.conformance.proto.DeviceUnRootAndWaitRequest
+import com.android.adblib.conformance.proto.DeviceUnRootRequest
 import com.android.adblib.conformance.proto.EmptyResponse
 import com.android.adblib.conformance.proto.ForwardSocketList
 import com.android.adblib.conformance.proto.HarnessError
@@ -65,6 +79,8 @@ import com.android.adblib.conformance.proto.MdnsServices
 import com.android.adblib.conformance.proto.OkResponse
 import com.android.adblib.conformance.proto.OpenSessionRequest
 import com.android.adblib.conformance.proto.PairResult
+import com.android.adblib.conformance.proto.ReverseSocketList
+import com.android.adblib.conformance.proto.RootResult
 import com.android.adblib.conformance.proto.ServerStatus
 import com.android.adblib.conformance.proto.ShellCommandResult
 import com.android.adblib.conformance.proto.ShellLineEvent
@@ -633,6 +649,131 @@ class ConformanceContext(
     shutdownOutputForExecProtocol?.let { req.setShutdownOutputForExecProtocol(it) }
     return callUnary("deviceAbbCommand", HarnessRequest.newBuilder().setDeviceAbbCommand(req)) {
       it.shellOutput
+    }
+  }
+
+  // --- Reverse forward, Root, TrackApp & DeviceProperties RPC helpers ---
+
+  fun deviceReverseForward(
+    device: DeviceSelector,
+    remote: SocketSpec,
+    local: SocketSpec,
+    rebind: Boolean = false,
+  ): HarnessOutcome<String?> {
+    val outcome =
+      callUnary(
+        opName = "deviceReverseForward(rebind=$rebind)",
+        builder =
+          HarnessRequest.newBuilder()
+            .setDeviceReverseForward(
+              DeviceReverseForwardRequest.newBuilder().setDevice(device).setRemote(remote).setLocal(local).setRebind(rebind)
+            ),
+      ) {
+        if (it.optionalString.hasValue()) it.optionalString.value else null
+      }
+    if (outcome is HarnessOutcome.Ok && outcome.value != null && remote.kindCase == SocketSpec.KindCase.TCP_PORT && remote.tcpPort == 0) {
+      normalizer.registerEphemeralPort(outcome.value)
+    }
+    return outcome
+  }
+
+  fun deviceReverseKillForward(device: DeviceSelector, remote: SocketSpec): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "deviceReverseKillForward",
+      builder =
+        HarnessRequest.newBuilder()
+          .setDeviceReverseKillForward(DeviceReverseKillForwardRequest.newBuilder().setDevice(device).setRemote(remote)),
+    ) {
+      it.empty
+    }
+
+  fun deviceReverseKillForwardAll(device: DeviceSelector): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "deviceReverseKillForwardAll",
+      builder =
+        HarnessRequest.newBuilder().setDeviceReverseKillForwardAll(DeviceReverseKillForwardAllRequest.newBuilder().setDevice(device)),
+    ) {
+      it.empty
+    }
+
+  fun deviceReverseListForward(device: DeviceSelector): HarnessOutcome<ReverseSocketList> =
+    callUnary(
+      opName = "deviceReverseListForward",
+      builder = HarnessRequest.newBuilder().setDeviceReverseListForward(DeviceReverseListForwardRequest.newBuilder().setDevice(device)),
+    ) {
+      it.reverseSocketList
+    }
+
+  fun deviceRoot(device: DeviceSelector): HarnessOutcome<RootResult> =
+    callUnary(
+      opName = "deviceRoot",
+      builder = HarnessRequest.newBuilder().setDeviceRoot(DeviceRootRequest.newBuilder().setDevice(device)),
+    ) {
+      it.rootResult
+    }
+
+  fun deviceUnRoot(device: DeviceSelector): HarnessOutcome<RootResult> =
+    callUnary(
+      opName = "deviceUnRoot",
+      builder = HarnessRequest.newBuilder().setDeviceUnRoot(DeviceUnRootRequest.newBuilder().setDevice(device)),
+    ) {
+      it.rootResult
+    }
+
+  fun deviceRootAndWait(device: DeviceSelector): HarnessOutcome<RootResult> =
+    callUnary(
+      opName = "deviceRootAndWait",
+      builder = HarnessRequest.newBuilder().setDeviceRootAndWait(DeviceRootAndWaitRequest.newBuilder().setDevice(device)),
+    ) {
+      it.rootResult
+    }
+
+  fun deviceUnRootAndWait(device: DeviceSelector): HarnessOutcome<RootResult> =
+    callUnary(
+      opName = "deviceUnRootAndWait",
+      builder = HarnessRequest.newBuilder().setDeviceUnRootAndWait(DeviceUnRootAndWaitRequest.newBuilder().setDevice(device)),
+    ) {
+      it.rootResult
+    }
+
+  fun startDeviceTrackApp(device: DeviceSelector, maxItems: Int? = null): StreamHandle<AppProcessList> {
+    val req = DeviceTrackAppRequest.newBuilder().setDevice(device)
+    if (maxItems != null) {
+      req.setMaxItems(maxItems)
+    }
+    return startStream(
+      opName = "deviceTrackApp(max=$maxItems)",
+      builder = HarnessRequest.newBuilder().setDeviceTrackApp(req),
+    ) {
+      it.appProcessList
+    }
+  }
+
+  fun devicePropertiesAll(device: DeviceSelector): HarnessOutcome<DevicePropertyList> =
+    callUnary(
+      opName = "devicePropertiesAll",
+      builder = HarnessRequest.newBuilder().setDevicePropertiesAll(DevicePropertiesAllRequest.newBuilder().setDevice(device)),
+    ) {
+      it.devicePropertyList
+    }
+
+  fun devicePropertiesAllReadonly(device: DeviceSelector): HarnessOutcome<Map<String, String>> =
+    callUnary(
+      opName = "devicePropertiesAllReadonly",
+      builder =
+        HarnessRequest.newBuilder().setDevicePropertiesAllReadonly(DevicePropertiesAllReadonlyRequest.newBuilder().setDevice(device)),
+    ) {
+      it.stringMap.entriesMap
+    }
+
+  fun devicePropertiesApi(device: DeviceSelector, defaultValue: Int? = null): HarnessOutcome<Int> {
+    val req = DevicePropertiesApiRequest.newBuilder().setDevice(device)
+    defaultValue?.let { req.setDefaultValue(it) }
+    return callUnary(
+      opName = "devicePropertiesApi",
+      builder = HarnessRequest.newBuilder().setDevicePropertiesApi(req),
+    ) {
+      it.int32Value.value
     }
   }
 

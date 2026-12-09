@@ -15,7 +15,9 @@
  */
 package com.android.adblib.conformance.support
 
+import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.DeviceList
+import com.android.adblib.conformance.proto.DevicePropertyList
 import com.android.adblib.conformance.proto.ErrorKind
 import com.android.adblib.conformance.proto.ErrorLine
 import com.android.adblib.conformance.proto.ForwardSocketList
@@ -25,6 +27,7 @@ import com.android.adblib.conformance.proto.MdnsServiceList
 import com.android.adblib.conformance.proto.MdnsServices
 import com.android.adblib.conformance.proto.OkResponse
 import com.android.adblib.conformance.proto.OptionalStringResponse
+import com.android.adblib.conformance.proto.ReverseSocketList
 import com.android.adblib.conformance.proto.StreamItem
 import com.android.adblib.conformance.proto.StringListResponse
 import java.util.concurrent.CopyOnWriteArrayList
@@ -224,6 +227,12 @@ object TranscriptCanonicalizer {
       OkResponse.ResultCase.FORWARD_SOCKET_LIST -> {
         b.setForwardSocketList(canonicalizeForwardSocketList(ok.forwardSocketList, normalizer))
       }
+      OkResponse.ResultCase.REVERSE_SOCKET_LIST -> {
+        b.setReverseSocketList(canonicalizeReverseSocketList(ok.reverseSocketList, normalizer))
+      }
+      OkResponse.ResultCase.DEVICE_PROPERTY_LIST -> {
+        b.setDevicePropertyList(canonicalizeDevicePropertyList(ok.devicePropertyList))
+      }
       OkResponse.ResultCase.PAIR_RESULT -> {
         val pair = ok.pairResult
         if (pair.hasServiceGuid()) {
@@ -251,6 +260,9 @@ object TranscriptCanonicalizer {
       }
       StreamItem.ItemCase.MDNS_SERVICES -> {
         b.setMdnsServices(canonicalizeMdnsServices(item.mdnsServices))
+      }
+      StreamItem.ItemCase.APP_PROCESS_LIST -> {
+        b.setAppProcessList(canonicalizeAppProcessList(item.appProcessList))
       }
       StreamItem.ItemCase.SHELL_LINE,
       StreamItem.ItemCase.ITEM_NOT_SET,
@@ -332,6 +344,29 @@ object TranscriptCanonicalizer {
         }
         .sortedWith(compareBy({ it.deviceSerial }, { it.local }, { it.remote }))
     return ForwardSocketList.newBuilder().addAllEntries(entries).addAllErrors(canonicalizeErrorLines(list.errorsList)).build()
+  }
+
+  private fun canonicalizeReverseSocketList(
+    list: ReverseSocketList,
+    normalizer: RunNormalizer,
+  ): ReverseSocketList {
+    val entries =
+      list.entriesList
+        .map {
+          it.toBuilder().setRemote(normalizer.normalizeString(it.remote)).setLocal(normalizer.normalizeString(it.local)).build()
+        }
+        .sortedWith(compareBy({ it.transportName }, { it.remote }, { it.local }))
+    return ReverseSocketList.newBuilder().addAllEntries(entries).addAllErrors(canonicalizeErrorLines(list.errorsList)).build()
+  }
+
+  private fun canonicalizeDevicePropertyList(list: DevicePropertyList): DevicePropertyList {
+    val entries = list.entriesList.sortedWith(compareBy({ it.name }, { it.value }))
+    return DevicePropertyList.newBuilder().addAllEntries(entries).build()
+  }
+
+  fun canonicalizeAppProcessList(list: AppProcessList): AppProcessList {
+    val entries = list.entriesList.sortedBy { it.pid }
+    return AppProcessList.newBuilder().addAllEntries(entries).build()
   }
 }
 

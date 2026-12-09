@@ -132,3 +132,29 @@ kotlin_test(
         "@maven//:junit.junit",
     ],
 )
+
+kotlin_test(
+    name = "device_services_test",
+    size = "medium",
+    srcs = ["test/com/android/adblib/conformance/DeviceServicesConformanceTest.kt"],
+    data = [
+        ":kotlin_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=device_services_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_harness)",
+        "-Dadblib.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":conformance_support",
+        ":harness_java_proto",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)

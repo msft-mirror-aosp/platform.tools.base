@@ -25,12 +25,14 @@ import com.android.adblib.AdbProtocolErrorException
 import com.android.adblib.AdbServerChannelProvider
 import com.android.adblib.AdbSession
 import com.android.adblib.AdbSessionHost
+import com.android.adblib.AppProcessEntry
 import com.android.adblib.ByteBufferAdbInputChannel
 import com.android.adblib.ClosedSessionException
 import com.android.adblib.DeviceAddress
 import com.android.adblib.DeviceConnectionType
 import com.android.adblib.DeviceInfo
 import com.android.adblib.DeviceList
+import com.android.adblib.DeviceProperty
 import com.android.adblib.DeviceSelector
 import com.android.adblib.DeviceState
 import com.android.adblib.ErrorLine
@@ -44,6 +46,9 @@ import com.android.adblib.MdnsServices
 import com.android.adblib.MdnsStatus
 import com.android.adblib.MdnsTrackServiceInfo
 import com.android.adblib.PairResult
+import com.android.adblib.ReverseSocketInfo
+import com.android.adblib.ReverseSocketList
+import com.android.adblib.RootResult
 import com.android.adblib.ServerStatus
 import com.android.adblib.ShellCollector
 import com.android.adblib.ShellCommand
@@ -56,6 +61,8 @@ import com.android.adblib.WaitForTransport
 import com.android.adblib.abbCommand
 import com.android.adblib.availableFeatures
 import com.android.adblib.conformance.proto.AbbProtocolChoice
+import com.android.adblib.conformance.proto.AppProcessEntry as ProtoAppProcessEntry
+import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.BoolResponse
 import com.android.adblib.conformance.proto.BytesResponse
 import com.android.adblib.conformance.proto.CancelRequest
@@ -63,6 +70,8 @@ import com.android.adblib.conformance.proto.DeviceConnectionType as ProtoDeviceC
 import com.android.adblib.conformance.proto.DeviceInfo as ProtoDeviceInfo
 import com.android.adblib.conformance.proto.DeviceInfoFormat as ProtoDeviceInfoFormat
 import com.android.adblib.conformance.proto.DeviceList as ProtoDeviceList
+import com.android.adblib.conformance.proto.DeviceProperty as ProtoDeviceProperty
+import com.android.adblib.conformance.proto.DevicePropertyList
 import com.android.adblib.conformance.proto.DeviceSelector as ProtoDeviceSelector
 import com.android.adblib.conformance.proto.DeviceState as ProtoDeviceState
 import com.android.adblib.conformance.proto.DeviceStateResponse
@@ -90,6 +99,9 @@ import com.android.adblib.conformance.proto.OpenSessionRequest
 import com.android.adblib.conformance.proto.OpenSessionResponse
 import com.android.adblib.conformance.proto.OptionalStringResponse
 import com.android.adblib.conformance.proto.PairResult as ProtoPairResult
+import com.android.adblib.conformance.proto.ReverseSocketInfo as ProtoReverseSocketInfo
+import com.android.adblib.conformance.proto.ReverseSocketList as ProtoReverseSocketList
+import com.android.adblib.conformance.proto.RootResult as ProtoRootResult
 import com.android.adblib.conformance.proto.ServerStatus as ProtoServerStatus
 import com.android.adblib.conformance.proto.ServiceInstanceName as ProtoServiceInstanceName
 import com.android.adblib.conformance.proto.ShellCommandResult
@@ -102,13 +114,17 @@ import com.android.adblib.conformance.proto.SocketSpec as ProtoSocketSpec
 import com.android.adblib.conformance.proto.StreamEnd
 import com.android.adblib.conformance.proto.StreamItem
 import com.android.adblib.conformance.proto.StringListResponse
+import com.android.adblib.conformance.proto.StringMapResponse
 import com.android.adblib.conformance.proto.StringResponse
 import com.android.adblib.conformance.proto.UsbBackend as ProtoUsbBackend
 import com.android.adblib.conformance.proto.WaitForState as ProtoWaitForState
 import com.android.adblib.conformance.proto.WaitForTransport as ProtoWaitForTransport
+import com.android.adblib.deviceProperties
 import com.android.adblib.hasAvailableFeature
 import com.android.adblib.isKnownDevice
+import com.android.adblib.rootAndWait
 import com.android.adblib.shellCommand
+import com.android.adblib.unRootAndWait
 import com.android.adblib.withLineCollector
 import com.android.fakeadbserver.daemon.ControlFraming
 import com.google.protobuf.ByteString
@@ -323,6 +339,18 @@ object KotlinHarnessMain {
       HarnessRequest.OpCase.DEVICE_ABB_EXEC -> request.deviceAbbExec.device
       HarnessRequest.OpCase.DEVICE_ABB -> request.deviceAbb.device
       HarnessRequest.OpCase.DEVICE_ABB_COMMAND -> request.deviceAbbCommand.device
+      HarnessRequest.OpCase.DEVICE_REVERSE_FORWARD -> request.deviceReverseForward.device
+      HarnessRequest.OpCase.DEVICE_REVERSE_KILL_FORWARD -> request.deviceReverseKillForward.device
+      HarnessRequest.OpCase.DEVICE_REVERSE_KILL_FORWARD_ALL -> request.deviceReverseKillForwardAll.device
+      HarnessRequest.OpCase.DEVICE_REVERSE_LIST_FORWARD -> request.deviceReverseListForward.device
+      HarnessRequest.OpCase.DEVICE_ROOT -> request.deviceRoot.device
+      HarnessRequest.OpCase.DEVICE_UN_ROOT -> request.deviceUnRoot.device
+      HarnessRequest.OpCase.DEVICE_ROOT_AND_WAIT -> request.deviceRootAndWait.device
+      HarnessRequest.OpCase.DEVICE_UN_ROOT_AND_WAIT -> request.deviceUnRootAndWait.device
+      HarnessRequest.OpCase.DEVICE_TRACK_APP -> request.deviceTrackApp.device
+      HarnessRequest.OpCase.DEVICE_PROPERTIES_ALL -> request.devicePropertiesAll.device
+      HarnessRequest.OpCase.DEVICE_PROPERTIES_ALL_READONLY -> request.devicePropertiesAllReadonly.device
+      HarnessRequest.OpCase.DEVICE_PROPERTIES_API -> request.devicePropertiesApi.device
       else -> null
     }
 
@@ -822,6 +850,84 @@ object KotlinHarnessMain {
           }
         emitOk(out, reqId, OkResponse.newBuilder().setShellOutput(output.toProto()).build())
       }
+      HarnessRequest.OpCase.DEVICE_REVERSE_FORWARD -> {
+        val req = request.deviceReverseForward
+        val port =
+          deviceServices.reverseForward(
+            device = req.device.toAdblib(),
+            remote = req.remote.toAdblib(),
+            local = req.local.toAdblib(),
+            rebind = req.rebind,
+          )
+        val builder = OptionalStringResponse.newBuilder()
+        if (port != null) {
+          builder.setValue(port)
+        }
+        emitOk(out, reqId, OkResponse.newBuilder().setOptionalString(builder).build())
+      }
+      HarnessRequest.OpCase.DEVICE_REVERSE_KILL_FORWARD -> {
+        val req = request.deviceReverseKillForward
+        deviceServices.reverseKillForward(req.device.toAdblib(), req.remote.toAdblib())
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.DEVICE_REVERSE_KILL_FORWARD_ALL -> {
+        deviceServices.reverseKillForwardAll(request.deviceReverseKillForwardAll.device.toAdblib())
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.DEVICE_REVERSE_LIST_FORWARD -> {
+        val list = deviceServices.reverseListForward(request.deviceReverseListForward.device.toAdblib())
+        emitOk(out, reqId, OkResponse.newBuilder().setReverseSocketList(list.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_ROOT -> {
+        val res = deviceServices.root(request.deviceRoot.device.toAdblib())
+        emitOk(out, reqId, OkResponse.newBuilder().setRootResult(res.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_UN_ROOT -> {
+        val res = deviceServices.unRoot(request.deviceUnRoot.device.toAdblib())
+        emitOk(out, reqId, OkResponse.newBuilder().setRootResult(res.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_ROOT_AND_WAIT -> {
+        val res = deviceServices.rootAndWait(request.deviceRootAndWait.device.toAdblib())
+        emitOk(out, reqId, OkResponse.newBuilder().setRootResult(res.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_UN_ROOT_AND_WAIT -> {
+        val res = deviceServices.unRootAndWait(request.deviceUnRootAndWait.device.toAdblib())
+        emitOk(out, reqId, OkResponse.newBuilder().setRootResult(res.toProto()).build())
+      }
+      HarnessRequest.OpCase.DEVICE_TRACK_APP -> {
+        val req = request.deviceTrackApp
+        val flow = deviceServices.trackApp(req.device.toAdblib())
+        val maxItems = if (req.hasMaxItems() && req.maxItems > 0) req.maxItems else null
+        collectStream(out, reqId, flow, maxItems) { entries ->
+          StreamItem.newBuilder().setAppProcessList(AppProcessList.newBuilder().addAllEntries(entries.map { it.toProto() })).build()
+        }
+      }
+      HarnessRequest.OpCase.DEVICE_PROPERTIES_ALL -> {
+        val props = deviceServices.deviceProperties(request.devicePropertiesAll.device.toAdblib()).all()
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder().setDevicePropertyList(DevicePropertyList.newBuilder().addAllEntries(props.map { it.toProto() })).build(),
+        )
+      }
+      HarnessRequest.OpCase.DEVICE_PROPERTIES_ALL_READONLY -> {
+        val props = deviceServices.deviceProperties(request.devicePropertiesAllReadonly.device.toAdblib()).allReadonly()
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder().setStringMap(StringMapResponse.newBuilder().putAllEntries(props)).build(),
+        )
+      }
+      HarnessRequest.OpCase.DEVICE_PROPERTIES_API -> {
+        val req = request.devicePropertiesApi
+        val dp = deviceServices.deviceProperties(req.device.toAdblib())
+        val api = if (req.hasDefaultValue()) dp.api(req.defaultValue) else dp.api()
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder().setInt32Value(Int32Response.newBuilder().setValue(api)).build(),
+        )
+      }
       HarnessRequest.OpCase.OP_NOT_SET,
       HarnessRequest.OpCase.OPEN_SESSION,
       HarnessRequest.OpCase.UPDATE_SESSION_PORT,
@@ -1133,6 +1239,38 @@ private fun ForwardSocketInfo.toProto(): ProtoForwardSocketInfo =
 
 private fun ForwardSocketList.toProto(): ProtoForwardSocketList =
   ProtoForwardSocketList.newBuilder().addAllEntries(entries.map { it.toProto() }).addAllErrors(errors.map { it.toProto() }).build()
+
+private fun ReverseSocketInfo.toProto(): ProtoReverseSocketInfo =
+  ProtoReverseSocketInfo.newBuilder()
+    .setTransportName(transportName)
+    .setRemote(remote.toQueryString())
+    .setLocal(local.toQueryString())
+    .build()
+
+private fun ReverseSocketList.toProto(): ProtoReverseSocketList =
+  ProtoReverseSocketList.newBuilder().addAllEntries(entries.map { it.toProto() }).addAllErrors(errors.map { it.toProto() }).build()
+
+private fun RootResult.toProto(): ProtoRootResult =
+  ProtoRootResult.newBuilder().setRawStatus(rawStatus).setStatus(status).setRestarting(restarting).build()
+
+private fun AppProcessEntry.toProto(): ProtoAppProcessEntry {
+  val b =
+    ProtoAppProcessEntry.newBuilder()
+      .setPid(pid)
+      .setDebuggable(debuggable)
+      .setProfileable(profileable)
+      .setInstructionSet(instructionSet.text)
+  userId?.let { b.setUserId(it) }
+  processName?.let { b.setProcessName(it) }
+  if (packageNames != null) {
+    b.setHasPackageNames(true).addAllPackageNames(packageNames)
+  }
+  waitingForDebugger?.let { b.setWaitingForDebugger(it) }
+  uid?.let { b.setUid(it) }
+  return b.build()
+}
+
+private fun DeviceProperty.toProto(): ProtoDeviceProperty = ProtoDeviceProperty.newBuilder().setName(name).setValue(value).build()
 
 private fun ProtoWaitForState.toAdblib(): WaitForState =
   when (this) {
