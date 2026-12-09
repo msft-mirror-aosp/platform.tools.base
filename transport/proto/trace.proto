@@ -257,6 +257,10 @@ message SimpleperfOptions {
   // and used by the simpleperf preprocessor to properly symbolize the trace.
   // The symbolized trace is then saved in the datastore.
   repeated string symbol_dirs = 2;
+
+  // The host paths to Proguard/R8 mapping files for this trace. This is passed
+  // in by studio and used by the simpleperf preprocessor to deobfuscate the trace.
+  repeated string proguard_mapping_files = 3;
 }
 
 // The options for a Atrace-based trace.
