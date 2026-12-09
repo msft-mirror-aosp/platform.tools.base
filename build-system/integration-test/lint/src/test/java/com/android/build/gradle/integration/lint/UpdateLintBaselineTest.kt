@@ -215,18 +215,24 @@ class UpdateLintBaselineTest {
     }
 
     // Finally, run lint with the boolean flag and without a baseline file when there is an
-    // issue, in which case the build should fail.
+    // issue, in which case the build should fail. Remove disabled issues one at a time because
+    // SetProxy.removeAll does not serialize list arguments with quoted strings.
     projectWithoutIssues.build.androidApplication(":app").reconfigure {
       android.lint {
-        error += listOf("MissingApplicationIcon", "GradleDependency")
-        disable -= listOf("MissingApplicationIcon", "GradleDependency")
+        error += "MissingApplicationIcon"
+        error += "GradleDependency"
+        disable -= "MissingApplicationIcon"
+        disable -= "GradleDependency"
       }
     }
     projectWithoutIssues.build.executor
       .with(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE, true)
       .expectFailure()
       .run("lint")
-      .assertErrorContains("MissingApplicationIcon")
+      .apply {
+        assertErrorContains("MissingApplicationIcon")
+        assertTask(":app:lintDebug").failed()
+      }
   }
 
   /** Test that android.lint.baselineOmitLineNumbers has the desired effect. */
