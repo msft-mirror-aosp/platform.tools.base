@@ -27,13 +27,20 @@ import com.google.common.truth.Truth.assertThat
 import com.google.protobuf.ByteString
 import java.io.IOException
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -41,8 +48,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -743,6 +752,187 @@ class CommandSenderTest {
       serverThread.join(5000)
       assertThat(serverThread.isAlive).isFalse()
     } finally {
+      serverSocket.close()
+    }
+  }
+
+  @Test
+  fun testConnect_immediateServerClose_doesNotFailWithNpeDuringInit(): Unit = runBlocking {
+    val serverSocket = ServerSocket(0)
+    val serverThread = thread { runCatching { serverSocket.accept().close() } }
+    try {
+      // Delay cleanupJob's dispatch while readerJob (running on Dispatchers.IO) is already running so readerJob hits EOF and enters
+      // closeInternal() while cleanupJob is being launched/started. Without CoroutineStart.LAZY, this deterministically triggers an NPE
+      // on the unassigned cleanupJob field.
+      val scopeJob = Job(coroutineContext[Job])
+      val waitTimedOut = AtomicBoolean(false)
+      val delayingDispatcher =
+        object : CoroutineDispatcher() {
+          override fun dispatch(context: CoroutineContext, block: Runnable) {
+            val currentJob = context[Job]
+            val startedSibling = scopeJob.children.firstOrNull { it != currentJob && (it.isActive || it.isCancelled) }
+            if (startedSibling != null) {
+              val finished = CountDownLatch(1)
+              startedSibling.invokeOnCompletion { finished.countDown() }
+              if (!finished.await(5, TimeUnit.SECONDS)) {
+                waitTimedOut.set(true)
+              }
+            }
+            Dispatchers.Default.dispatch(context, block)
+          }
+        }
+      val senderScope = CoroutineScope(scopeJob + delayingDispatcher)
+
+      CommandSender.connect("127.0.0.1", serverSocket.localPort, senderScope).use { sender ->
+        val cmd = Command.newBuilder().setShutdown(ShutdownCommand.getDefaultInstance()).build()
+        try {
+          sender.sendMessage(cmd)
+          fail("Expected IOException due to immediate disconnection")
+        } catch (_: IOException) {
+          // Expected: immediate EOF should close cleanly rather than crashing with NPE.
+        }
+      }
+      assertThat(waitTimedOut.get()).isFalse()
+      scopeJob.complete()
+      scopeJob.join()
+      assertThat(scopeJob.isCancelled).isFalse()
+      serverThread.join(5000)
+      assertThat(serverThread.isAlive).isFalse()
+    } finally {
+      serverSocket.close()
+    }
+  }
+
+  @Test
+  fun testConnect_alreadyCancelledScope_closesSocketAndFailsSend(): Unit = runBlocking {
+    val serverSocket = ServerSocket(0)
+    val serverSawClose = CompletableDeferred<Unit>()
+    val serverThread = thread {
+      try {
+        serverSocket.accept().use { clientSocket ->
+          runCatching { clientSocket.getInputStream().read() }
+          serverSawClose.complete(Unit)
+        }
+      } catch (e: Throwable) {
+        serverSawClose.completeExceptionally(e)
+      }
+    }
+    try {
+      val cancelledScope = CoroutineScope(Job().apply { cancel() })
+      CommandSender.connect("127.0.0.1", serverSocket.localPort, cancelledScope).use { sender ->
+        withTimeout(5.seconds) { serverSawClose.await() }
+        val cmd = Command.newBuilder().setShutdown(ShutdownCommand.getDefaultInstance()).build()
+        try {
+          sender.sendMessage(cmd)
+          fail("Expected IOException because scope is already cancelled")
+        } catch (e: IOException) {
+          assertThat(e.message).contains("CommandSender scope cancelled")
+        }
+      }
+      serverThread.join(5000)
+      assertThat(serverThread.isAlive).isFalse()
+    } finally {
+      serverSocket.close()
+    }
+  }
+
+  @Test
+  fun testParentScopeCancellation_beforeCleanupBodyRuns_closesSocketWithoutManualClose(): Unit = runBlocking {
+    val serverSocket = ServerSocket(0)
+    val connectionAccepted = CompletableDeferred<Unit>()
+    val serverSawClose = CompletableDeferred<Unit>()
+    val serverThread = thread {
+      try {
+        serverSocket.accept().use { clientSocket ->
+          connectionAccepted.complete(Unit)
+          runCatching { clientSocket.getInputStream().read() }
+          serverSawClose.complete(Unit)
+        }
+      } catch (e: Throwable) {
+        connectionAccepted.completeExceptionally(e)
+        serverSawClose.completeExceptionally(e)
+      }
+    }
+    val scopeJob = Job(coroutineContext[Job])
+    val testDispatcher = StandardTestDispatcher()
+    val senderScope = CoroutineScope(scopeJob + testDispatcher)
+    var sender: CommandSender? = null
+    try {
+      sender = CommandSender.connect("127.0.0.1", serverSocket.localPort, senderScope)
+      withTimeout(5.seconds) { connectionAccepted.await() }
+
+      // Cancel before advancing testDispatcher (so cleanupJob's body has never executed) and without calling sender.close().
+      scopeJob.cancel()
+      testDispatcher.scheduler.runCurrent()
+
+      withTimeout(5.seconds) {
+        serverSawClose.await()
+        scopeJob.join()
+      }
+      val cmd = Command.newBuilder().setShutdown(ShutdownCommand.getDefaultInstance()).build()
+      try {
+        sender.sendMessage(cmd)
+        fail("Expected IOException because parent scope was cancelled")
+      } catch (e: IOException) {
+        assertThat(e.message).contains("CommandSender scope cancelled")
+      }
+      serverThread.join(5000)
+      assertThat(serverThread.isAlive).isFalse()
+    } finally {
+      scopeJob.cancel()
+      testDispatcher.scheduler.runCurrent()
+      sender?.close()
+      serverSocket.close()
+    }
+  }
+
+  @Test
+  fun testParentScopeCancellation_readerEofBeforeCleanupCompletes_reportsScopeCancelled(): Unit = runBlocking {
+    val serverSocket = ServerSocket(0)
+    val closeServerSide = CountDownLatch(1)
+    val serverThread = thread {
+      runCatching {
+        serverSocket.accept().use { clientSocket ->
+          // Answer one initial command so runReaderLoop() is guaranteed to be inside try/finally before cancelling.
+          val request = Command.parseFrom(FramingProtocol.readMessage(clientSocket.getInputStream()))
+          val response = Response.newBuilder().setCommandId(request.commandId).setStatus(Response.Status.SUCCESS).build()
+          val agentMessage = AgentMessage.newBuilder().setResponse(response).build()
+          FramingProtocol.writeMessage(clientSocket.getOutputStream(), agentMessage.toByteArray())
+          closeServerSide.await(5, TimeUnit.SECONDS)
+        }
+      }
+    }
+    val scopeJob = Job(coroutineContext[Job])
+    val testDispatcher = StandardTestDispatcher()
+    val senderScope = CoroutineScope(scopeJob + testDispatcher)
+    var sender: CommandSender? = null
+    try {
+      sender = CommandSender.connect("127.0.0.1", serverSocket.localPort, senderScope)
+      val cmd = Command.newBuilder().setShutdown(ShutdownCommand.getDefaultInstance()).build()
+      assertThat(sender.sendMessage(cmd).status).isEqualTo(Response.Status.SUCCESS)
+
+      val readerCompleted = CompletableDeferred<Unit>()
+      scopeJob.children.forEach { child -> child.invokeOnCompletion { readerCompleted.complete(Unit) } }
+
+      // Cancel the scope without advancing testDispatcher so cleanupJob's completion handler has not fired yet,
+      // then close the server socket so readerJob (on Dispatchers.IO) exits first and closes the sender.
+      scopeJob.cancel()
+      closeServerSide.countDown()
+      withTimeout(5.seconds) { readerCompleted.await() }
+
+      try {
+        sender.sendMessage(cmd)
+        fail("Expected IOException because parent scope was cancelled")
+      } catch (e: IOException) {
+        assertThat(e.message).contains("CommandSender scope cancelled")
+      }
+      serverThread.join(5000)
+      assertThat(serverThread.isAlive).isFalse()
+    } finally {
+      closeServerSide.countDown()
+      scopeJob.cancel()
+      testDispatcher.scheduler.runCurrent()
+      sender?.close()
       serverSocket.close()
     }
   }

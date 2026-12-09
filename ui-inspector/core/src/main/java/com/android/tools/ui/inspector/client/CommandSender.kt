@@ -33,6 +33,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -93,6 +94,7 @@ private constructor(private val socket: Socket, private val scope: CoroutineScop
           s.tcpNoDelay = true
           val sender = CommandSender(s, scope, responseTimeout)
           commandSender = sender
+          sender.start()
           sender
         }
       } catch (e: Throwable) {
@@ -132,13 +134,20 @@ private constructor(private val socket: Socket, private val scope: CoroutineScop
   val events: SharedFlow<Event> = _events.asSharedFlow()
 
   /** Background job running the continuous socket message reader loop. */
-  private val readerJob: Job
+  private val readerJob: Job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) { runReaderLoop() }
   /** Background job listening for scope cancellation to clean up resources. */
-  private val cleanupJob: Job
+  private val cleanupJob: Job = scope.launch(start = CoroutineStart.LAZY) { awaitCancellation() }
 
-  init {
-    readerJob = scope.launch(Dispatchers.IO) { runReaderLoop() }
-    cleanupJob = scope.launch { awaitScopeCancellation() }
+  /**
+   * Starts background jobs after construction so neither can enter [closeInternal] before both fields are initialized. Must be called (or
+   * [close] must be called) immediately after construction so the lazy child jobs do not keep [scope] alive.
+   */
+  private fun start() {
+    // Register before starting so cancellation closes the socket even if cleanupJob is cancelled before its body runs.
+    // This handler may run synchronously on the cancelling thread, so closeInternal() must remain non-blocking.
+    cleanupJob.invokeOnCompletion { cause -> closeInternal(IOException("CommandSender scope cancelled", cause)) }
+    readerJob.start()
+    cleanupJob.start()
   }
 
   /** Continuous loop reading messages from the socket and dispatching them to pending commands or the events flow. */
@@ -173,24 +182,13 @@ private constructor(private val socket: Socket, private val scope: CoroutineScop
           when (e) {
             is InspectorCrashException -> e
             is CancellationException -> IOException("CommandSender scope cancelled", e)
-            else -> IOException("Connection lost", e)
+            else -> disconnectException("Connection lost", e)
           }
         closeInternal(exception)
       }
       if (e is CancellationException) throw e
     } finally {
-      closeInternal(IOException("Connection closed"))
-    }
-  }
-
-  /** Listens to parent scope cancellation to close the connection and free resources. */
-  private suspend fun awaitScopeCancellation() {
-    try {
-      awaitCancellation()
-    } catch (cause: CancellationException) {
-      val disconnectException = IOException("CommandSender scope cancelled", cause)
-      closeInternal(disconnectException)
-      throw cause
+      closeInternal(disconnectException("Connection closed"))
     }
   }
 
@@ -263,14 +261,15 @@ private constructor(private val socket: Socket, private val scope: CoroutineScop
     }
 
   override fun close() {
-    val disconnectException =
-      if (scope.isActive) {
-        IOException("CommandSender closed")
-      } else {
-        IOException("CommandSender scope cancelled")
-      }
-    closeInternal(disconnectException)
+    closeInternal(disconnectException("CommandSender closed"))
   }
+
+  private fun disconnectException(defaultMessage: String, cause: Throwable? = null): IOException =
+    if (scope.coroutineContext[Job]?.isCancelled == true) {
+      IOException("CommandSender scope cancelled", cause)
+    } else {
+      IOException(defaultMessage, cause)
+    }
 
   /**
    * Closes all resources, cancels background jobs, and fails any pending commands.
