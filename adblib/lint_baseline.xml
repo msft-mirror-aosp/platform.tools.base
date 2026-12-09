@@ -7,7 +7,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="194"
             column="9"/>
     </issue>
@@ -18,7 +18,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="230"
             column="9"/>
     </issue>
@@ -29,7 +29,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="241"
             column="9"/>
     </issue>
@@ -40,7 +40,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="245"
             column="9"/>
     </issue>
@@ -51,7 +51,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="249"
             column="9"/>
     </issue>
@@ -62,7 +62,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="258"
             column="9"/>
     </issue>
@@ -73,7 +73,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="262"
             column="9"/>
     </issue>
@@ -84,7 +84,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="266"
             column="9"/>
     </issue>
@@ -95,7 +95,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="270"
             column="9"/>
     </issue>
@@ -106,7 +106,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="274"
             column="9"/>
     </issue>
@@ -117,7 +117,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="278"
             column="9"/>
     </issue>
@@ -128,7 +128,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="282"
             column="9"/>
     </issue>
@@ -139,7 +139,7 @@
         errorLine1="        TODO(&quot;Not yet implemented&quot;)"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/testing/FakeAdbDeviceServices.kt"
+            file="src/kt/com/android/adblib/testing/FakeAdbDeviceServices.kt"
             line="286"
             column="9"/>
     </issue>

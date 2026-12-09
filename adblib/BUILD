@@ -7,7 +7,7 @@ load("//tools/base/common:version.bzl", "BUILD_VERSION")
 # managed by go/iml_to_build
 iml_module(
     name = "studio.android.sdktools.adblib",
-    srcs = ["src"],
+    srcs = ["src/kt"],
     iml_files = ["android.sdktools.adblib.iml"],
     lint_baseline = "lint_baseline.xml",
     visibility = ["//visibility:public"],
@@ -42,7 +42,7 @@ iml_module(
 maven_library(
     name = "adblib",
     srcs = glob([
-        "src/**/*.kt",
+        "src/kt/**/*.kt",
     ]),
     bundled_deps = [
         # See rule at end of this file
@@ -116,8 +116,8 @@ kotlin_test(
 kotlin_library(
     name = "adblib.test.fixtures",
     srcs = glob([
-        "src/com/android/adblib/testing/**/*.kt",
-        "src/com/android/adblib/testingutils/**/*.kt",
+        "src/kt/com/android/adblib/testing/**/*.kt",
+        "src/kt/com/android/adblib/testingutils/**/*.kt",
     ]),
     friends = [":adblib"],
     lint_baseline = "lint_baseline_adblib.xml",

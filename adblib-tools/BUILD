@@ -7,7 +7,7 @@ load("//tools/base/common:version.bzl", "BUILD_VERSION")
 # managed by go/iml_to_build
 iml_module(
     name = "studio.android.sdktools.adblib.tools",
-    srcs = ["src"],
+    srcs = ["src/kt"],
     iml_files = ["android.sdktools.adblib.tools.iml"],
     lint_baseline = "lint_baseline.xml",
     visibility = ["//visibility:public"],
@@ -47,11 +47,11 @@ iml_module(
 maven_library(
     name = "adblib.tools",
     srcs = glob([
-        "src/com/android/adblib/tools/*.kt",
-        "src/com/android/adblib/tools/aiglasses/*.kt",
-        "src/com/android/adblib/tools/debugging/**/*.kt",
-        "src/com/android/adblib/tools/impl/**/*.kt",
-        "src/com/android/adblib/tools/tcpserver/**/*.kt",
+        "src/kt/com/android/adblib/tools/*.kt",
+        "src/kt/com/android/adblib/tools/aiglasses/*.kt",
+        "src/kt/com/android/adblib/tools/debugging/**/*.kt",
+        "src/kt/com/android/adblib/tools/impl/**/*.kt",
+        "src/kt/com/android/adblib/tools/tcpserver/**/*.kt",
     ]),
     bundled_deps = [
         # See rule at end of this file
@@ -79,7 +79,7 @@ maven_library(
 kotlin_library(
     name = "adblib.tools.cli",
     srcs = glob([
-        "src/com/android/adblib/tools/cli/*.kt",
+        "src/kt/com/android/adblib/tools/cli/*.kt",
     ]),
     friends = [
         ":adblib.tools",

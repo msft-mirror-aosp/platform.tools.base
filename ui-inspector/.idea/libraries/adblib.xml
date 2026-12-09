@@ -6,7 +6,7 @@
     </CLASSES>
     <JAVADOC />
     <SOURCES>
-      <root url="file://$PROJECT_DIR$/../adblib/src" />
+      <root url="file://$PROJECT_DIR$/../adblib/src/kt" />
     </SOURCES>
   </library>
 </component>

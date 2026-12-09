@@ -7,7 +7,7 @@
         errorLine1="        return deviceService.shell (device, cmd, TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMCmd.kt"
+            file="src/kt/com/android/adblib/tools/PMCmd.kt"
             line="31"
             column="16"/>
     </issue>
@@ -18,7 +18,7 @@
         errorLine1="        return deviceService.exec(device, cmd, TextShellCollector(), apk, shutdownOutput = false)"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMCmd.kt"
+            file="src/kt/com/android/adblib/tools/PMCmd.kt"
             line="36"
             column="16"/>
     </issue>
@@ -29,7 +29,7 @@
         errorLine1="        return deviceService.shell(device, cmd, TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMCmd.kt"
+            file="src/kt/com/android/adblib/tools/PMCmd.kt"
             line="41"
             column="16"/>
     </issue>
@@ -40,7 +40,7 @@
         errorLine1="        return deviceService.shell(device, cmd, TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMCmd.kt"
+            file="src/kt/com/android/adblib/tools/PMCmd.kt"
             line="46"
             column="16"/>
     </issue>
@@ -51,7 +51,7 @@
         errorLine1="        return deviceService.shell(device, parameters.joinToString(&quot; &quot;), TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMLegacy.kt"
+            file="src/kt/com/android/adblib/tools/PMLegacy.kt"
             line="56"
             column="16"/>
     </issue>
@@ -62,7 +62,7 @@
         errorLine1="        deviceService.shell(device, &quot;rm -f $INSTALL_APK_STAGING&quot;, TextShellCollector()).first()"
         errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMLegacy.kt"
+            file="src/kt/com/android/adblib/tools/PMLegacy.kt"
             line="78"
             column="9"/>
     </issue>
@@ -73,7 +73,7 @@
         errorLine1="        return deviceService.shell(device, cmd, TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMPm.kt"
+            file="src/kt/com/android/adblib/tools/PMPm.kt"
             line="31"
             column="16"/>
     </issue>
@@ -84,7 +84,7 @@
         errorLine1="        return deviceService.exec(device, cmd, TextShellCollector(), apk, shutdownOutput = false)"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMPm.kt"
+            file="src/kt/com/android/adblib/tools/PMPm.kt"
             line="36"
             column="16"/>
     </issue>
@@ -95,7 +95,7 @@
         errorLine1="        return deviceService.shell(device, cmd, TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMPm.kt"
+            file="src/kt/com/android/adblib/tools/PMPm.kt"
             line="41"
             column="16"/>
     </issue>
@@ -106,7 +106,7 @@
         errorLine1="        return deviceService.shell(device, cmd, TextShellCollector())"
         errorLine2="               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/com/android/adblib/tools/PMPm.kt"
+            file="src/kt/com/android/adblib/tools/PMPm.kt"
             line="46"
             column="16"/>
     </issue>
