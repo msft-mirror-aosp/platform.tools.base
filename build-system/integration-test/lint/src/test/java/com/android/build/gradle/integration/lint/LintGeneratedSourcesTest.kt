@@ -19,12 +19,20 @@ package com.android.build.gradle.integration.lint
 import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.fixture.app.MinimalSubProject
 import com.android.build.gradle.integration.common.utils.TestFileUtils
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject.assertThat
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /** Integration test running lint on generated sources */
-class LintGeneratedSourcesTest {
+@RunWith(Parameterized::class)
+class LintGeneratedSourcesTest(private val aggregateReports: Boolean) {
+
+  companion object {
+    @Parameterized.Parameters(name = "aggregateReports={0}") @JvmStatic fun params() = listOf(true, false)
+  }
 
   @get:Rule
   val project: GradleTestProject =
@@ -68,20 +76,29 @@ class LintGeneratedSourcesTest {
   /** Test that changes to generated sources cause the lint tasks to re-run as expected. */
   @Test
   fun testNotUpToDate() {
-    project.executor().run("clean", "lintRelease").apply {
-      assertTask(":lintReportRelease").didWork()
+    val executor = executor()
+    val tasks = lintTasks("Release", aggregateReports)
+    val reportTasks = lintReportTasks("Release", aggregateReports)
+    executor.run(listOf("clean") + tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":lintAnalyzeRelease").didWork()
     }
-    val lintReport = project.file("lint-results.txt")
-    assertThat(lintReport).exists()
-    assertThat(lintReport).contains("StopShip")
+    val lintReports = lintTextReportPaths("Release", aggregateReports, "lint-results.txt").map { project.file(it) }
+    lintReports.forEach {
+      assertThat(it).exists()
+      assertThat(it).contains("StopShip")
+    }
 
     TestFileUtils.searchAndReplace(project.buildFile, "STOPSHIP", "comment")
-    project.executor().run("lintRelease").apply {
-      assertTask(":lintReportRelease").didWork()
+    executor.run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":lintAnalyzeRelease").didWork()
     }
-    assertThat(lintReport).exists()
-    assertThat(lintReport).doesNotContain("StopShip")
+    lintReports.forEach {
+      assertThat(it).exists()
+      assertThat(it).doesNotContain("StopShip")
+    }
   }
+
+  private fun executor() = project.executor().with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
 }

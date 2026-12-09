@@ -17,12 +17,20 @@
 package com.android.build.gradle.integration.lint
 
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
+import com.android.build.gradle.options.BooleanOption
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /** Integration test for disabling lint on a variant. */
-class LintDisableVariantTest {
+@RunWith(Parameterized::class)
+class LintDisableVariantTest(private val aggregateReports: Boolean) {
+
+  companion object {
+    @Parameterized.Parameters(name = "aggregateReports={0}") @JvmStatic fun params() = listOf(true, false)
+  }
 
   @get:Rule val rule = GradleRule.configure().from { androidApplication(":app") { android { namespace = "com.example.app" } } }
 
@@ -41,11 +49,21 @@ class LintDisableVariantTest {
       )
     }
 
-    val result = rule.build.executor.run(":app:lintRelease")
-    assertThat(result.tasks).contains(":app:lintReportRelease")
+    val result = executor().run(":app:lintRelease")
+    assertThat(result.tasks).contains(lintLocalReportTask("Release", aggregateReports, ":app"))
 
-    val resultDebug = rule.build.executor.expectFailure().run(":app:lintDebug")
+    val resultDebug = executor().expectFailure().run(":app:lintDebug")
     resultDebug.assertErrorContains("task 'lintDebug' not found in project ':app'")
+
+    if (aggregateReports) {
+      executor().run(":app:lintAggregatedRelease").apply {
+        assertThat(tasks).contains(lintAggregatedReportTask("Release", ":app"))
+      }
+      executor()
+        .expectFailure()
+        .run(":app:lintAggregatedDebug")
+        .assertErrorContains("task 'lintAggregatedDebug' not found in project ':app'")
+    }
   }
 
   @Test
@@ -72,9 +90,9 @@ class LintDisableVariantTest {
     }
 
     // "lint" should now depend on "lintRelease" instead of "lintDebug" because "debug" is disabled for lint
-    val result = rule.build.executor.run(":app:lint")
-    assertThat(result.tasks).contains(":app:lintReportRelease")
-    assertThat(result.tasks).doesNotContain(":app:lintReportDebug")
+    val result = executor().run(":app:lint")
+    assertThat(result.tasks).containsAtLeastElementsIn(lintReportTasks("Release", aggregateReports, ":app"))
+    assertThat(result.tasks).containsNoneIn(allLintTasks("Debug"))
   }
 
   @Test
@@ -93,8 +111,19 @@ class LintDisableVariantTest {
     }
 
     // "lint" should have no variant-specific lint dependencies
-    val result = rule.build.executor.run(":app:lint")
-    assertThat(result.tasks).doesNotContain(":app:lintReportDebug")
-    assertThat(result.tasks).doesNotContain(":app:lintReportRelease")
+    val result = executor().run(":app:lint")
+    assertThat(result.tasks).containsNoneIn(allLintTasks("Debug") + allLintTasks("Release"))
   }
+
+  private fun executor() = rule.build.executor.with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
+
+  /**
+   * Returns every user-facing lint task and lint report task that could be registered for [variant], whether or not lint report aggregation
+   * is enabled, so that `containsNoneIn` checks can't pass just because the wrong task name was checked.
+   */
+  private fun allLintTasks(variant: String): List<String> =
+    (lintTasks(variant, aggregateReports = true, ":app") +
+        lintReportTasks(variant, aggregateReports = true, ":app") +
+        lintReportTasks(variant, aggregateReports = false, ":app"))
+      .distinct()
 }

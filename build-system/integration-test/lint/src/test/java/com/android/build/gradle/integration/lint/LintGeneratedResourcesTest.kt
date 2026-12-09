@@ -22,6 +22,7 @@ import com.android.build.api.variant.HasAndroidTest
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.plugins.GenericCallback
 import com.android.build.gradle.integration.common.utils.TestFileUtils
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject.assertThat
 import java.io.File
 import org.gradle.api.DefaultTask
@@ -63,28 +64,38 @@ class LintGeneratedResourcesTest {
   }
 
   /** Test that changes to generated resources cause the lint tasks to re-run as expected. */
-  @Test
-  fun testNotUpToDate() {
-    val executor = rule.build.executor
-    executor.run("clean", ":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+  @Test fun testNotUpToDate() = testNotUpToDate(aggregateReports = false)
+
+  /** Like [testNotUpToDate], but also checks the aggregated report task and report. */
+  @Test fun testNotUpToDateWithReportAggregation() = testNotUpToDate(aggregateReports = true)
+
+  private fun testNotUpToDate(aggregateReports: Boolean) {
+    val executor = rule.build.executor.with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
+    val tasks = lintTasks("Debug", aggregateReports, ":app")
+    val reportTasks = lintReportTasks("Debug", aggregateReports, ":app")
+    executor.run(listOf("clean") + tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").didWork()
     }
     val appProject = rule.build.androidApplication()
-    val lintReport = appProject.resolve("lint-results.txt")
-    assertThat(lintReport).exists()
-    assertThat(lintReport).doesNotContain("generated.xml:3: Error: Found byte-order-mark in the middle of a file [ByteOrderMark]")
+    val lintReports = lintTextReportPaths("Debug", aggregateReports, "lint-results.txt").map { appProject.resolve(it) }
+    lintReports.forEach {
+      assertThat(it).exists()
+      assertThat(it).doesNotContain("generated.xml:3: Error: Found byte-order-mark in the middle of a file [ByteOrderMark]")
+    }
 
     // Add a byteOrderMark to the generated resources
     val byteOrderMark = "\ufeff"
     TestFileUtils.searchAndReplace(appProject.resolve("res-template.xml").toFile(), "xml comment", byteOrderMark)
 
-    executor.run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    executor.run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").didWork()
     }
-    assertThat(lintReport).exists()
-    assertThat(lintReport).contains("generated.xml:3: Error: Found byte-order-mark in the middle of a file [ByteOrderMark]")
+    lintReports.forEach {
+      assertThat(it).exists()
+      assertThat(it).contains("generated.xml:3: Error: Found byte-order-mark in the middle of a file [ByteOrderMark]")
+    }
   }
 
   /** Regression test for b/337776938 */
