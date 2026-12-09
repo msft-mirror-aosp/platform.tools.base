@@ -26,8 +26,8 @@ downloaded_sdk = [
 ]
 
 sdk_jvm_flags = [
-    "-Dsdk.repo.emulator.zip=$(location @emulator_zip//file)",
-    "-Dsdk.repo.sysimage.files=\"$(locations //prebuilts/studio/sdk:system_image_android-33_aosp_atd)\"",
+    "-Dsdk.repo.emulator.zip=$(rootpath @emulator_zip//file)",
+    "-Dsdk.repo.sysimage.files=\"$(rootpaths //prebuilts/studio/sdk:system_image_android-33_aosp_atd)\"",
     "-Dsdk.repo.sysimage.remotePackage=\"system-images;android-33;aosp_atd;x86_64\"",
     "-Dsdk.repo.sysimage.displayName=\"AOSP ATD Intel x86_64 Atom System Image \"",
     "-Dsdk.repo.sysimage.apiLevel=33",
@@ -43,6 +43,7 @@ TEST_DEPS = [
     "//tools/base/build-system/integration-test/framework",
     "//tools/base/common:tools.common",
     "//tools/base/testutils:tools.testutils",
+    "@maven//:com.google.code.gson.gson",
     "@maven//:com.google.truth.truth",
     "@maven//:junit.junit",
     "@maven//:org.jetbrains.kotlin.kotlin-test",
@@ -191,9 +192,8 @@ filegroup(
         [
             "src/test/java/**/*.java",
             "src/test/java/**/*.kt",
-            "BUILD.bazel",
         ],
-    ),
+    ) + ["BUILD.bazel"],
     visibility = ["//visibility:private"],
 )
 

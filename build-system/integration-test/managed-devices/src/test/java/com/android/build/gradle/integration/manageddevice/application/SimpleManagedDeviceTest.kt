@@ -13,6 +13,7 @@ import com.android.build.gradle.options.IntegerOption
 import com.android.testutils.truth.PathSubject.assertThat
 import com.android.utils.FileUtils
 import com.google.common.truth.Truth
+import com.google.gson.Gson
 import java.io.File
 import kotlin.io.path.pathString
 import org.gradle.api.Project
@@ -358,27 +359,72 @@ class SimpleManagedDeviceTest(val runWithBuiltInPlatform: Boolean) {
     assertThat(File(coverageReportDir, "index.html")).exists()
     val reportDataJs = File(coverageReportDir, "data/report-data.js")
     assertThat(reportDataJs).exists()
-    val reportDataContent = reportDataJs.readText()
-    Truth.assertThat(reportDataContent).contains("const fullReport = ")
-    Truth.assertThat(reportDataContent).contains("\"name\":\"androidTest\"")
-    Truth.assertThat(reportDataContent).contains("\"name\":\"Aggregated\"")
-    Truth.assertThat(reportDataContent).contains("\"name\":\"ManagedDeviceCoverageSample\"")
-
-    val sourceReportFile =
-      File(coverageReportDir, "sourcefiles/app/src/main/java/com.example.android.kotlin/ManagedDeviceCoverageSample.kt.json.js")
-    assertThat(sourceReportFile).exists()
-    val sourceReportContent = sourceReportFile.readText()
-    Truth.assertThat(sourceReportContent).contains("fun coveredMethod(): Int")
-    val coveredMethodSlice = sourceReportContent.substringAfter("fun coveredMethod(): Int")
+    val gson = Gson()
+    val report = gson.fromJson(reportDataJs.readText().removePrefix("const fullReport = ").removeSuffix(";"), CoverageReport::class.java)
+    Truth.assertThat(report.modules.map { it.name }).containsExactly(":app")
+    val appModule = report.modules.single()
+    Truth.assertThat(appModule.testSuiteCoverages.map { it.name }).containsExactly("androidTest", "Aggregated")
     for (suiteName in listOf("androidTest", "Aggregated")) {
-      val match =
-        Regex("\"testSuiteName\":\"$suiteName\"[^\\[]*?\"instruction\":\\{[^}]*\"covered\":(\\d+)[^}]*\"total\":(\\d+)")
-          .find(coveredMethodSlice)
-      Truth.assertWithMessage("Expected $suiteName instruction coverage for coveredMethod in $sourceReportFile").that(match).isNotNull()
-      val covered = match!!.groupValues[1].toInt()
-      val total = match.groupValues[2].toInt()
-      Truth.assertThat(covered).isGreaterThan(0)
-      Truth.assertThat(covered).isEqualTo(total)
+      val suiteVariant = appModule.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single { it.name == "debug" }
+      Truth.assertThat(suiteVariant.instruction.covered).isGreaterThan(0)
+    }
+
+    val sampleClass =
+      appModule.packages.single { it.name == "com.example.android.kotlin" }.classes.single { it.name == "ManagedDeviceCoverageSample" }
+    Truth.assertThat(sampleClass.methods.map { it.name }).contains("coveredMethod()I")
+    for (suiteName in listOf("androidTest", "Aggregated")) {
+      val classVariant = sampleClass.testSuiteCoverages.single { it.name == suiteName }.variantCoverages.single { it.name == "debug" }
+      Truth.assertThat(classVariant.instruction.covered).isGreaterThan(0)
+      Truth.assertThat(classVariant.instruction.covered).isEqualTo(classVariant.instruction.total)
+    }
+
+    val expectedSourcePath = "app/src/main/java/com.example.android.kotlin/ManagedDeviceCoverageSample.kt"
+    Truth.assertThat(sampleClass.variantSourceFilePaths.filter { it.variantName == "debug" }.map { it.path }.distinct())
+      .containsExactly(expectedSourcePath)
+    val sourceReportFile = File(coverageReportDir, "sourcefiles/$expectedSourcePath.json.js")
+    assertThat(sourceReportFile).exists()
+    val sourceReport = gson.fromJson(sourceReportFile.readText().substringAfter("] = ").removeSuffix(";"), SourceFileReport::class.java)
+    val coveredMethodLine = sourceReport.linesCoverages.single { "fun coveredMethod(): Int" in it.lineText }
+    val debugLineDetails = coveredMethodLine.variantCoverageDetails.single { it.variantName == "debug" }
+    for (suiteName in listOf("androidTest", "Aggregated")) {
+      val lineCoverage = debugLineDetails.testSuiteCoverages.single { it.testSuiteName == suiteName }.variantCoverage.instruction
+      Truth.assertThat(lineCoverage.covered).isGreaterThan(0)
+      Truth.assertThat(lineCoverage.covered).isEqualTo(lineCoverage.total)
     }
   }
+
+  private data class CoverageReport(val modules: List<CoverageModuleReport>)
+
+  private data class CoverageModuleReport(
+    val name: String,
+    val testSuiteCoverages: List<CoverageSuiteReport>,
+    val packages: List<CoveragePackageReport>,
+  )
+
+  private data class CoveragePackageReport(val name: String, val classes: List<CoverageClassReport>)
+
+  private data class CoverageClassReport(
+    val name: String,
+    val methods: List<CoverageMethodReport>,
+    val variantSourceFilePaths: List<CoverageVariantSourceFilePath>,
+    val testSuiteCoverages: List<CoverageSuiteReport>,
+  )
+
+  private data class CoverageMethodReport(val name: String)
+
+  private data class CoverageVariantSourceFilePath(val variantName: String, val path: String)
+
+  private data class CoverageSuiteReport(val name: String, val variantCoverages: List<CoverageVariantReport>)
+
+  private data class CoverageVariantReport(val name: String, val instruction: CoverageCounter)
+
+  private data class CoverageCounter(val covered: Int, val total: Int)
+
+  private data class SourceFileReport(val linesCoverages: List<SourceLineCoverage>)
+
+  private data class SourceLineCoverage(val lineText: String, val variantCoverageDetails: List<SourceVariantCoverageDetails>)
+
+  private data class SourceVariantCoverageDetails(val variantName: String, val testSuiteCoverages: List<SourceLineTestSuiteCoverage>)
+
+  private data class SourceLineTestSuiteCoverage(val testSuiteName: String, val variantCoverage: CoverageVariantReport)
 }

@@ -263,11 +263,14 @@ class CodeCoverageCollectionTest {
     build.executor.run(":app:testAllSuites")
 
     val appBuildDir = build.androidApplication(":app").buildDir.toFile()
-    val reportDataJs = FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report", "data", "report-data.js")
+    val coverageReportDir = FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report")
+    val reportDataJs = File(coverageReportDir, "data/report-data.js")
     PathSubject.assertThat(reportDataJs).exists()
 
     val report = parseCoverageReportJs(reportDataJs)
     Truth.assertThat(report.modules.map { it.name }).containsExactly(":app")
+    Truth.assertThat(report.modules.single().testSuiteCoverages.map { it.name })
+      .containsExactly("Aggregated", "UnitTest", CONNECTED_TEST_TEST_SUITE_NAME)
     verifySuiteCoverage(
       report = report,
       modulePath = ":app",
@@ -298,6 +301,24 @@ class CodeCoverageCollectionTest {
       branchCovered = APP_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
       branchTotal = APP_TOTAL_BRANCH,
     )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":app",
+      packageName = "com.example.app",
+      className = "AppKotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "app/src/main/java/com.example.app/AppKotlinClass.kt",
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":app",
+      packageName = "com.example.app",
+      className = "AppJavaClass",
+      variantName = "debug",
+      expectedSourcePath = "app/src/main/java/com.example.app/AppJavaClass.java",
+    )
   }
 
   @Test
@@ -321,11 +342,15 @@ class CodeCoverageCollectionTest {
     build.executor.run(":app:testAllSuitesWithDependencies")
 
     val appBuildDir = build.androidApplication(":app").buildDir.toFile()
-    val reportDataJs = FileUtils.join(appBuildDir, "reports", "testAllSuitesWithDependencies", "coverage-report", "data", "report-data.js")
+    val coverageReportDir = FileUtils.join(appBuildDir, "reports", "testAllSuitesWithDependencies", "coverage-report")
+    val reportDataJs = File(coverageReportDir, "data/report-data.js")
     PathSubject.assertThat(reportDataJs).exists()
 
     val report = parseCoverageReportJs(reportDataJs)
-    Truth.assertThat(report.modules.map { it.name }).containsAtLeast(":app", ":lib")
+    Truth.assertThat(report.modules.map { it.name }).containsExactly(":app", ":lib", ":lib2")
+    for (module in report.modules) {
+      Truth.assertThat(module.testSuiteCoverages.map { it.name }).containsExactly("Aggregated", "UnitTest", CONNECTED_TEST_TEST_SUITE_NAME)
+    }
 
     verifySuiteCoverage(
       report = report,
@@ -340,6 +365,16 @@ class CodeCoverageCollectionTest {
     verifySuiteCoverage(
       report = report,
       modulePath = ":lib",
+      testSuiteName = "Aggregated",
+      variantName = "debug",
+      instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
+      instructionTotal = LIB_TOTAL_INSTRUCTION,
+      branchCovered = LIB_EXPECTED_COVERED_BRANCH_AGGREGATED,
+      branchTotal = LIB_TOTAL_BRANCH,
+    )
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib2",
       testSuiteName = "Aggregated",
       variantName = "debug",
       instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_AGGREGATED,
@@ -387,6 +422,53 @@ class CodeCoverageCollectionTest {
       branchCovered = LIB_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
       branchTotal = LIB_TOTAL_BRANCH,
     )
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib2",
+      testSuiteName = "UnitTest",
+      variantName = "debug",
+      instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_UNIT_TEST,
+      instructionTotal = LIB_TOTAL_INSTRUCTION,
+      branchCovered = LIB_EXPECTED_COVERED_BRANCH_UNIT_TEST,
+      branchTotal = LIB_TOTAL_BRANCH,
+    )
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib2",
+      testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      variantName = "debug",
+      instructionCovered = LIB_EXPECTED_COVERED_INSTRUCTION_ANDROID_TEST,
+      instructionTotal = LIB_TOTAL_INSTRUCTION,
+      branchCovered = LIB_EXPECTED_COVERED_BRANCH_ANDROID_TEST,
+      branchTotal = LIB_TOTAL_BRANCH,
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":app",
+      packageName = "com.example.app",
+      className = "AppKotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "app/src/main/java/com.example.app/AppKotlinClass.kt",
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":lib",
+      packageName = "com.example.lib",
+      className = "LibKotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "lib/src/main/java/com.example.lib/LibKotlinClass.kt",
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":lib2",
+      packageName = "com.example.lib2",
+      className = "Lib2KotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "lib2/src/main/java/com.example.lib2/Lib2KotlinClass.kt",
+    )
   }
 
   @Test
@@ -411,6 +493,8 @@ class CodeCoverageCollectionTest {
 
     val report = parseCoverageReportJs(reportDataJs)
     Truth.assertThat(report.modules.map { it.name }).containsExactly(":lib2")
+    Truth.assertThat(report.modules.single().testSuiteCoverages.map { it.name })
+      .containsExactly("Aggregated", "UnitTest", CONNECTED_TEST_TEST_SUITE_NAME)
   }
 
   @Test
@@ -484,9 +568,35 @@ class CodeCoverageCollectionTest {
     Truth.assertThat(variant.branch.total).isEqualTo(branchTotal)
   }
 
+  private fun verifySourceFile(
+    coverageReportDir: File,
+    report: CoverageReport,
+    modulePath: String,
+    packageName: String,
+    className: String,
+    variantName: String,
+    expectedSourcePath: String,
+  ) {
+    val module = report.modules.single { it.name == modulePath }
+    val clazz = module.packages.single { it.name == packageName }.classes.single { it.name == className }
+    val resolvedPaths = clazz.variantSourceFilePaths.filter { it.variantName == variantName }.map { it.path }.distinct()
+    Truth.assertThat(resolvedPaths).containsExactly(expectedSourcePath)
+    PathSubject.assertThat(File(coverageReportDir, "sourcefiles/$expectedSourcePath.json.js")).exists()
+  }
+
   data class CoverageReport(val name: String, val modules: List<CoverageModuleReport>)
 
-  data class CoverageModuleReport(val name: String, val testSuiteCoverages: List<CoverageSuiteReport>)
+  data class CoverageModuleReport(
+    val name: String,
+    val testSuiteCoverages: List<CoverageSuiteReport>,
+    val packages: List<CoveragePackageReport>,
+  )
+
+  data class CoveragePackageReport(val name: String, val classes: List<CoverageClassReport>)
+
+  data class CoverageClassReport(val name: String, val variantSourceFilePaths: List<CoverageVariantSourceFilePath>)
+
+  data class CoverageVariantSourceFilePath(val variantName: String, val path: String)
 
   data class CoverageSuiteReport(val name: String, val variantCoverages: List<CoverageVariantReport>)
 

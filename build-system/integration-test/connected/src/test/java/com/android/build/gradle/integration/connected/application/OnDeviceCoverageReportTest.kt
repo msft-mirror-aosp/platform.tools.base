@@ -449,6 +449,17 @@ class OnDeviceCoverageReportTest(val runWithBuiltInPlatform: Boolean) {
     val reportLines = sourceFileReport(":app", "testAllSuites", appReport, "AppKotlinClass").linesCoverages
     assertThat(reportLines.single { "return n1+n2" in it.lineText }.coveredInstructions(DEVICE_SUITE)).isGreaterThan(0)
     assertThat(reportLines.single { "return n1-n2" in it.lineText }.coveredInstructions(DEVICE_SUITE)).isGreaterThan(0)
+    // The counters of the class are those of its lines, as in the report of a single run that takes both branches.
+    val lineInstructions =
+      reportLines
+        .flatMap { it.variantCoverageDetails }
+        .filter { it.variantName == "debug" }
+        .flatMap { it.testSuiteCoverages }
+        .filter { it.testSuiteName == DEVICE_SUITE }
+        .fold(CoverageInfo(0, 0)) { acc, suite ->
+          CoverageInfo(acc.covered + suite.variantCoverage.instruction.covered, acc.total + suite.variantCoverage.instruction.total)
+        }
+    assertThat(suiteInstructions).isEqualTo(lineInstructions)
   }
 
   /** Runs the test of a different branch of `AppKotlinClass.calculate()` on each of the targets `t1` and `t2` of the device suite. */

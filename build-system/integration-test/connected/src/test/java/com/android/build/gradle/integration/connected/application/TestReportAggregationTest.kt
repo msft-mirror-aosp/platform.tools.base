@@ -416,11 +416,14 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
     build.executor.run(":app:testAllSuites")
 
     val appBuildDir = build.androidApplication(":app").buildDir.toFile()
-    val reportDataJs = FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report", "data", "report-data.js")
+    val coverageReportDir = FileUtils.join(appBuildDir, "reports", "testAllSuites", "coverage-report")
+    val reportDataJs = File(coverageReportDir, "data/report-data.js")
     assertThat(reportDataJs).exists()
 
     val report = parseCoverageReportJs(reportDataJs)
     assertThat(report.modules.map { it.name }).containsExactly(":app")
+    assertThat(report.modules.single().testSuiteCoverages.map { it.name })
+      .containsExactly("Aggregated", "UnitTest", CONNECTED_TEST_TEST_SUITE_NAME)
     verifySuiteCoverage(
       report = report,
       modulePath = ":app",
@@ -451,6 +454,24 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
       branchCovered = 0,
       branchTotal = 4,
     )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":app",
+      packageName = "com.example.app",
+      className = "AppKotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "app/src/main/java/com.example.app/AppKotlinClass.kt",
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":app",
+      packageName = "com.example.app",
+      className = "AppJavaClass",
+      variantName = "debug",
+      expectedSourcePath = "app/src/main/java/com.example.app/AppJavaClass.java",
+    )
   }
 
   @Test
@@ -459,11 +480,15 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
     build.executor.run(":app:testAllSuitesWithDependencies")
 
     val appBuildDir = build.androidApplication(":app").buildDir.toFile()
-    val reportDataJs = FileUtils.join(appBuildDir, "reports", "testAllSuitesWithDependencies", "coverage-report", "data", "report-data.js")
+    val coverageReportDir = FileUtils.join(appBuildDir, "reports", "testAllSuitesWithDependencies", "coverage-report")
+    val reportDataJs = File(coverageReportDir, "data/report-data.js")
     assertThat(reportDataJs).exists()
 
     val report = parseCoverageReportJs(reportDataJs)
-    assertThat(report.modules.map { it.name }).containsAtLeast(":app", ":lib")
+    assertThat(report.modules.map { it.name }).containsExactly(":app", ":lib", ":lib2")
+    for (module in report.modules) {
+      assertThat(module.testSuiteCoverages.map { it.name }).containsExactly("Aggregated", "UnitTest", CONNECTED_TEST_TEST_SUITE_NAME)
+    }
 
     verifySuiteCoverage(
       report = report,
@@ -478,6 +503,16 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
     verifySuiteCoverage(
       report = report,
       modulePath = ":lib",
+      testSuiteName = "Aggregated",
+      variantName = "debug",
+      instructionCovered = 37, // 32 (unit test) + 5 (android test)
+      instructionTotal = 42,
+      branchCovered = 3, // 3 (unit test) + 0 (android test)
+      branchTotal = 4,
+    )
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib2",
       testSuiteName = "Aggregated",
       variantName = "debug",
       instructionCovered = 37, // 32 (unit test) + 5 (android test)
@@ -525,6 +560,53 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
       branchCovered = 0,
       branchTotal = 4,
     )
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib2",
+      testSuiteName = "UnitTest",
+      variantName = "debug",
+      instructionCovered = 32,
+      instructionTotal = 42,
+      branchCovered = 3,
+      branchTotal = 4,
+    )
+    verifySuiteCoverage(
+      report = report,
+      modulePath = ":lib2",
+      testSuiteName = CONNECTED_TEST_TEST_SUITE_NAME,
+      variantName = "debug",
+      instructionCovered = 5,
+      instructionTotal = 42,
+      branchCovered = 0,
+      branchTotal = 4,
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":app",
+      packageName = "com.example.app",
+      className = "AppKotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "app/src/main/java/com.example.app/AppKotlinClass.kt",
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":lib",
+      packageName = "com.example.lib",
+      className = "LibKotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "lib/src/main/java/com.example.lib/LibKotlinClass.kt",
+    )
+    verifySourceFile(
+      coverageReportDir = coverageReportDir,
+      report = report,
+      modulePath = ":lib2",
+      packageName = "com.example.lib2",
+      className = "Lib2KotlinClass",
+      variantName = "debug",
+      expectedSourcePath = "lib2/src/main/java/com.example.lib2/Lib2KotlinClass.kt",
+    )
   }
 
   private fun parseCoverageReportJs(file: File): CoverageReport {
@@ -551,6 +633,22 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
     assertThat(variant.branch.total).isEqualTo(branchTotal)
   }
 
+  private fun verifySourceFile(
+    coverageReportDir: File,
+    report: CoverageReport,
+    modulePath: String,
+    packageName: String,
+    className: String,
+    variantName: String,
+    expectedSourcePath: String,
+  ) {
+    val module = report.modules.single { it.name == modulePath }
+    val clazz = module.packages.single { it.name == packageName }.classes.single { it.name == className }
+    val resolvedPaths = clazz.variantSourceFilePaths.filter { it.variantName == variantName }.map { it.path }.distinct()
+    assertThat(resolvedPaths).containsExactly(expectedSourcePath)
+    assertThat(File(coverageReportDir, "sourcefiles/$expectedSourcePath.json.js")).exists()
+  }
+
   private inline fun <reified T> parseReportJs(file: File): T {
     val content = file.readText().removePrefix("const TEST_DATA_SOURCE = ")
     return gson.fromJson(content, T::class.java)
@@ -558,7 +656,17 @@ class TestReportAggregationTest(val runWithBuiltInPlatform: Boolean) {
 
   data class CoverageReport(val name: String, val modules: List<CoverageModuleReport>)
 
-  data class CoverageModuleReport(val name: String, val testSuiteCoverages: List<CoverageSuiteReport>)
+  data class CoverageModuleReport(
+    val name: String,
+    val testSuiteCoverages: List<CoverageSuiteReport>,
+    val packages: List<CoveragePackageReport>,
+  )
+
+  data class CoveragePackageReport(val name: String, val classes: List<CoverageClassReport>)
+
+  data class CoverageClassReport(val name: String, val variantSourceFilePaths: List<CoverageVariantSourceFilePath>)
+
+  data class CoverageVariantSourceFilePath(val variantName: String, val path: String)
 
   data class CoverageSuiteReport(val name: String, val variantCoverages: List<CoverageVariantReport>)
 
