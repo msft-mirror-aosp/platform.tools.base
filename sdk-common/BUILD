@@ -1,8 +1,10 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_java//java:defs.bzl", "java_binary")
 load("//tools/base/bazel:bazel.bzl", "iml_module")
 load("//tools/base/bazel:jvm_import.bzl", "jvm_import")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 load("//tools/base/bazel:maven.bzl", "maven_library")
+load("//tools/base/bazel:proto.bzl", "kotlin_proto_library")
 load("//tools/base/bazel:utils.bzl", "fileset")
 load("//tools/base/common:version.bzl", "BASE_VERSION")
 
@@ -181,4 +183,20 @@ jvm_import(
     name = "aia-proto",
     jars = ["//tools/base/sdk-common/aia-manifest-jar-generator:proto.jar"],
     visibility = ["//visibility:public"],
+)
+
+kotlin_proto_library(
+    name = "sdk_catalog_proto",
+    srcs = ["src/main/proto/index.proto"],
+    proto_java_runtime_library = ["@maven//:com.google.protobuf.protobuf-java"],
+    strip_prefix = "tools/base/sdk-common/src/main/proto",
+    visibility = ["//visibility:public"],
+)
+
+# For the Python integration tests in android-cli, which construct test catalogs.
+proto_library(
+    name = "sdk_catalog_proto_lib",
+    srcs = ["src/main/proto/index.proto"],
+    strip_import_prefix = "src/main/proto",
+    visibility = ["//tools/vendor/google/android-cli/integration/analyze:__pkg__"],
 )
