@@ -1,0 +1,240 @@
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package android.adblib.tools.conformance;
+
+option java_package = "com.android.adblib.tools.conformance.proto";
+option java_outer_classname = "AdblibToolsHarnessProto";
+option java_multiple_files = true;
+
+// Multiplexed request envelope for `kotlin_tools_harness` and `rust_tools_harness`,
+// framed as `[u32 little-endian length][serialized ToolsHarnessRequest]` over binary stdio.
+message ToolsHarnessRequest {
+  uint64 request_id = 1;
+  uint64 session_id = 2;
+
+  oneof op {
+    // Session & request lifecycle (10-19)
+    ToolsOpenSessionRequest open_session = 10;
+    ToolsCloseSessionRequest close_session = 11;
+    ToolsCancelRequest cancel = 12;
+
+    // Installer (20-29)
+    ToolsInstallRequest install = 20;
+
+    // Screenshot (30-39)
+    ToolsScreenCapRequest screen_cap = 30;
+
+    // ScreenRecord (40-49)
+    ToolsScreenRecordRequest screen_record = 40;
+    ToolsScreenRecordStopRequest screen_record_stop = 41;
+
+    // EmulatorConsole (50-69)
+    EmulatorOpenRequest emulator_open = 50;
+    EmulatorCloseRequest emulator_close = 51;
+    EmulatorSendCommandRequest emulator_send_command = 52;
+    EmulatorAvdNameRequest emulator_avd_name = 53;
+    EmulatorAvdPathRequest emulator_avd_path = 54;
+    EmulatorIsVmStoppedRequest emulator_is_vm_stopped = 55;
+    EmulatorStartScreenRecordingRequest emulator_start_screen_recording = 56;
+    EmulatorStopScreenRecordingRequest emulator_stop_screen_recording = 57;
+    EmulatorKillRequest emulator_kill = 58;
+  }
+}
+
+message ToolsHarnessEvent {
+  uint64 request_id = 1;
+
+  oneof payload {
+    ToolsOkResponse ok = 2;
+    ToolsHarnessError error = 3;
+  }
+}
+
+message ToolsOkResponse {
+  oneof result {
+    ToolsEmptyResponse empty = 1;
+    ToolsOpenSessionResponse open_session = 2;
+    ToolsBoolResponse bool_value = 3;
+    ToolsStringResponse string_value = 4;
+    ToolsBytesResponse bytes_value = 5;
+    ToolsScreenCapResponse screen_cap = 6;
+    EmulatorHandleResponse emulator_handle = 7;
+    EmulatorCommandResult emulator_command_result = 8;
+  }
+}
+
+enum ToolsErrorKind {
+  TOOLS_ERROR_KIND_UNSPECIFIED = 0;
+  TOOLS_ERROR_KIND_HOST_FAIL = 1;
+  TOOLS_ERROR_KIND_DEVICE_FAIL = 2;
+  TOOLS_ERROR_KIND_PROTOCOL = 3;
+  TOOLS_ERROR_KIND_TIMEOUT = 4;
+  TOOLS_ERROR_KIND_CANCELLED = 5;
+  TOOLS_ERROR_KIND_CLOSED_SESSION = 6;
+  TOOLS_ERROR_KIND_INVALID_ARGUMENT = 7;
+  TOOLS_ERROR_KIND_ILLEGAL_STATE = 8;
+  TOOLS_ERROR_KIND_INSTALL = 9;
+  TOOLS_ERROR_KIND_SCREEN_RECORD = 10;
+  TOOLS_ERROR_KIND_EMULATOR_CONSOLE = 11;
+  TOOLS_ERROR_KIND_IO = 12;
+  TOOLS_ERROR_KIND_OTHER = 13;
+}
+
+message ToolsHarnessError {
+  ToolsErrorKind kind = 1;
+  string service = 2;
+  ToolsDeviceSelector device = 3;
+  string fail_message = 4;
+  string command = 5;
+  string error_output = 6;
+  string error_code = 7;
+  int32 exit_code = 8;
+  string debug_message = 9;
+}
+
+message ToolsDeviceSelector {
+  oneof kind {
+    string serial_number = 1;
+    int64 transport_id = 2;
+    bool usb = 3;
+    bool local = 4;
+    bool any = 5;
+  }
+}
+
+message ToolsEmptyResponse {}
+
+message ToolsBoolResponse {
+  bool value = 1;
+}
+
+message ToolsStringResponse {
+  string value = 1;
+}
+
+message ToolsBytesResponse {
+  bytes data = 1;
+}
+
+// --- Session lifecycle ---
+
+message ToolsOpenSessionRequest {
+  uint32 adb_port = 1;
+  uint64 connect_timeout_ms = 2;
+}
+
+message ToolsOpenSessionResponse {
+  uint64 session_id = 1;
+}
+
+message ToolsCloseSessionRequest {}
+
+message ToolsCancelRequest {
+  uint64 target_request_id = 1;
+}
+
+// --- Installer ---
+
+message ToolsInstallRequest {
+  ToolsDeviceSelector device = 1;
+  repeated string apk_paths = 2;
+  repeated string options = 3;
+  uint64 timeout_ms = 4;
+}
+
+// --- Screenshot ---
+
+message ToolsScreenCapRequest {
+  ToolsDeviceSelector device = 1;
+  optional int64 physical_display_id = 2;
+  int32 buffer_size = 3;
+}
+
+message ToolsScreenCapResponse {
+  // Raw PNG bytes. The conformance runner decodes PNGs to canonical ARGB pixels
+  // so Kotlin (BufferedImage re-encode) and Rust (raw PNG passthrough) compare
+  // strictly on decoded pixel content.
+  bytes png_bytes = 1;
+}
+
+// --- ScreenRecord ---
+
+message ToolsScreenRecordRequest {
+  ToolsDeviceSelector device = 1;
+  string remote_path = 2;
+  optional int32 video_width = 3;
+  optional int32 video_height = 4;
+  optional int32 bit_rate_mbps = 5;
+  optional int64 physical_display_id = 6;
+  bool verbose = 7;
+  bool bugreport = 8;
+  optional int32 time_limit_sec = 9;
+}
+
+message ToolsScreenRecordStopRequest {
+  uint64 target_request_id = 1;
+}
+
+// --- EmulatorConsole ---
+
+message EmulatorOpenRequest {
+  uint32 port = 1;
+}
+
+message EmulatorHandleResponse {
+  uint64 handle_id = 1;
+}
+
+message EmulatorCloseRequest {
+  uint64 handle_id = 1;
+}
+
+message EmulatorSendCommandRequest {
+  uint64 handle_id = 1;
+  string command = 2;
+}
+
+message EmulatorCommandResult {
+  repeated string output_lines = 1;
+  optional string error = 2;
+}
+
+message EmulatorAvdNameRequest {
+  uint64 handle_id = 1;
+}
+
+message EmulatorAvdPathRequest {
+  uint64 handle_id = 1;
+}
+
+message EmulatorIsVmStoppedRequest {
+  uint64 handle_id = 1;
+}
+
+message EmulatorStartScreenRecordingRequest {
+  uint64 handle_id = 1;
+  string path = 2;
+  repeated string options = 3;
+}
+
+message EmulatorStopScreenRecordingRequest {
+  uint64 handle_id = 1;
+}
+
+message EmulatorKillRequest {
+  uint64 handle_id = 1;
+}

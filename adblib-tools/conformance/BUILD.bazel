@@ -1,0 +1,197 @@
+load("@com_google_protobuf//bazel:proto_library.bzl", "proto_library")
+load("@com_google_protobuf//rust:defs.bzl", "rust_proto_library")
+load("@rules_java//java:defs.bzl", "java_binary")
+load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
+load("//tools/base/bazel:proto.bzl", "java_proto_library")
+
+proto_library(
+    name = "tools_harness_proto",
+    srcs = ["proto/tools_harness.proto"],
+    visibility = ["//visibility:public"],
+)
+
+java_proto_library(
+    # buildifier: disable=java_proto_library-naming
+    name = "tools_harness_java_proto",
+    srcs = ["proto/tools_harness.proto"],
+    visibility = ["//visibility:public"],
+)
+
+rust_proto_library(
+    name = "tools_harness_rust_proto",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+    deps = [":tools_harness_proto"],
+)
+
+kotlin_library(
+    name = "kotlin_tools_harness_lib",
+    testonly = True,
+    srcs = ["src/com/android/adblib/tools/conformance/harness/KotlinToolsHarnessMain.kt"],
+    lint_enabled = False,
+    deps = [
+        ":tools_harness_java_proto",
+        "//tools/base/adblib",
+        "//tools/base/adblib-tools:adblib.tools",
+        "//tools/base/fakeadbserver/daemon:framing",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+        "@maven//:org.jetbrains.kotlinx.kotlinx-coroutines-core",
+    ],
+)
+
+java_binary(
+    name = "kotlin_tools_harness",
+    testonly = True,
+    main_class = "com.android.adblib.tools.conformance.harness.KotlinToolsHarnessMain",
+    visibility = ["//visibility:public"],
+    runtime_deps = [":kotlin_tools_harness_lib"],
+)
+
+kotlin_library(
+    name = "tools_conformance_support",
+    testonly = True,
+    srcs = glob(["src/com/android/adblib/tools/conformance/support/*.kt"]),
+    lint_enabled = False,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tools_harness_java_proto",
+        "//tools/base/adblib/conformance:conformance_support",
+        "//tools/base/fakeadbserver/daemon:daemon_client",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/fakeadbserver/daemon:framing",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+        "@rules_java//java/runfiles",
+    ],
+)
+
+kotlin_test(
+    name = "installer_test",
+    size = "small",
+    srcs = ["test/com/android/adblib/tools/conformance/InstallerConformanceTest.kt"],
+    data = [
+        ":kotlin_tools_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=installer_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":tools_conformance_support",
+        ":tools_harness_java_proto",
+        "//tools/base/adblib/conformance:conformance_support",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
+
+kotlin_test(
+    name = "screenshot_test",
+    size = "small",
+    srcs = ["test/com/android/adblib/tools/conformance/ScreenshotConformanceTest.kt"],
+    data = [
+        ":kotlin_tools_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=screenshot_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":tools_conformance_support",
+        ":tools_harness_java_proto",
+        "//tools/base/adblib/conformance:conformance_support",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
+
+kotlin_test(
+    name = "screen_record_test",
+    size = "small",
+    srcs = ["test/com/android/adblib/tools/conformance/ScreenRecordConformanceTest.kt"],
+    data = [
+        ":kotlin_tools_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=screen_record_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":tools_conformance_support",
+        ":tools_harness_java_proto",
+        "//tools/base/adblib/conformance:conformance_support",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
+
+kotlin_test(
+    name = "emulator_console_test",
+    size = "small",
+    srcs = ["test/com/android/adblib/tools/conformance/EmulatorConsoleConformanceTest.kt"],
+    data = [
+        ":kotlin_tools_harness",
+        "//tools/base/fakeadbserver/daemon:fakeadbserver_daemon",
+    ],
+    jvm_flags = [
+        "-Dtest.suite.jar=emulator_console_test.jar",
+        "-Dfakeadbserver.daemon.rlocation=$(rlocationpath //tools/base/fakeadbserver/daemon:fakeadbserver_daemon)",
+        "-Dadblib.tools.conformance.kotlin_harness.rlocation=$(rlocationpath :kotlin_tools_harness)",
+        "-Dadblib.tools.conformance.impls=KOTLIN",
+    ],
+    lint_enabled = False,
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
+    ],
+    test_class = "com.android.testutils.JarTestSuite",
+    deps = [
+        ":tools_conformance_support",
+        ":tools_harness_java_proto",
+        "//tools/base/adblib/conformance:conformance_support",
+        "//tools/base/fakeadbserver/daemon:daemon_client",
+        "//tools/base/fakeadbserver/daemon:fake_adb_control_java_proto",
+        "//tools/base/testutils:tools.testutils",
+        "@maven//:com.google.protobuf.protobuf-java",
+        "@maven//:junit.junit",
+    ],
+)
