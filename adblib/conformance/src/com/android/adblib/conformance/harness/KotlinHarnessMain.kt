@@ -29,6 +29,8 @@ import com.android.adblib.AmCapabilitiesResult
 import com.android.adblib.AppProcessEntry
 import com.android.adblib.ByteBufferAdbInputChannel
 import com.android.adblib.ClosedSessionException
+import com.android.adblib.ConnectedDevice
+import com.android.adblib.ConnectedDeviceList
 import com.android.adblib.DeviceAddress
 import com.android.adblib.DeviceConnectionType
 import com.android.adblib.DeviceInfo
@@ -57,9 +59,12 @@ import com.android.adblib.ShellCommandOutputElement
 import com.android.adblib.ShellOptions
 import com.android.adblib.ShellV2Collector
 import com.android.adblib.SocketSpec
+import com.android.adblib.StateFlowStatus
+import com.android.adblib.TrackedDeviceList
 import com.android.adblib.WaitForState
 import com.android.adblib.WaitForTransport
 import com.android.adblib.abbCommand
+import com.android.adblib.activityManager
 import com.android.adblib.activityManagerServices
 import com.android.adblib.availableFeatures
 import com.android.adblib.conformance.proto.AbbProtocolChoice
@@ -70,6 +75,12 @@ import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.BoolResponse
 import com.android.adblib.conformance.proto.BytesResponse
 import com.android.adblib.conformance.proto.CancelRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceAmOp
+import com.android.adblib.conformance.proto.ConnectedDeviceHandleResponse
+import com.android.adblib.conformance.proto.ConnectedDevicePmOp
+import com.android.adblib.conformance.proto.ConnectedDevicePropertiesOp
+import com.android.adblib.conformance.proto.ConnectedDeviceReverseForwardOp
+import com.android.adblib.conformance.proto.ConnectedDeviceStateResponse
 import com.android.adblib.conformance.proto.DeviceConnectionType as ProtoDeviceConnectionType
 import com.android.adblib.conformance.proto.DeviceInfo as ProtoDeviceInfo
 import com.android.adblib.conformance.proto.DeviceInfoFormat as ProtoDeviceInfoFormat
@@ -115,21 +126,38 @@ import com.android.adblib.conformance.proto.ShellOutput
 import com.android.adblib.conformance.proto.ShellProtocolChoice
 import com.android.adblib.conformance.proto.ShellTerminalType
 import com.android.adblib.conformance.proto.SocketSpec as ProtoSocketSpec
+import com.android.adblib.conformance.proto.StateFlowStatusKind
 import com.android.adblib.conformance.proto.StreamEnd
 import com.android.adblib.conformance.proto.StreamItem
 import com.android.adblib.conformance.proto.StringListResponse
 import com.android.adblib.conformance.proto.StringMapResponse
 import com.android.adblib.conformance.proto.StringResponse
+import com.android.adblib.conformance.proto.TrackedDeviceListSnapshot
+import com.android.adblib.conformance.proto.TrackerSnapshot
 import com.android.adblib.conformance.proto.UsbBackend as ProtoUsbBackend
 import com.android.adblib.conformance.proto.WaitForState as ProtoWaitForState
 import com.android.adblib.conformance.proto.WaitForTransport as ProtoWaitForTransport
+import com.android.adblib.connectedDevicesTracker
+import com.android.adblib.deviceInfo
 import com.android.adblib.deviceProperties
 import com.android.adblib.hasAvailableFeature
+import com.android.adblib.isCapabilitiesSupported
+import com.android.adblib.isCrashSupported
+import com.android.adblib.isGcSupported
 import com.android.adblib.isKnownDevice
+import com.android.adblib.isOnline
+import com.android.adblib.isRoot
+import com.android.adblib.packageManager
 import com.android.adblib.packageManagerServices
+import com.android.adblib.reverseForward
 import com.android.adblib.rootAndWait
+import com.android.adblib.shell
 import com.android.adblib.shellCommand
+import com.android.adblib.trackDeviceInfo
+import com.android.adblib.trackDevices
 import com.android.adblib.unRootAndWait
+import com.android.adblib.waitForDevice
+import com.android.adblib.waitUntilState
 import com.android.adblib.withLineCollector
 import com.android.fakeadbserver.daemon.ControlFraming
 import com.google.protobuf.ByteString
@@ -177,9 +205,21 @@ object KotlinHarnessMain {
     val session: AdbSession,
     val adbPort: AtomicInteger,
   ) : AutoCloseable {
+    val nextDeviceHandleId = AtomicLong(1)
+    val connectedDevices = ConcurrentHashMap<Long, ConnectedDevice>()
+
+    fun requireConnectedDevice(handleId: Long): ConnectedDevice {
+      return connectedDevices[handleId] ?: throw IllegalArgumentException("Unknown connected_device handle_id: $handleId")
+    }
+
+    fun closeSessionOnly() {
+      runCatching { session.close() }
+    }
+
     override fun close() {
       runCatching { session.close() }
       runCatching { host.close() }
+      connectedDevices.clear()
     }
   }
 
@@ -258,16 +298,20 @@ object KotlinHarnessMain {
       }
       HarnessRequest.OpCase.CLOSE_SESSION -> {
         try {
-          val jobs = cancelSessionJobs(request.sessionId)
-          closedSessionIds.add(request.sessionId)
-          val handle = sessions.remove(request.sessionId)
-          handle?.close()
-          runBlocking {
-            withTimeoutOrNull(5_000L) {
-              for (j in jobs) {
-                j.join()
+          if (request.closeSession.keepHandle) {
+            sessions[request.sessionId]?.closeSessionOnly()
+          } else {
+            val jobs = cancelSessionJobs(request.sessionId)
+            closedSessionIds.add(request.sessionId)
+            val handle = sessions.remove(request.sessionId)
+            handle?.close()
+            runBlocking {
+              withTimeoutOrNull(5_000L) {
+                for (j in jobs) {
+                  j.join()
+                }
+                handle?.session?.scope?.coroutineContext?.get(Job)?.join()
               }
-              handle?.session?.scope?.coroutineContext?.get(Job)?.join()
             }
           }
           emitOk(out, reqId, okEmpty())
@@ -360,7 +404,30 @@ object KotlinHarnessMain {
     }
 
   private fun handleOpenSession(req: OpenSessionRequest): OkResponse {
-    val host = AdbSessionHost()
+    val propOverrides = HashMap<String, String>()
+    if (req.trackDevicesRetryDelayMs > 0) {
+      propOverrides["com.android.adblib.track.devices.retry.delay"] = Duration.ofMillis(req.trackDevicesRetryDelayMs).toString()
+    }
+    if (req.amServiceTimeoutMs > 0) {
+      propOverrides["com.android.adblib.am.service.timeout"] = Duration.ofMillis(req.amServiceTimeoutMs).toString()
+    }
+    if (req.amServiceRetryDelayMs > 0) {
+      propOverrides["com.android.adblib.am.service.retry.delay"] = Duration.ofMillis(req.amServiceRetryDelayMs).toString()
+    }
+    if (req.pmServiceTimeoutMs > 0) {
+      propOverrides["com.android.adblib.pm.service.timeout"] = Duration.ofMillis(req.pmServiceTimeoutMs).toString()
+    }
+    if (req.pmServiceRetryDelayMs > 0) {
+      propOverrides["com.android.adblib.pm.service.retry.delay"] = Duration.ofMillis(req.pmServiceRetryDelayMs).toString()
+    }
+    val host =
+      if (propOverrides.isEmpty()) {
+        AdbSessionHost()
+      } else {
+        object : AdbSessionHost() {
+          override fun getSystemProperty(name: String): String? = propOverrides[name] ?: super.getSystemProperty(name)
+        }
+      }
     val portRef = AtomicInteger(req.adbPort)
     val channelProvider = AdbServerChannelProvider.createOpenLocalHost(host) { portRef.get() }
     val session =
@@ -388,9 +455,10 @@ object KotlinHarnessMain {
 
   private suspend fun executeOperation(request: HarnessRequest, out: OutputStream) {
     val reqId = request.requestId
-    val session = requireSessionHandle(request.sessionId).session
-    val hostServices = session.hostServices
-    val deviceServices = session.deviceServices
+    val handle = requireSessionHandle(request.sessionId)
+    val session = handle.session
+    val hostServices by lazy { session.hostServices }
+    val deviceServices by lazy { session.deviceServices }
 
     when (request.opCase) {
       HarnessRequest.OpCase.HOST_VERSION -> {
@@ -962,6 +1030,207 @@ object KotlinHarnessMain {
         session.packageManagerServices.clear(req.device.toAdblib(), req.packageName)
         emitOk(out, reqId, okEmpty())
       }
+      HarnessRequest.OpCase.TRACKER_DEVICES -> {
+        val list = session.connectedDevicesTracker.connectedDevices.value
+        emitOk(out, reqId, OkResponse.newBuilder().setTrackerSnapshot(list.toProto()).build())
+      }
+      HarnessRequest.OpCase.TRACKER_SUBSCRIBE -> {
+        val req = request.trackerSubscribe
+        val maxItems = if (req.hasMaxItems() && req.maxItems > 0) req.maxItems else null
+        collectStream(out, reqId, session.connectedDevicesTracker.connectedDevices, maxItems) { list ->
+          StreamItem.newBuilder().setTrackerSnapshot(list.toProto()).build()
+        }
+      }
+      HarnessRequest.OpCase.TRACKER_WAIT_FOR_DEVICE -> {
+        val device = session.connectedDevicesTracker.waitForDevice(request.trackerWaitForDevice.serialNumber)
+        val deviceHandleId = handle.nextDeviceHandleId.getAndIncrement()
+        handle.connectedDevices[deviceHandleId] = device
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder()
+            .setConnectedDeviceHandle(
+              ConnectedDeviceHandleResponse.newBuilder().setHandleId(deviceHandleId).setDeviceInfo(device.deviceInfo.toProto())
+            )
+            .build(),
+        )
+      }
+      HarnessRequest.OpCase.SESSION_TRACK_DEVICES -> {
+        val req = request.sessionTrackDevices
+        val flow =
+          if (req.retryDelayMs > 0) {
+            session.trackDevices(Duration.ofMillis(req.retryDelayMs))
+          } else {
+            session.trackDevices()
+          }
+        val maxItems = if (req.hasMaxItems() && req.maxItems > 0) req.maxItems else null
+        collectStream(out, reqId, flow, maxItems) { tracked ->
+          StreamItem.newBuilder().setTrackedDeviceList(tracked.toProto()).build()
+        }
+      }
+      HarnessRequest.OpCase.SESSION_TRACK_DEVICE_INFO -> {
+        val req = request.sessionTrackDeviceInfo
+        val maxItems = if (req.hasMaxItems() && req.maxItems > 0) req.maxItems else null
+        collectStream(out, reqId, session.trackDeviceInfo(req.device.toAdblib()), maxItems) { info ->
+          StreamItem.newBuilder().setDeviceInfo(info.toProto()).build()
+        }
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_INFO -> {
+        val device = handle.requireConnectedDevice(request.connectedDeviceInfo.handleId)
+        emitOk(
+          out,
+          reqId,
+          OkResponse.newBuilder()
+            .setConnectedDeviceState(
+              ConnectedDeviceStateResponse.newBuilder().setDeviceInfo(device.deviceInfo.toProto()).setIsOnline(device.isOnline)
+            )
+            .build(),
+        )
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_INFO_STREAM -> {
+        val req = request.connectedDeviceInfoStream
+        val device = handle.requireConnectedDevice(req.handleId)
+        val maxItems = if (req.hasMaxItems() && req.maxItems > 0) req.maxItems else null
+        collectStream(out, reqId, device.deviceInfoFlow, maxItems) { info ->
+          StreamItem.newBuilder().setDeviceInfo(info.toProto()).build()
+        }
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_WAIT_UNTIL_STATE -> {
+        val req = request.connectedDeviceWaitUntilState
+        val device = handle.requireConnectedDevice(req.handleId)
+        device.waitUntilState(req.targetState.toAdblib())
+        emitOk(out, reqId, okEmpty())
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_IS_ROOT -> {
+        val device = handle.requireConnectedDevice(request.connectedDeviceIsRoot.handleId)
+        val root = device.isRoot()
+        emitOk(out, reqId, OkResponse.newBuilder().setBoolValue(BoolResponse.newBuilder().setValue(root)).build())
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_AVAILABLE_FEATURES -> {
+        val req = request.connectedDeviceAvailableFeatures
+        val device = handle.requireConnectedDevice(req.handleId)
+        if (req.hasCheckFeature()) {
+          val present = device.hasAvailableFeature(req.checkFeature)
+          emitOk(out, reqId, OkResponse.newBuilder().setBoolValue(BoolResponse.newBuilder().setValue(present)).build())
+        } else {
+          val features = device.availableFeatures()
+          emitOk(out, reqId, okStringList(features))
+        }
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_PROPERTIES -> {
+        val req = request.connectedDeviceProperties
+        val device = handle.requireConnectedDevice(req.handleId)
+        when (req.op) {
+          ConnectedDevicePropertiesOp.CONNECTED_DEVICE_PROPERTIES_OP_ALL -> {
+            val props = device.deviceProperties().all()
+            emitOk(
+              out,
+              reqId,
+              OkResponse.newBuilder()
+                .setDevicePropertyList(DevicePropertyList.newBuilder().addAllEntries(props.map { it.toProto() }))
+                .build(),
+            )
+          }
+          ConnectedDevicePropertiesOp.CONNECTED_DEVICE_PROPERTIES_OP_ALL_READONLY -> {
+            val props = device.deviceProperties().allReadonly()
+            emitOk(out, reqId, OkResponse.newBuilder().setStringMap(StringMapResponse.newBuilder().putAllEntries(props)).build())
+          }
+          ConnectedDevicePropertiesOp.CONNECTED_DEVICE_PROPERTIES_OP_API -> {
+            val api = if (req.hasDefaultApi()) device.deviceProperties().api(req.defaultApi) else device.deviceProperties().api()
+            emitOk(out, reqId, OkResponse.newBuilder().setInt32Value(Int32Response.newBuilder().setValue(api)).build())
+          }
+          else -> throw IllegalArgumentException("Unsupported ConnectedDevicePropertiesOp: ${req.op}")
+        }
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_SHELL_TEXT -> {
+        val req = request.connectedDeviceShellText
+        val device = handle.requireConnectedDevice(req.handleId)
+        val stdin = if (req.hasStdin()) ByteBufferAdbInputChannel(ByteBuffer.wrap(req.stdin.toByteArray())) else null
+        val timeout = if (req.commandTimeoutMs > 0) Duration.ofMillis(req.commandTimeoutMs) else INFINITE_DURATION
+        val res = device.shell.executeAsText(req.command, stdinChannel = stdin, commandTimeout = timeout)
+        val outProto =
+          ShellOutput.newBuilder()
+            .setStdout(ByteString.copyFromUtf8(res.stdout))
+            .setStderr(ByteString.copyFromUtf8(res.stderr))
+            .setExitCode(res.exitCode)
+            .build()
+        emitOk(out, reqId, OkResponse.newBuilder().setShellOutput(outProto).build())
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_REVERSE_FORWARD -> {
+        val req = request.connectedDeviceReverseForward
+        val device = handle.requireConnectedDevice(req.handleId)
+        when (req.op) {
+          ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_ADD -> {
+            val port = device.reverseForward.add(req.remote.toAdblib(), req.local.toAdblib(), req.rebind)
+            val b = OptionalStringResponse.newBuilder()
+            if (port != null) b.setValue(port)
+            emitOk(out, reqId, OkResponse.newBuilder().setOptionalString(b).build())
+          }
+          ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_KILL -> {
+            device.reverseForward.kill(req.remote.toAdblib())
+            emitOk(out, reqId, okEmpty())
+          }
+          ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_KILL_ALL -> {
+            device.reverseForward.killAll()
+            emitOk(out, reqId, okEmpty())
+          }
+          ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_LIST -> {
+            val list = device.reverseForward.list()
+            emitOk(out, reqId, OkResponse.newBuilder().setReverseSocketList(list.toProto()).build())
+          }
+          else -> throw IllegalArgumentException("Unsupported ConnectedDeviceReverseForwardOp: ${req.op}")
+        }
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_AM -> {
+        val req = request.connectedDeviceAm
+        val device = handle.requireConnectedDevice(req.handleId)
+        when (req.op) {
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_CAPABILITIES -> {
+            val res = device.activityManager.capabilities()
+            emitOk(out, reqId, OkResponse.newBuilder().setAmCapabilities(res.toProto()).build())
+          }
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_FORCE_STOP -> {
+            device.activityManager.forceStop(req.packageName)
+            emitOk(out, reqId, okEmpty())
+          }
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_CRASH -> {
+            device.activityManager.crash(req.packageName)
+            emitOk(out, reqId, okEmpty())
+          }
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_GC -> {
+            device.activityManager.gc(req.pid)
+            emitOk(out, reqId, okEmpty())
+          }
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_IS_CAPABILITIES_SUPPORTED -> {
+            val v = device.activityManager.isCapabilitiesSupported()
+            emitOk(out, reqId, OkResponse.newBuilder().setBoolValue(BoolResponse.newBuilder().setValue(v)).build())
+          }
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_IS_CRASH_SUPPORTED -> {
+            val v = device.activityManager.isCrashSupported()
+            emitOk(out, reqId, OkResponse.newBuilder().setBoolValue(BoolResponse.newBuilder().setValue(v)).build())
+          }
+          ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_IS_GC_SUPPORTED -> {
+            val v = device.activityManager.isGcSupported()
+            emitOk(out, reqId, OkResponse.newBuilder().setBoolValue(BoolResponse.newBuilder().setValue(v)).build())
+          }
+          else -> throw IllegalArgumentException("Unsupported ConnectedDeviceAmOp: ${req.op}")
+        }
+      }
+      HarnessRequest.OpCase.CONNECTED_DEVICE_PM -> {
+        val req = request.connectedDevicePm
+        val device = handle.requireConnectedDevice(req.handleId)
+        when (req.op) {
+          ConnectedDevicePmOp.CONNECTED_DEVICE_PM_OP_UNINSTALL -> {
+            device.packageManager.uninstall(req.packageName)
+            emitOk(out, reqId, okEmpty())
+          }
+          ConnectedDevicePmOp.CONNECTED_DEVICE_PM_OP_CLEAR -> {
+            device.packageManager.clear(req.packageName)
+            emitOk(out, reqId, okEmpty())
+          }
+          else -> throw IllegalArgumentException("Unsupported ConnectedDevicePmOp: ${req.op}")
+        }
+      }
       HarnessRequest.OpCase.OP_NOT_SET,
       HarnessRequest.OpCase.OPEN_SESSION,
       HarnessRequest.OpCase.UPDATE_SESSION_PORT,
@@ -1130,6 +1399,50 @@ private fun DeviceState.toProto(): ProtoDeviceState =
     DeviceState.DETACHED -> ProtoDeviceState.DEVICE_STATE_DETACHED
     DeviceState.DISCONNECTED -> ProtoDeviceState.DEVICE_STATE_DISCONNECTED
   }
+
+private fun ProtoDeviceState.toAdblib(): DeviceState =
+  when (this) {
+    ProtoDeviceState.DEVICE_STATE_ONLINE -> DeviceState.ONLINE
+    ProtoDeviceState.DEVICE_STATE_OFFLINE -> DeviceState.OFFLINE
+    ProtoDeviceState.DEVICE_STATE_BOOTLOADER -> DeviceState.BOOTLOADER
+    ProtoDeviceState.DEVICE_STATE_HOST -> DeviceState.HOST
+    ProtoDeviceState.DEVICE_STATE_RECOVERY -> DeviceState.RECOVERY
+    ProtoDeviceState.DEVICE_STATE_RESCUE -> DeviceState.RESCUE
+    ProtoDeviceState.DEVICE_STATE_NO_PERMISSIONS -> DeviceState.NO_PERMISSIONS
+    ProtoDeviceState.DEVICE_STATE_SIDELOAD -> DeviceState.SIDELOAD
+    ProtoDeviceState.DEVICE_STATE_UNAUTHORIZED -> DeviceState.UNAUTHORIZED
+    ProtoDeviceState.DEVICE_STATE_AUTHORIZING -> DeviceState.AUTHORIZING
+    ProtoDeviceState.DEVICE_STATE_CONNECTING -> DeviceState.CONNECTING
+    ProtoDeviceState.DEVICE_STATE_UNKNOWN -> DeviceState.UNKNOWN
+    ProtoDeviceState.DEVICE_STATE_FASTBOOTD -> DeviceState.FASTBOOTD
+    ProtoDeviceState.DEVICE_STATE_DETACHED -> DeviceState.DETACHED
+    ProtoDeviceState.DEVICE_STATE_DISCONNECTED -> DeviceState.DISCONNECTED
+    ProtoDeviceState.DEVICE_STATE_UNSPECIFIED,
+    ProtoDeviceState.UNRECOGNIZED -> throw IllegalArgumentException("DeviceState is not set: $this")
+  }
+
+private fun StateFlowStatus.toProtoKind(): StateFlowStatusKind =
+  when (valueKind) {
+    StateFlowStatus.ValueKind.START_OF_FLOW -> StateFlowStatusKind.STATE_FLOW_STATUS_KIND_START_OF_FLOW
+    StateFlowStatus.ValueKind.ACTIVE -> StateFlowStatusKind.STATE_FLOW_STATUS_KIND_ACTIVE
+    StateFlowStatus.ValueKind.IS_RETRYING -> StateFlowStatusKind.STATE_FLOW_STATUS_KIND_RETRYING
+    StateFlowStatus.ValueKind.END_OF_FLOW -> StateFlowStatusKind.STATE_FLOW_STATUS_KIND_END_OF_FLOW
+  }
+
+private fun ConnectedDeviceList.toProto(): TrackerSnapshot =
+  TrackerSnapshot.newBuilder()
+    .addAllDevices(map { it.deviceInfo.toProto() })
+    .setFlowStatus(flowStatus.toProtoKind())
+    .setHasError(flowStatus.currentError != null)
+    .build()
+
+private fun TrackedDeviceList.toProto(): TrackedDeviceListSnapshot =
+  TrackedDeviceListSnapshot.newBuilder()
+    .setDeviceList(ProtoDeviceList.newBuilder().addAllEntries(map { it.toProto() }).addAllErrors(errors.map { it.toProto() }))
+    .setFlowStatus(flowStatus.toProtoKind())
+    .setHasError(flowStatus.currentError != null)
+    .setConnectionId(connectionId)
+    .build()
 
 private fun ErrorLine.toProto(): ProtoErrorLine =
   ProtoErrorLine.newBuilder().setMessage(message).setLineIndex(lineIndex).setRawLineText(rawLineText).build()

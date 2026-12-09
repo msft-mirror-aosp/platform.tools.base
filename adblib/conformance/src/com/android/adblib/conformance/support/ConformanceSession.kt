@@ -23,10 +23,27 @@ import com.android.adblib.conformance.proto.AmForceStopRequest
 import com.android.adblib.conformance.proto.AmGcRequest
 import com.android.adblib.conformance.proto.AppProcessList
 import com.android.adblib.conformance.proto.CloseSessionRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceAmOp
+import com.android.adblib.conformance.proto.ConnectedDeviceAmRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceAvailableFeaturesRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceHandleResponse
+import com.android.adblib.conformance.proto.ConnectedDeviceInfoRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceInfoStreamRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceIsRootRequest
+import com.android.adblib.conformance.proto.ConnectedDevicePmOp
+import com.android.adblib.conformance.proto.ConnectedDevicePmRequest
+import com.android.adblib.conformance.proto.ConnectedDevicePropertiesOp
+import com.android.adblib.conformance.proto.ConnectedDevicePropertiesRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceReverseForwardOp
+import com.android.adblib.conformance.proto.ConnectedDeviceReverseForwardRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceShellTextRequest
+import com.android.adblib.conformance.proto.ConnectedDeviceStateResponse
+import com.android.adblib.conformance.proto.ConnectedDeviceWaitUntilStateRequest
 import com.android.adblib.conformance.proto.DeviceAbbCommandRequest
 import com.android.adblib.conformance.proto.DeviceAbbExecRequest
 import com.android.adblib.conformance.proto.DeviceAbbRequest
 import com.android.adblib.conformance.proto.DeviceExecRequest
+import com.android.adblib.conformance.proto.DeviceInfo
 import com.android.adblib.conformance.proto.DeviceInfoFormat
 import com.android.adblib.conformance.proto.DeviceList
 import com.android.adblib.conformance.proto.DevicePropertiesAllReadonlyRequest
@@ -89,6 +106,8 @@ import com.android.adblib.conformance.proto.PmUninstallRequest
 import com.android.adblib.conformance.proto.ReverseSocketList
 import com.android.adblib.conformance.proto.RootResult
 import com.android.adblib.conformance.proto.ServerStatus
+import com.android.adblib.conformance.proto.SessionTrackDeviceInfoRequest
+import com.android.adblib.conformance.proto.SessionTrackDevicesRequest
 import com.android.adblib.conformance.proto.ShellCommandResult
 import com.android.adblib.conformance.proto.ShellLineEvent
 import com.android.adblib.conformance.proto.ShellOptions
@@ -96,6 +115,11 @@ import com.android.adblib.conformance.proto.ShellOutput
 import com.android.adblib.conformance.proto.ShellProtocolChoice
 import com.android.adblib.conformance.proto.SocketSpec
 import com.android.adblib.conformance.proto.StreamItem
+import com.android.adblib.conformance.proto.TrackedDeviceListSnapshot
+import com.android.adblib.conformance.proto.TrackerDevicesRequest
+import com.android.adblib.conformance.proto.TrackerSnapshot
+import com.android.adblib.conformance.proto.TrackerSubscribeRequest
+import com.android.adblib.conformance.proto.TrackerWaitForDeviceRequest
 import com.android.adblib.conformance.proto.UpdateSessionPortRequest
 import com.android.adblib.conformance.proto.WaitForState
 import com.android.adblib.conformance.proto.WaitForTransport
@@ -163,7 +187,7 @@ class ConformanceContext(
   val implLabel: String,
   private val client: HarnessClient,
   val fakeAdb: FakeAdbHandle,
-  connectTimeoutMs: Long = 0L,
+  options: ConformanceOptions = ConformanceOptions(),
 ) : AutoCloseable {
 
   val normalizer = RunNormalizer()
@@ -176,7 +200,15 @@ class ConformanceContext(
 
   init {
     normalizer.registerAdbPort(fakeAdb.port)
-    val openReq = OpenSessionRequest.newBuilder().setAdbPort(fakeAdb.port).setConnectTimeoutMs(connectTimeoutMs)
+    val openReq =
+      OpenSessionRequest.newBuilder()
+        .setAdbPort(fakeAdb.port)
+        .setConnectTimeoutMs(options.connectTimeoutMs)
+        .setTrackDevicesRetryDelayMs(options.trackDevicesRetryDelayMs)
+        .setAmServiceTimeoutMs(options.amServiceTimeoutMs)
+        .setAmServiceRetryDelayMs(options.amServiceRetryDelayMs)
+        .setPmServiceTimeoutMs(options.pmServiceTimeoutMs)
+        .setPmServiceRetryDelayMs(options.pmServiceRetryDelayMs)
     val openEvent = client.callUnary(HarnessRequest.newBuilder().setOpenSession(openReq))
     if (openEvent.payloadCase != HarnessEvent.PayloadCase.OK) {
       throw IllegalStateException("OpenSession failed on $implLabel: $openEvent")
@@ -193,6 +225,17 @@ class ConformanceContext(
       )
     if (ev.payloadCase != HarnessEvent.PayloadCase.OK) {
       throw IllegalStateException("UpdateSessionPort failed on $implLabel: $ev")
+    }
+  }
+
+  /** Closes the underlying AdbSession in place while keeping the harness session entry inspectable. */
+  fun closeSessionEarly() {
+    val ev =
+      client.callUnary(
+        HarnessRequest.newBuilder().setSessionId(sessionId).setCloseSession(CloseSessionRequest.newBuilder().setKeepHandle(true))
+      )
+    if (ev.payloadCase != HarnessEvent.PayloadCase.OK) {
+      throw IllegalStateException("CloseSession(keepHandle=true) failed on $implLabel: $ev")
     }
   }
 
@@ -830,6 +873,373 @@ class ConformanceContext(
     callUnary(
       opName = "pmClear($packageName)",
       builder = HarnessRequest.newBuilder().setPmClear(PmClearRequest.newBuilder().setDevice(device).setPackageName(packageName)),
+    ) {
+      it.empty
+    }
+
+  // --- ConnectedDevicesTracker, AdbSession tracking & ConnectedDevice RPC helpers ---
+
+  fun trackerDevices(): HarnessOutcome<TrackerSnapshot> =
+    callUnary(
+      opName = "trackerDevices",
+      builder = HarnessRequest.newBuilder().setTrackerDevices(TrackerDevicesRequest.getDefaultInstance()),
+    ) {
+      it.trackerSnapshot
+    }
+
+  fun startTrackerSubscribe(maxItems: Int? = null): StreamHandle<TrackerSnapshot> {
+    val req = TrackerSubscribeRequest.newBuilder()
+    maxItems?.let { req.setMaxItems(it) }
+    return startStream(
+      opName = "trackerSubscribe(max=$maxItems)",
+      builder = HarnessRequest.newBuilder().setTrackerSubscribe(req),
+    ) {
+      it.trackerSnapshot
+    }
+  }
+
+  fun trackerWaitForDevice(serialNumber: String): HarnessOutcome<ConnectedDeviceHandleResponse> =
+    callUnary(
+      opName = "trackerWaitForDevice($serialNumber)",
+      builder = HarnessRequest.newBuilder().setTrackerWaitForDevice(TrackerWaitForDeviceRequest.newBuilder().setSerialNumber(serialNumber)),
+    ) {
+      it.connectedDeviceHandle
+    }
+
+  fun startSessionTrackDevices(retryDelayMs: Long = 0L, maxItems: Int? = null): StreamHandle<TrackedDeviceListSnapshot> {
+    val req = SessionTrackDevicesRequest.newBuilder().setRetryDelayMs(retryDelayMs)
+    maxItems?.let { req.setMaxItems(it) }
+    return startStream(
+      opName = "sessionTrackDevices(retry=$retryDelayMs,max=$maxItems)",
+      builder = HarnessRequest.newBuilder().setSessionTrackDevices(req),
+    ) {
+      it.trackedDeviceList
+    }
+  }
+
+  fun startSessionTrackDeviceInfo(device: DeviceSelector, maxItems: Int? = null): StreamHandle<DeviceInfo> {
+    val req = SessionTrackDeviceInfoRequest.newBuilder().setDevice(device)
+    maxItems?.let { req.setMaxItems(it) }
+    return startStream(
+      opName = "sessionTrackDeviceInfo(max=$maxItems)",
+      builder = HarnessRequest.newBuilder().setSessionTrackDeviceInfo(req),
+    ) {
+      it.deviceInfo
+    }
+  }
+
+  fun connectedDeviceInfo(handleId: Long): HarnessOutcome<ConnectedDeviceStateResponse> =
+    callUnary(
+      opName = "connectedDeviceInfo",
+      builder = HarnessRequest.newBuilder().setConnectedDeviceInfo(ConnectedDeviceInfoRequest.newBuilder().setHandleId(handleId)),
+    ) {
+      it.connectedDeviceState
+    }
+
+  fun startConnectedDeviceInfoStream(handleId: Long, maxItems: Int? = null): StreamHandle<DeviceInfo> {
+    val req = ConnectedDeviceInfoStreamRequest.newBuilder().setHandleId(handleId)
+    maxItems?.let { req.setMaxItems(it) }
+    return startStream(
+      opName = "connectedDeviceInfoStream(max=$maxItems)",
+      builder = HarnessRequest.newBuilder().setConnectedDeviceInfoStream(req),
+    ) {
+      it.deviceInfo
+    }
+  }
+
+  fun startConnectedDeviceWaitUntilState(handleId: Long, targetState: DeviceState): PendingOp<EmptyResponse> =
+    startUnary(
+      opName = "connectedDeviceWaitUntilState($targetState)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceWaitUntilState(
+            ConnectedDeviceWaitUntilStateRequest.newBuilder().setHandleId(handleId).setTargetState(targetState)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDeviceWaitUntilState(handleId: Long, targetState: DeviceState): HarnessOutcome<EmptyResponse> =
+    startConnectedDeviceWaitUntilState(handleId, targetState).await()
+
+  fun connectedDeviceIsRoot(handleId: Long): HarnessOutcome<Boolean> =
+    callUnary(
+      opName = "connectedDeviceIsRoot",
+      builder = HarnessRequest.newBuilder().setConnectedDeviceIsRoot(ConnectedDeviceIsRootRequest.newBuilder().setHandleId(handleId)),
+    ) {
+      it.boolValue.value
+    }
+
+  fun connectedDeviceAvailableFeatures(handleId: Long): HarnessOutcome<List<String>> =
+    callUnary(
+      opName = "connectedDeviceAvailableFeatures",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAvailableFeatures(ConnectedDeviceAvailableFeaturesRequest.newBuilder().setHandleId(handleId)),
+      sortStringList = true,
+    ) {
+      it.stringList.valuesList
+    }
+
+  fun connectedDeviceHasAvailableFeature(handleId: Long, feature: String): HarnessOutcome<Boolean> =
+    callUnary(
+      opName = "connectedDeviceHasAvailableFeature($feature)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAvailableFeatures(
+            ConnectedDeviceAvailableFeaturesRequest.newBuilder().setHandleId(handleId).setCheckFeature(feature)
+          ),
+    ) {
+      it.boolValue.value
+    }
+
+  fun connectedDevicePropertiesAll(handleId: Long): HarnessOutcome<DevicePropertyList> =
+    callUnary(
+      opName = "connectedDevicePropertiesAll",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceProperties(
+            ConnectedDevicePropertiesRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDevicePropertiesOp.CONNECTED_DEVICE_PROPERTIES_OP_ALL)
+          ),
+    ) {
+      it.devicePropertyList
+    }
+
+  fun connectedDevicePropertiesAllReadonly(handleId: Long): HarnessOutcome<Map<String, String>> =
+    callUnary(
+      opName = "connectedDevicePropertiesAllReadonly",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceProperties(
+            ConnectedDevicePropertiesRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDevicePropertiesOp.CONNECTED_DEVICE_PROPERTIES_OP_ALL_READONLY)
+          ),
+    ) {
+      it.stringMap.entriesMap
+    }
+
+  fun connectedDevicePropertiesApi(handleId: Long, defaultApi: Int? = null): HarnessOutcome<Int> {
+    val req =
+      ConnectedDevicePropertiesRequest.newBuilder()
+        .setHandleId(handleId)
+        .setOp(ConnectedDevicePropertiesOp.CONNECTED_DEVICE_PROPERTIES_OP_API)
+    defaultApi?.let { req.setDefaultApi(it) }
+    return callUnary("connectedDevicePropertiesApi", HarnessRequest.newBuilder().setConnectedDeviceProperties(req)) {
+      it.int32Value.value
+    }
+  }
+
+  fun connectedDeviceShellText(
+    handleId: Long,
+    command: String,
+    stdin: ByteArray? = null,
+    commandTimeoutMs: Long = 0L,
+  ): HarnessOutcome<ShellOutput> {
+    val req = ConnectedDeviceShellTextRequest.newBuilder().setHandleId(handleId).setCommand(command).setCommandTimeoutMs(commandTimeoutMs)
+    stdin?.let { req.setStdin(ByteString.copyFrom(it)) }
+    return callUnary("connectedDeviceShellText", HarnessRequest.newBuilder().setConnectedDeviceShellText(req)) {
+      it.shellOutput
+    }
+  }
+
+  fun connectedDeviceReverseForwardAdd(
+    handleId: Long,
+    remote: SocketSpec,
+    local: SocketSpec,
+    rebind: Boolean = false,
+  ): HarnessOutcome<String?> {
+    val outcome =
+      callUnary(
+        opName = "connectedDeviceReverseForwardAdd(rebind=$rebind)",
+        builder =
+          HarnessRequest.newBuilder()
+            .setConnectedDeviceReverseForward(
+              ConnectedDeviceReverseForwardRequest.newBuilder()
+                .setHandleId(handleId)
+                .setOp(ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_ADD)
+                .setRemote(remote)
+                .setLocal(local)
+                .setRebind(rebind)
+            ),
+      ) {
+        if (it.optionalString.hasValue()) it.optionalString.value else null
+      }
+    if (outcome is HarnessOutcome.Ok && outcome.value != null && remote.kindCase == SocketSpec.KindCase.TCP_PORT && remote.tcpPort == 0) {
+      normalizer.registerEphemeralPort(outcome.value)
+    }
+    return outcome
+  }
+
+  fun connectedDeviceReverseForwardKill(handleId: Long, remote: SocketSpec): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "connectedDeviceReverseForwardKill",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceReverseForward(
+            ConnectedDeviceReverseForwardRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_KILL)
+              .setRemote(remote)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDeviceReverseForwardKillAll(handleId: Long): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "connectedDeviceReverseForwardKillAll",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceReverseForward(
+            ConnectedDeviceReverseForwardRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_KILL_ALL)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDeviceReverseForwardList(handleId: Long): HarnessOutcome<ReverseSocketList> =
+    callUnary(
+      opName = "connectedDeviceReverseForwardList",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceReverseForward(
+            ConnectedDeviceReverseForwardRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDeviceReverseForwardOp.CONNECTED_DEVICE_REVERSE_FORWARD_OP_LIST)
+          ),
+    ) {
+      it.reverseSocketList
+    }
+
+  fun startConnectedDeviceAmCapabilities(handleId: Long): PendingOp<AmCapabilitiesResult> =
+    startUnary(
+      opName = "connectedDeviceAmCapabilities",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder().setHandleId(handleId).setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_CAPABILITIES)
+          ),
+    ) {
+      it.amCapabilities
+    }
+
+  fun connectedDeviceAmCapabilities(handleId: Long): HarnessOutcome<AmCapabilitiesResult> =
+    startConnectedDeviceAmCapabilities(handleId).await()
+
+  fun connectedDeviceAmForceStop(handleId: Long, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "connectedDeviceAmForceStop($packageName)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_FORCE_STOP)
+              .setPackageName(packageName)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDeviceAmCrash(handleId: Long, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "connectedDeviceAmCrash($packageName)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_CRASH)
+              .setPackageName(packageName)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDeviceAmGc(handleId: Long, pid: Int): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "connectedDeviceAmGc($pid)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder().setHandleId(handleId).setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_GC).setPid(pid)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDeviceAmIsCapabilitiesSupported(handleId: Long): HarnessOutcome<Boolean> =
+    callUnary(
+      opName = "connectedDeviceAmIsCapabilitiesSupported",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_IS_CAPABILITIES_SUPPORTED)
+          ),
+    ) {
+      it.boolValue.value
+    }
+
+  fun connectedDeviceAmIsCrashSupported(handleId: Long): HarnessOutcome<Boolean> =
+    callUnary(
+      opName = "connectedDeviceAmIsCrashSupported",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder().setHandleId(handleId).setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_IS_CRASH_SUPPORTED)
+          ),
+    ) {
+      it.boolValue.value
+    }
+
+  fun connectedDeviceAmIsGcSupported(handleId: Long): HarnessOutcome<Boolean> =
+    callUnary(
+      opName = "connectedDeviceAmIsGcSupported",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDeviceAm(
+            ConnectedDeviceAmRequest.newBuilder().setHandleId(handleId).setOp(ConnectedDeviceAmOp.CONNECTED_DEVICE_AM_OP_IS_GC_SUPPORTED)
+          ),
+    ) {
+      it.boolValue.value
+    }
+
+  fun startConnectedDevicePmUninstall(handleId: Long, packageName: String): PendingOp<EmptyResponse> =
+    startUnary(
+      opName = "connectedDevicePmUninstall($packageName)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDevicePm(
+            ConnectedDevicePmRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDevicePmOp.CONNECTED_DEVICE_PM_OP_UNINSTALL)
+              .setPackageName(packageName)
+          ),
+    ) {
+      it.empty
+    }
+
+  fun connectedDevicePmUninstall(handleId: Long, packageName: String): HarnessOutcome<EmptyResponse> =
+    startConnectedDevicePmUninstall(handleId, packageName).await()
+
+  fun connectedDevicePmClear(handleId: Long, packageName: String): HarnessOutcome<EmptyResponse> =
+    callUnary(
+      opName = "connectedDevicePmClear($packageName)",
+      builder =
+        HarnessRequest.newBuilder()
+          .setConnectedDevicePm(
+            ConnectedDevicePmRequest.newBuilder()
+              .setHandleId(handleId)
+              .setOp(ConnectedDevicePmOp.CONNECTED_DEVICE_PM_OP_CLEAR)
+              .setPackageName(packageName)
+          ),
     ) {
       it.empty
     }

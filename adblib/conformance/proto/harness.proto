@@ -93,9 +93,25 @@ message HarnessRequest {
     PmUninstallRequest pm_uninstall = 104;
     PmClearRequest pm_clear = 105;
 
-    // Reserved for Milestone C2.4-C2.5:
+    // ConnectedDevicesTracker, AdbSession tracking & ConnectedDevice (120-139)
+    TrackerDevicesRequest tracker_devices = 120;
+    TrackerSubscribeRequest tracker_subscribe = 121;
+    TrackerWaitForDeviceRequest tracker_wait_for_device = 122;
+    SessionTrackDevicesRequest session_track_devices = 123;
+    SessionTrackDeviceInfoRequest session_track_device_info = 124;
+    ConnectedDeviceInfoRequest connected_device_info = 125;
+    ConnectedDeviceInfoStreamRequest connected_device_info_stream = 126;
+    ConnectedDeviceWaitUntilStateRequest connected_device_wait_until_state = 127;
+    ConnectedDeviceIsRootRequest connected_device_is_root = 128;
+    ConnectedDeviceAvailableFeaturesRequest connected_device_available_features = 129;
+    ConnectedDevicePropertiesRequest connected_device_properties = 130;
+    ConnectedDeviceShellTextRequest connected_device_shell_text = 131;
+    ConnectedDeviceReverseForwardRequest connected_device_reverse_forward = 132;
+    ConnectedDeviceAmRequest connected_device_am = 133;
+    ConnectedDevicePmRequest connected_device_pm = 134;
+
+    // Reserved for Milestone C2.5:
     // 80-99: AdbDeviceSyncServices
-    // 120-139: ConnectedDevicesTracker & ConnectedDevice
   }
 }
 
@@ -145,6 +161,11 @@ message OkResponse {
 
     // ActivityManager & PackageManager results (100-119)
     AmCapabilitiesResult am_capabilities = 100;
+
+    // ConnectedDevicesTracker & ConnectedDevice results (120-139)
+    TrackerSnapshot tracker_snapshot = 120;
+    ConnectedDeviceHandleResponse connected_device_handle = 121;
+    ConnectedDeviceStateResponse connected_device_state = 122;
   }
 }
 
@@ -154,6 +175,9 @@ message StreamItem {
     MdnsServices mdns_services = 2;
     ShellLineEvent shell_line = 3;
     AppProcessList app_process_list = 4;
+    TrackerSnapshot tracker_snapshot = 5;
+    TrackedDeviceListSnapshot tracked_device_list = 6;
+    DeviceInfo device_info = 7;
   }
 }
 
@@ -228,6 +252,12 @@ message OpenSessionRequest {
   uint32 adb_port = 1;
   // Optional socket connect timeout override (0 means library default).
   uint64 connect_timeout_ms = 2;
+  // Optional session property overrides (0 means library default).
+  uint64 track_devices_retry_delay_ms = 3;
+  uint64 am_service_timeout_ms = 4;
+  uint64 am_service_retry_delay_ms = 5;
+  uint64 pm_service_timeout_ms = 6;
+  uint64 pm_service_retry_delay_ms = 7;
 }
 
 message OpenSessionResponse {
@@ -238,7 +268,12 @@ message UpdateSessionPortRequest {
   uint32 adb_port = 1;
 }
 
-message CloseSessionRequest {}
+message CloseSessionRequest {
+  // When true, closes the underlying AdbSession in place without removing the
+  // harness session entry so tests can verify ClosedSessionException and
+  // END_OF_FLOW / DISCONNECTED observations before final cleanup.
+  bool keep_handle = 1;
+}
 
 message CancelRequest {
   uint64 target_request_id = 1;
@@ -844,4 +879,148 @@ message PmUninstallRequest {
 message PmClearRequest {
   DeviceSelector device = 1;
   string package_name = 2;
+}
+
+// --- ConnectedDevicesTracker, AdbSession tracking & ConnectedDevice ---
+
+enum StateFlowStatusKind {
+  STATE_FLOW_STATUS_KIND_UNSPECIFIED = 0;
+  STATE_FLOW_STATUS_KIND_START_OF_FLOW = 1;
+  STATE_FLOW_STATUS_KIND_ACTIVE = 2;
+  STATE_FLOW_STATUS_KIND_RETRYING = 3;
+  STATE_FLOW_STATUS_KIND_END_OF_FLOW = 4;
+}
+
+message TrackerSnapshot {
+  repeated DeviceInfo devices = 1;
+  StateFlowStatusKind flow_status = 2;
+  bool has_error = 3;
+}
+
+message TrackedDeviceListSnapshot {
+  DeviceList device_list = 1;
+  StateFlowStatusKind flow_status = 2;
+  bool has_error = 3;
+  int32 connection_id = 4;
+}
+
+message ConnectedDeviceHandleResponse {
+  uint64 handle_id = 1;
+  DeviceInfo device_info = 2;
+}
+
+message ConnectedDeviceStateResponse {
+  DeviceInfo device_info = 1;
+  bool is_online = 2;
+}
+
+message TrackerDevicesRequest {}
+
+message TrackerSubscribeRequest {
+  optional uint32 max_items = 1;
+}
+
+message TrackerWaitForDeviceRequest {
+  string serial_number = 1;
+}
+
+message SessionTrackDevicesRequest {
+  uint64 retry_delay_ms = 1;
+  optional uint32 max_items = 2;
+}
+
+message SessionTrackDeviceInfoRequest {
+  DeviceSelector device = 1;
+  optional uint32 max_items = 2;
+}
+
+message ConnectedDeviceInfoRequest {
+  uint64 handle_id = 1;
+}
+
+message ConnectedDeviceInfoStreamRequest {
+  uint64 handle_id = 1;
+  optional uint32 max_items = 2;
+}
+
+message ConnectedDeviceWaitUntilStateRequest {
+  uint64 handle_id = 1;
+  DeviceState target_state = 2;
+}
+
+message ConnectedDeviceIsRootRequest {
+  uint64 handle_id = 1;
+}
+
+message ConnectedDeviceAvailableFeaturesRequest {
+  uint64 handle_id = 1;
+  // When set, calls hasAvailableFeature(check_feature) and returns bool_value.
+  // When unset, calls availableFeatures() and returns string_list.
+  optional string check_feature = 2;
+}
+
+enum ConnectedDevicePropertiesOp {
+  CONNECTED_DEVICE_PROPERTIES_OP_UNSPECIFIED = 0;
+  CONNECTED_DEVICE_PROPERTIES_OP_ALL = 1;
+  CONNECTED_DEVICE_PROPERTIES_OP_ALL_READONLY = 2;
+  CONNECTED_DEVICE_PROPERTIES_OP_API = 3;
+}
+
+message ConnectedDevicePropertiesRequest {
+  uint64 handle_id = 1;
+  ConnectedDevicePropertiesOp op = 2;
+  optional int32 default_api = 3;
+}
+
+message ConnectedDeviceShellTextRequest {
+  uint64 handle_id = 1;
+  string command = 2;
+  optional bytes stdin = 3;
+  uint64 command_timeout_ms = 4;
+}
+
+enum ConnectedDeviceReverseForwardOp {
+  CONNECTED_DEVICE_REVERSE_FORWARD_OP_UNSPECIFIED = 0;
+  CONNECTED_DEVICE_REVERSE_FORWARD_OP_ADD = 1;
+  CONNECTED_DEVICE_REVERSE_FORWARD_OP_KILL = 2;
+  CONNECTED_DEVICE_REVERSE_FORWARD_OP_KILL_ALL = 3;
+  CONNECTED_DEVICE_REVERSE_FORWARD_OP_LIST = 4;
+}
+
+message ConnectedDeviceReverseForwardRequest {
+  uint64 handle_id = 1;
+  ConnectedDeviceReverseForwardOp op = 2;
+  optional SocketSpec remote = 3;
+  optional SocketSpec local = 4;
+  bool rebind = 5;
+}
+
+enum ConnectedDeviceAmOp {
+  CONNECTED_DEVICE_AM_OP_UNSPECIFIED = 0;
+  CONNECTED_DEVICE_AM_OP_CAPABILITIES = 1;
+  CONNECTED_DEVICE_AM_OP_FORCE_STOP = 2;
+  CONNECTED_DEVICE_AM_OP_CRASH = 3;
+  CONNECTED_DEVICE_AM_OP_GC = 4;
+  CONNECTED_DEVICE_AM_OP_IS_CAPABILITIES_SUPPORTED = 5;
+  CONNECTED_DEVICE_AM_OP_IS_CRASH_SUPPORTED = 6;
+  CONNECTED_DEVICE_AM_OP_IS_GC_SUPPORTED = 7;
+}
+
+message ConnectedDeviceAmRequest {
+  uint64 handle_id = 1;
+  ConnectedDeviceAmOp op = 2;
+  string package_name = 3;
+  int32 pid = 4;
+}
+
+enum ConnectedDevicePmOp {
+  CONNECTED_DEVICE_PM_OP_UNSPECIFIED = 0;
+  CONNECTED_DEVICE_PM_OP_UNINSTALL = 1;
+  CONNECTED_DEVICE_PM_OP_CLEAR = 2;
+}
+
+message ConnectedDevicePmRequest {
+  uint64 handle_id = 1;
+  ConnectedDevicePmOp op = 2;
+  string package_name = 3;
 }

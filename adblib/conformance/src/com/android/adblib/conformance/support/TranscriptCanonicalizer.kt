@@ -30,6 +30,8 @@ import com.android.adblib.conformance.proto.OptionalStringResponse
 import com.android.adblib.conformance.proto.ReverseSocketList
 import com.android.adblib.conformance.proto.StreamItem
 import com.android.adblib.conformance.proto.StringListResponse
+import com.android.adblib.conformance.proto.TrackedDeviceListSnapshot
+import com.android.adblib.conformance.proto.TrackerSnapshot
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert
 
@@ -63,6 +65,11 @@ data class AllowedErrorKinds(val kinds: Set<ErrorKind>, val reason: String) {
 data class ConformanceOptions(
   val serverDiffMode: ServerDiffMode = ServerDiffMode.ORDERED,
   val connectTimeoutMs: Long = 0L,
+  val trackDevicesRetryDelayMs: Long = 0L,
+  val amServiceTimeoutMs: Long = 0L,
+  val amServiceRetryDelayMs: Long = 0L,
+  val pmServiceTimeoutMs: Long = 0L,
+  val pmServiceRetryDelayMs: Long = 0L,
 )
 
 /**
@@ -233,6 +240,13 @@ object TranscriptCanonicalizer {
       OkResponse.ResultCase.DEVICE_PROPERTY_LIST -> {
         b.setDevicePropertyList(canonicalizeDevicePropertyList(ok.devicePropertyList))
       }
+      OkResponse.ResultCase.TRACKER_SNAPSHOT -> {
+        b.setTrackerSnapshot(canonicalizeTrackerSnapshot(ok.trackerSnapshot))
+      }
+      OkResponse.ResultCase.CONNECTED_DEVICE_HANDLE -> {
+        // Handle IDs are harness-internal counters; normalize to 0.
+        b.setConnectedDeviceHandle(ok.connectedDeviceHandle.toBuilder().setHandleId(0L))
+      }
       OkResponse.ResultCase.PAIR_RESULT -> {
         val pair = ok.pairResult
         if (pair.hasServiceGuid()) {
@@ -264,6 +278,13 @@ object TranscriptCanonicalizer {
       StreamItem.ItemCase.APP_PROCESS_LIST -> {
         b.setAppProcessList(canonicalizeAppProcessList(item.appProcessList))
       }
+      StreamItem.ItemCase.TRACKER_SNAPSHOT -> {
+        b.setTrackerSnapshot(canonicalizeTrackerSnapshot(item.trackerSnapshot))
+      }
+      StreamItem.ItemCase.TRACKED_DEVICE_LIST -> {
+        b.setTrackedDeviceList(canonicalizeTrackedDeviceList(item.trackedDeviceList))
+      }
+      StreamItem.ItemCase.DEVICE_INFO,
       StreamItem.ItemCase.SHELL_LINE,
       StreamItem.ItemCase.ITEM_NOT_SET,
       null -> {}
@@ -367,6 +388,19 @@ object TranscriptCanonicalizer {
   fun canonicalizeAppProcessList(list: AppProcessList): AppProcessList {
     val entries = list.entriesList.sortedBy { it.pid }
     return AppProcessList.newBuilder().addAllEntries(entries).build()
+  }
+
+  private fun canonicalizeTrackerSnapshot(snapshot: TrackerSnapshot): TrackerSnapshot {
+    val sorted =
+      snapshot.devicesList.sortedWith(
+        compareBy<com.android.adblib.conformance.proto.DeviceInfo> { it.serialNumber }.thenBy { it.transportId }
+      )
+    return snapshot.toBuilder().clearDevices().addAllDevices(sorted).build()
+  }
+
+  private fun canonicalizeTrackedDeviceList(snapshot: TrackedDeviceListSnapshot): TrackedDeviceListSnapshot {
+    // Normalize connection_id to 0 because retry attempt count during server restart can vary by 1.
+    return snapshot.toBuilder().setDeviceList(canonicalizeDeviceList(snapshot.deviceList)).setConnectionId(0).build()
   }
 }
 

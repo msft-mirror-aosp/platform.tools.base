@@ -57,7 +57,7 @@ object ConformanceRunner {
       val client = HarnessClient.shared(impl)
       var ctxRef: ConformanceContext? = null
       FakeAdbHandle(onPortChanged = { newPort -> ctxRef?.updateSessionPort(newPort) }).use { fakeAdb ->
-        val ctx = ConformanceContext(label, client, fakeAdb, options.connectTimeoutMs)
+        val ctx = ConformanceContext(label, client, fakeAdb, options)
         ctxRef = ctx
         try {
           scenario(ctx)
@@ -84,10 +84,23 @@ object ConformanceRunner {
 fun conformanceTest(
   serverDiffMode: ServerDiffMode = ServerDiffMode.ORDERED,
   connectTimeoutMs: Long = 0L,
+  trackDevicesRetryDelayMs: Long = 0L,
+  amServiceTimeoutMs: Long = 0L,
+  amServiceRetryDelayMs: Long = 0L,
+  pmServiceTimeoutMs: Long = 0L,
+  pmServiceRetryDelayMs: Long = 0L,
   scenario: (ConformanceContext) -> Unit,
 ) {
   ConformanceRunner.run(
-    ConformanceOptions(serverDiffMode = serverDiffMode, connectTimeoutMs = connectTimeoutMs),
+    ConformanceOptions(
+      serverDiffMode = serverDiffMode,
+      connectTimeoutMs = connectTimeoutMs,
+      trackDevicesRetryDelayMs = trackDevicesRetryDelayMs,
+      amServiceTimeoutMs = amServiceTimeoutMs,
+      amServiceRetryDelayMs = amServiceRetryDelayMs,
+      pmServiceTimeoutMs = pmServiceTimeoutMs,
+      pmServiceRetryDelayMs = pmServiceRetryDelayMs,
+    ),
     scenario,
   )
 }
