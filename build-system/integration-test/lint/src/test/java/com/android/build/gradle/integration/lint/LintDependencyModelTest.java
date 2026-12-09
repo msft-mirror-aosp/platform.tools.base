@@ -16,12 +16,16 @@
 
 package com.android.build.gradle.integration.lint;
 
+import static com.android.build.gradle.integration.lint.LintReportAggregationTestUtils.lintAggregatedTextReportPath;
+import static com.android.build.gradle.integration.lint.LintReportAggregationTestUtils.lintReportTasks;
+import static com.android.build.gradle.integration.lint.LintReportAggregationTestUtils.lintTasks;
 import static com.android.build.gradle.options.BooleanOption.LINT_ANALYSIS_PER_COMPONENT;
 import static com.android.testutils.truth.PathSubject.assertThat;
 
 import static com.google.common.truth.Truth.assertThat;
 
 import com.android.build.gradle.integration.common.fixture.GradleBuildResult;
+import com.android.build.gradle.integration.common.fixture.GradleTaskExecutor;
 import com.android.build.gradle.integration.common.fixture.GradleTestProject;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
 import com.android.build.gradle.options.BooleanOption;
@@ -61,12 +65,27 @@ public class LintDependencyModelTest {
 
     @Test
     public void checkFindNestedResult() throws Exception {
+        checkFindNestedResult(false);
+    }
+
+    /** Like {@link #checkFindNestedResult()}, but checks the aggregated report. */
+    @Test
+    public void checkFindNestedResultWithReportAggregation() throws Exception {
+        checkFindNestedResult(true);
+    }
+
+    private void checkFindNestedResult(boolean aggregateReports) throws Exception {
+        ImmutableList<String> tasks =
+                ImmutableList.<String>builder()
+                        .add(":app:clean")
+                        .addAll(lintTasks("Debug", aggregateReports, ":app"))
+                        .build();
         // Run twice to catch issues with configuration caching
-        project.executor().run(":app:clean", ":app:lintDebug");
-        project.executor().run(":app:clean", ":app:lintDebug");
+        getExecutor(aggregateReports).run(tasks);
+        getExecutor(aggregateReports).run(tasks);
         project.getBuildResult().assertConfigurationCacheHit();
 
-        String textReport = readTextReportToString();
+        String textReport = readTextReportToString(aggregateReports);
 
         // Library dependency graph:
         //        ----------app----------
@@ -120,43 +139,95 @@ public class LintDependencyModelTest {
 
     @Test
     public void checkLintUpToDate() throws Exception {
-        ImmutableList<String> tasks =
-                ImmutableList.of(
-                        ":app:lintReportDebug",
-                        ":app:lintAnalyzeDebug",
-                        ":app:lintAnalyzeDebugAndroidTest",
-                        ":app:lintAnalyzeDebugUnitTest",
-                        ":androidlib:lintAnalyzeDebug",
-                        ":androidlib:lintAnalyzeDebugAndroidTest",
-                        ":androidlib:lintAnalyzeDebugUnitTest",
-                        ":javalib:lintAnalyzeJvmMain",
-                        ":javalib:lintAnalyzeJvmTest",
-                        ":javalib2:lintAnalyzeJvmMain",
-                        ":javalib2:lintAnalyzeJvmTest",
-                        ":indirectlib:lintAnalyzeJvmMain",
-                        ":indirectlib:lintAnalyzeJvmTest",
-                        ":indirectlib2:lintAnalyzeJvmMain",
-                        ":indirectlib2:lintAnalyzeJvmTest");
+        checkLintUpToDate(false);
+    }
 
-        GradleBuildResult firstResult = project.executor().run(":app:lintDebug");
+    /** Like {@link #checkLintUpToDate()}, but also checks the aggregated report task. */
+    @Test
+    public void checkLintUpToDateWithReportAggregation() throws Exception {
+        checkLintUpToDate(true);
+    }
+
+    private void checkLintUpToDate(boolean aggregateReports) throws Exception {
+        ImmutableList<String> tasks =
+                ImmutableList.<String>builder()
+                        .addAll(lintReportTasks("Debug", aggregateReports, ":app"))
+                        .add(
+                                ":app:lintAnalyzeDebug",
+                                ":app:lintAnalyzeDebugAndroidTest",
+                                ":app:lintAnalyzeDebugUnitTest",
+                                ":androidlib:lintAnalyzeDebug",
+                                ":androidlib:lintAnalyzeDebugAndroidTest",
+                                ":androidlib:lintAnalyzeDebugUnitTest",
+                                ":javalib:lintAnalyzeJvmMain",
+                                ":javalib:lintAnalyzeJvmTest",
+                                ":javalib2:lintAnalyzeJvmMain",
+                                ":javalib2:lintAnalyzeJvmTest",
+                                ":indirectlib:lintAnalyzeJvmMain",
+                                ":indirectlib:lintAnalyzeJvmTest",
+                                ":indirectlib2:lintAnalyzeJvmMain",
+                                ":indirectlib2:lintAnalyzeJvmTest")
+                        .build();
+
+        List<String> lintTaskPaths = lintTasks("Debug", aggregateReports, ":app");
+        GradleBuildResult firstResult = getExecutor(aggregateReports).run(lintTaskPaths);
         tasks.forEach(taskName -> firstResult.assertTask(taskName).didWork());
-        String textReport = readTextReportToString();
+        String textReport = readTextReportToString(aggregateReports);
         // TODO(b/182859396): There should be 5 warnings; see TODO in checkFindNestedResult().
         assertThat(textReport).contains("0 errors, 6 warnings");
 
-        GradleBuildResult secondResult = project.executor().run(":app:lintDebug");
+        GradleBuildResult secondResult = getExecutor(aggregateReports).run(lintTaskPaths);
         tasks.forEach(taskName -> secondResult.assertTask(taskName).wasUpToDate());
+    }
+
+    /**
+     * With lint report aggregation, the local report only contains the app module's issues, and the
+     * aggregated report also contains the issues from the app's dependencies.
+     */
+    @Test
+    public void checkLocalReportExcludesDependencyIssues() throws Exception {
+        getExecutor(true).run(lintTasks("Debug", true, ":app"));
+
+        String localReport = readReportToString(project.file("app/lint-report.txt"));
+        String aggregatedReport = readTextReportToString(true);
+        // Make sure the local report is a complete report, so that the doesNotContain checks below
+        // can't pass on an empty or truncated file.
+        assertThat(localReport).containsMatch("(\\d+ errors?, \\d+ warnings?|No issues found)");
+        List<String> dependencyFiles =
+                Arrays.asList(
+                        "androidlib/src/main/java/com/example/mylibrary/MyClass.java",
+                        "javalib/src/main/java/com/example/MyClass.java",
+                        "javalib2/src/main/java/com/example2/MyClass.java",
+                        "indirectlib/src/main/java/com/example/MyClass2.java",
+                        "indirectlib2/src/main/java/com/example2/MyClass2.java");
+        for (String dependencyFile : dependencyFiles) {
+            assertThat(localReport).doesNotContain(dependencyFile);
+            assertThat(aggregatedReport).contains(dependencyFile);
+        }
     }
 
     // Regression test for b/187964502
     @Test
     public void testMultipleJavaModuleDependencies() throws Exception {
+        testMultipleJavaModuleDependencies(false);
+    }
+
+    /**
+     * Like {@link #testMultipleJavaModuleDependencies()}, but with lint report aggregation, in
+     * which case both the local and the aggregated report tasks consume the report lint model.
+     */
+    @Test
+    public void testMultipleJavaModuleDependenciesWithReportAggregation() throws Exception {
+        testMultipleJavaModuleDependencies(true);
+    }
+
+    private void testMultipleJavaModuleDependencies(boolean aggregateReports) throws Exception {
         TestFileUtils.searchAndReplace(
                 project.getSubproject("app").getBuildFile(),
                 "checkDependencies = true",
                 "checkDependencies = false");
 
-        project.executor().run(":app:lintDebug");
+        getExecutor(aggregateReports).run(lintTasks("Debug", aggregateReports, ":app"));
 
         File lintModelDir =
                 project.getSubproject("app")
@@ -194,9 +265,25 @@ public class LintDependencyModelTest {
         result.assertTask(":app:lintAnalyzeDebug").didWork();
     }
 
+    private GradleTaskExecutor getExecutor(boolean aggregateReports) {
+        return project.executor().with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports);
+    }
+
+    /**
+     * Returns the app's debug text report that includes issues from its dependencies: the
+     * aggregated report with lint report aggregation, or the textOutput report without it.
+     */
     @NotNull
-    private String readTextReportToString() {
-        File textReportFile = project.file("app/lint-report.txt");
+    private String readTextReportToString(boolean aggregateReports) {
+        return readReportToString(
+                project.file(
+                        aggregateReports
+                                ? lintAggregatedTextReportPath("Debug", "app")
+                                : "app/lint-report.txt"));
+    }
+
+    @NotNull
+    private static String readReportToString(@NotNull File textReportFile) {
         String textReport =
                 FilesKt.readText(textReportFile, Charsets.UTF_8)
                         // Allow searching for substrings in Windows file reports as well

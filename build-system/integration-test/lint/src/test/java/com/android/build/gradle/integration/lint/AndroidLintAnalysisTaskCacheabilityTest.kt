@@ -24,6 +24,7 @@ import com.android.build.gradle.internal.scope.InternalArtifactType.ANDROID_TEST
 import com.android.build.gradle.internal.scope.InternalArtifactType.LINT_PARTIAL_RESULTS
 import com.android.build.gradle.internal.scope.InternalArtifactType.TEST_FIXTURES_LINT_PARTIAL_RESULTS
 import com.android.build.gradle.internal.scope.InternalArtifactType.UNIT_TEST_LINT_PARTIAL_RESULTS
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject.assertThat
 import com.android.utils.FileUtils
 import com.google.common.truth.Truth.assertThat
@@ -126,15 +127,22 @@ class AndroidLintAnalysisTaskCacheabilityTest {
     }
   }
 
+  @Test fun testDifferentProjectsProduceSameAnalysisOutputs() = testDifferentProjectsProduceSameAnalysisOutputs(aggregateReports = false)
+
+  /** Like [testDifferentProjectsProduceSameAnalysisOutputs], but checks the aggregated report. */
   @Test
-  fun testDifferentProjectsProduceSameAnalysisOutputs() {
-    project1.executor().run(":app:clean", ":app:lintDebug")
-    project2.executor().run(":app:clean", ":app:lintDebug")
+  fun testDifferentProjectsProduceSameAnalysisOutputsWithReportAggregation() =
+    testDifferentProjectsProduceSameAnalysisOutputs(aggregateReports = true)
+
+  private fun testDifferentProjectsProduceSameAnalysisOutputs(aggregateReports: Boolean) {
+    val tasks = listOf(":app:clean") + lintTasks("Debug", aggregateReports, ":app")
+    executor(project1, aggregateReports).run(tasks)
+    executor(project2, aggregateReports).run(tasks)
 
     // Assert that the differences between the projects cause differences in the projects' lint
     // reports.
-    val lintReport1 = project1.file("app/lint-report.txt")
-    val lintReport2 = project2.file("app/lint-report.txt")
+    val lintReport1 = lintReportFile(project1, aggregateReports)
+    val lintReport2 = lintReportFile(project2, aggregateReports)
     assertThat(lintReport1).contains("project1")
     assertThat(lintReport1).doesNotContain("project2")
     assertThat(lintReport1).doesNotContain("projectDir")
@@ -306,8 +314,14 @@ class AndroidLintAnalysisTaskCacheabilityTest {
    * Lint's encoding and decoding of source set paths depends on all the lint tasks having the correct source set information. This test
    * checks that the expected lint tasks are not UP-TO-DATE after modifying the library module's source directories.
    */
+  @Test fun testLintNotUpToDateAfterModifyingSourceSets() = testLintNotUpToDateAfterModifyingSourceSets(aggregateReports = false)
+
+  /** Like [testLintNotUpToDateAfterModifyingSourceSets], but also checks the aggregated report task. */
   @Test
-  fun testLintNotUpToDateAfterModifyingSourceSets() {
+  fun testLintNotUpToDateAfterModifyingSourceSetsWithReportAggregation() =
+    testLintNotUpToDateAfterModifyingSourceSets(aggregateReports = true)
+
+  private fun testLintNotUpToDateAfterModifyingSourceSets(aggregateReports: Boolean) {
     // Create extra source folders. foo1 and foo2 are identical, but bar is different.
     listOf("foo1", "foo2", "bar").forEach { srcDirName ->
       val srcDir = FileUtils.join(project1.getSubproject(":lib").projectDir, "src", srcDirName)
@@ -316,8 +330,13 @@ class AndroidLintAnalysisTaskCacheabilityTest {
       assetFile.writeText(if (srcDirName == "bar") "bar" else "foo")
     }
 
-    project1.executor().run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    // With lint report aggregation, also run lintAggregatedDebug so that the aggregated report task, which reports the :lib issues, is
+    // checked too. The local report task doesn't report dependency issues, but it still consumes the :lib lint models and partial results
+    // (its lint model is written with useModuleDependencyLintModels = true), so the :lib tasks run either way.
+    val tasks = lintTasks("Debug", aggregateReports, ":app")
+    val reportTasks = lintReportTasks("Debug", aggregateReports, ":app")
+    executor(project1, aggregateReports).run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").didWork()
       assertTask(":lib:lintAnalyzeDebug").didWork()
       assertTask(":lib:generateDebugLintModel").didWork()
@@ -337,8 +356,8 @@ class AndroidLintAnalysisTaskCacheabilityTest {
       """
         .trimIndent(),
     )
-    project1.executor().run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    executor(project1, aggregateReports).run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").didWork()
       assertTask(":lib:lintAnalyzeDebug").didWork()
       assertTask(":lib:generateDebugLintModel").didWork()
@@ -346,8 +365,8 @@ class AndroidLintAnalysisTaskCacheabilityTest {
 
     // Replace foo1 and foo2 and check again.
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "foo1", "foo2")
-    project1.executor().run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    executor(project1, aggregateReports).run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":lib:lintAnalyzeDebug").didWork()
       assertTask(":lib:generateDebugLintModel").didWork()
@@ -357,8 +376,8 @@ class AndroidLintAnalysisTaskCacheabilityTest {
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "foo2", "temp")
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "bar", "foo2")
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "temp", "bar")
-    project1.executor().run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    executor(project1, aggregateReports).run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":lib:lintAnalyzeDebug").didWork()
       assertTask(":lib:generateDebugLintModel").didWork()
@@ -377,8 +396,8 @@ class AndroidLintAnalysisTaskCacheabilityTest {
       """
         .trimIndent(),
     )
-    project1.executor().run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    executor(project1, aggregateReports).run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":lib:lintAnalyzeDebug").didWork()
       assertTask(":lib:generateDebugLintModel").didWork()
@@ -388,8 +407,8 @@ class AndroidLintAnalysisTaskCacheabilityTest {
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "fake", "temp")
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "bar", "fake")
     TestFileUtils.searchAndReplace(project1.getSubproject(":lib").buildFile, "temp", "bar")
-    project1.executor().run(":app:lintDebug").apply {
-      assertTask(":app:lintReportDebug").didWork()
+    executor(project1, aggregateReports).run(tasks).apply {
+      reportTasks.forEach { assertTask(it).didWork() }
       assertTask(":app:lintAnalyzeDebug").wasUpToDate()
       assertTask(":lib:lintAnalyzeDebug").didWork()
       assertTask(":lib:generateDebugLintModel").didWork()
@@ -451,8 +470,14 @@ class AndroidLintAnalysisTaskCacheabilityTest {
    *
    * Regression test for b/566069554.
    */
+  @Test fun testLintAnalysisNotReusedAfterMovingSourceRoot() = testLintAnalysisNotReusedAfterMovingSourceRoot(aggregateReports = false)
+
+  /** Like [testLintAnalysisNotReusedAfterMovingSourceRoot], but checks the aggregated report. */
   @Test
-  fun testLintAnalysisNotReusedAfterMovingSourceRoot() {
+  fun testLintAnalysisNotReusedAfterMovingSourceRootWithReportAggregation() =
+    testLintAnalysisNotReusedAfterMovingSourceRoot(aggregateReports = true)
+
+  private fun testLintAnalysisNotReusedAfterMovingSourceRoot(aggregateReports: Boolean) {
     TestFileUtils.appendToFile(project1.gradlePropertiesFile, "\norg.gradle.caching=true\n")
     val lib = project1.getSubproject(":lib")
     // Explicitly register src/main/kotlin so that this test doesn't depend on the default source directories.
@@ -462,16 +487,17 @@ class AndroidLintAnalysisTaskCacheabilityTest {
     // Prefix with a separator so that these don't also match the java-lib module's Foo.java.
     val fooInJava = File.separator + FileUtils.join("lib", "src", "main", "java", "com", "example", "Foo.java")
     val fooInKotlin = File.separator + FileUtils.join("lib", "src", "main", "kotlin", "com", "example", "Foo.java")
-    val lintReport = project1.file("app/lint-report.txt")
+    val lintReport = lintReportFile(project1, aggregateReports)
+    val tasks = lintTasks("Debug", aggregateReports, ":app")
 
-    project1.executor().run("clean", ":app:lintDebug")
+    executor(project1, aggregateReports).run(listOf("clean") + tasks)
     assertThat(lintReport).contains(fooInJava)
     assertThat(lintReport).doesNotContain(fooInKotlin)
 
     // Move src/main/java to src/main/kotlin, and check that the build cache entry from the first build is not reused, even though the
     // configuration cache entry is.
     Files.move(javaRoot.toPath(), kotlinRoot.toPath())
-    project1.executor().run("clean", ":app:lintDebug").apply {
+    executor(project1, aggregateReports).run(listOf("clean") + tasks).apply {
       assertConfigurationCacheHit()
       assertTask(":lib:lintAnalyzeDebug").didWork()
     }
@@ -481,7 +507,7 @@ class AndroidLintAnalysisTaskCacheabilityTest {
     // Move the sources back without cleaning, and check that the task is not UP-TO-DATE, but that the (still valid) build cache entry from
     // the first build is reused.
     Files.move(kotlinRoot.toPath(), javaRoot.toPath())
-    project1.executor().run(":app:lintDebug").apply { assertTask(":lib:lintAnalyzeDebug").wasFromCache() }
+    executor(project1, aggregateReports).run(tasks).apply { assertTask(":lib:lintAnalyzeDebug").wasFromCache() }
     assertThat(lintReport).contains(fooInJava)
     assertThat(lintReport).doesNotContain(fooInKotlin)
   }
@@ -494,7 +520,15 @@ class AndroidLintAnalysisTaskCacheabilityTest {
    * Regression test for b/566069554.
    */
   @Test
-  fun testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRoots() {
+  fun testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRoots() =
+    testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRoots(aggregateReports = false)
+
+  /** Like [testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRoots], but checks the aggregated report. */
+  @Test
+  fun testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRootsWithReportAggregation() =
+    testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRoots(aggregateReports = true)
+
+  private fun testLintAnalysisNotReusedAfterMovingFileBetweenExistingSourceRoots(aggregateReports: Boolean) {
     TestFileUtils.appendToFile(project1.gradlePropertiesFile, "\norg.gradle.caching=true\n")
     val lib = project1.getSubproject(":lib")
     TestFileUtils.appendToFile(lib.buildFile, "\nandroid.sourceSets.main.java.srcDirs += 'src/main/kotlin'\n")
@@ -506,16 +540,17 @@ class AndroidLintAnalysisTaskCacheabilityTest {
     zooInKotlinFile.writeText("package com.example;\n\npublic class Zoo {}\n")
     val fooInJava = File.separator + FileUtils.join("lib", "src", "main", "java", "com", "example", "Foo.java")
     val fooInKotlin = File.separator + FileUtils.join("lib", "src", "main", "kotlin", "com", "example", "Foo.java")
-    val lintReport = project1.file("app/lint-report.txt")
+    val lintReport = lintReportFile(project1, aggregateReports)
+    val tasks = lintTasks("Debug", aggregateReports, ":app")
 
-    project1.executor().run(":app:lintDebug")
+    executor(project1, aggregateReports).run(tasks)
     assertThat(lintReport).contains(fooInJava)
     assertThat(lintReport).doesNotContain(fooInKotlin)
 
     // Move Foo.java to src/main/kotlin without cleaning, and check that the task is not UP-TO-DATE. src/main/java still exists (it contains
     // the now empty com/example directory).
     Files.move(fooInJavaFile.toPath(), fooInKotlinFile.toPath())
-    project1.executor().run(":app:lintDebug").apply {
+    executor(project1, aggregateReports).run(tasks).apply {
       assertConfigurationCacheHit()
       assertTask(":lib:lintAnalyzeDebug").didWork()
     }
@@ -524,8 +559,18 @@ class AndroidLintAnalysisTaskCacheabilityTest {
 
     // Move Foo.java back without cleaning.
     Files.move(fooInKotlinFile.toPath(), fooInJavaFile.toPath())
-    project1.executor().run(":app:lintDebug").apply { assertTask(":lib:lintAnalyzeDebug").wasFromCache() }
+    executor(project1, aggregateReports).run(tasks).apply { assertTask(":lib:lintAnalyzeDebug").wasFromCache() }
     assertThat(lintReport).contains(fooInJava)
     assertThat(lintReport).doesNotContain(fooInKotlin)
   }
+
+  private fun executor(project: GradleTestProject, aggregateReports: Boolean) =
+    project.executor().with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
+
+  /**
+   * Returns the app module's debug text report that includes issues from its dependencies: the aggregated report with lint report
+   * aggregation, or the textOutput report without it.
+   */
+  private fun lintReportFile(project: GradleTestProject, aggregateReports: Boolean) =
+    project.file(if (aggregateReports) lintAggregatedTextReportPath("Debug", "app") else "app/lint-report.txt")
 }
