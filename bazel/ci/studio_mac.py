@@ -102,7 +102,7 @@ def studio_mac_arm(build_env: bazel.BuildEnv) -> None:
       '//tools/vendor/google/lume-release/dist:lightbuild',
       '//tools/vendor/google/lume/dist:lightbuild',
       '//tools/vendor/google/lume/lightbuild-cli/dist:release_pkg',
-      '//tools/vendor/google/apksim-ci:apksim_dist',
+      '//tools/vendor/google/apksim:apksim_dist',
   ]
   flags = build_flags(build_env) + [
       '--discard_analysis_cache',
@@ -146,7 +146,7 @@ def studio_mac_arm(build_env: bazel.BuildEnv) -> None:
               ('tools/vendor/google/lume-release/dist/lightbuild.zip', ''),
               ('tools/vendor/google/lume/dist/lightbuild.zip', 'lightbuild-dev.zip'),
               ('tools/vendor/google/lume/lightbuild-cli/dist/lightbuild-cli.zip', ''),
-              ('tools/vendor/google/apksim-ci/apksim_dist.tar.zst', ''),
+              ('tools/vendor/google/apksim/apksim_dist.tar.zst', ''),
           ],
       )
     if result.exit_code != bazel.EXITCODE_NO_TESTS_FOUND:

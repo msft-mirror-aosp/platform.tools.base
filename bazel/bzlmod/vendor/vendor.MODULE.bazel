@@ -24,8 +24,5 @@ local_path_override(
     path = "hardware/google/aemu",
 )
 
-bazel_dep(name = "apksim")
-local_path_override(
-    module_name = "apksim",
-    path = "tools/vendor/google/apksim",
-)
+# Android APK Simulator (apksim)
+include("//tools/vendor/google/apksim:apksim.MODULE.bazel")
