@@ -65,6 +65,19 @@ public final class KeystoreHelper {
     private static final String CERTIFICATE_DESC = "CN=Android Debug,O=Android,C=US";
 
     /**
+     * Default RSA key size (in bits) for user-facing signing keystores created via
+     * {@link #createNewStore(String, File, String, String, String, String, int)}.
+     */
+    public static final int DEFAULT_KEY_SIZE = 4096;
+
+    /**
+     * Default RSA key size (in bits) for automatically generated debug keystores created via
+     * {@link #createDebugStore(String, File, String, String, String, ILogger)}. Kept at 2048 bits
+     * so debug keystore generation stays fast across build and test suites.
+     */
+    public static final int DEFAULT_DEBUG_KEY_SIZE = 2048;
+
+    /**
      * Generated certificate validity.
      */
     private static final int DEFAULT_VALIDITY_YEARS = 30;
@@ -100,12 +113,13 @@ public final class KeystoreHelper {
             @NonNull ILogger logger) throws KeytoolException {
 
         return createNewStore(storeType, storeFile, storePassword, keyPassword, keyAlias,
-                CERTIFICATE_DESC, DEFAULT_VALIDITY_YEARS);
+                CERTIFICATE_DESC, DEFAULT_VALIDITY_YEARS, DEFAULT_DEBUG_KEY_SIZE);
     }
 
     /**
-     * Creates a new store with a self-signed certificate. The certificate will be valid starting
-     * from the current date up to the number of years provided.
+     * Creates a new store with a self-signed certificate using {@link #DEFAULT_KEY_SIZE} (4096-bit
+     * RSA). The certificate will be valid starting from the current date up to the number of years
+     * provided.
      *
      * @param storeType an optional type of keystore; if {@code null} the default
      * @param storeFile the file where the store should be created
@@ -133,7 +147,7 @@ public final class KeystoreHelper {
                 keyAlias,
                 dn,
                 validityYears,
-                /* keySize= */ 2048);
+                DEFAULT_KEY_SIZE);
     }
 
     /**
@@ -180,8 +194,12 @@ public final class KeystoreHelper {
                 ks.load(null, null);
             }
 
+            // Match apksig's V2SchemeSigner digest selection so the certificate digest is not
+            // weaker than the generated RSA key.
+            String signatureAlgorithm = keySize > 3072 ? "SHA512withRSA" : "SHA256withRSA";
             Pair<PrivateKey, X509Certificate> generated =
-                    generateKeyAndCertificate("RSA", "SHA256withRSA", validityYears, dn, keySize);
+                    generateKeyAndCertificate(
+                            "RSA", signatureAlgorithm, validityYears, dn, keySize);
             ks.setKeyEntry(keyAlias, generated.getFirst(), keyPassword.toCharArray(),
                     new Certificate[]{generated.getSecond()});
             FileOutputStream fos = new FileOutputStream(storeFile);

@@ -30,6 +30,7 @@ import java.io.InputStream;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.RSAPublicKey;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
@@ -160,6 +161,78 @@ public class KeyStoreHelperTest {
             Assert.assertEquals(
                     "Failed to load keystore: keystore password was incorrect", e.getMessage());
         }
+    }
+
+    @Test
+    public void testCreateNewStoreDefaultsToRsa4096WithSha512() throws Exception {
+        File tempFolder = mTemporaryFolder.newFolder();
+        File keystoreFile = new File(tempFolder, "release.jks");
+
+        KeystoreHelper.createNewStore(
+                null,
+                keystoreFile,
+                "storePass",
+                "keyPass",
+                "releaseKey",
+                "CN=Release Test",
+                25);
+
+        CertificateInfo info =
+                KeystoreHelper.getCertificateInfo(
+                        null, keystoreFile, "storePass", "keyPass", "releaseKey");
+        X509Certificate cert = info.getCertificate();
+        assertEquals("RSA", cert.getPublicKey().getAlgorithm());
+        assertEquals(
+                KeystoreHelper.DEFAULT_KEY_SIZE,
+                ((RSAPublicKey) cert.getPublicKey()).getModulus().bitLength());
+        assertEquals("SHA512withRSA", cert.getSigAlgName());
+        assertTrue(SigningKeyValidator.validate(info).isStrong());
+    }
+
+    @Test
+    public void testCreateDebugStoreUsesRsa2048WithSha256() throws Exception {
+        File tempFolder = mTemporaryFolder.newFolder();
+        File keystoreFile = new File(tempFolder, "debug.keystore");
+
+        KeystoreHelper.createDebugStore(
+                null, keystoreFile, "android", "android", "AndroidDebugKey", new FakeLogger());
+
+        CertificateInfo info =
+                KeystoreHelper.getCertificateInfo(
+                        null, keystoreFile, "android", "android", "AndroidDebugKey");
+        X509Certificate cert = info.getCertificate();
+        assertEquals("RSA", cert.getPublicKey().getAlgorithm());
+        assertEquals(
+                KeystoreHelper.DEFAULT_DEBUG_KEY_SIZE,
+                ((RSAPublicKey) cert.getPublicKey()).getModulus().bitLength());
+        assertEquals("SHA256withRSA", cert.getSigAlgName());
+        assertTrue(SigningKeyValidator.validate(info).isStrong());
+    }
+
+    @Test
+    public void testCreateNewStoreExplicitKeySizesSelectExpectedSignatureAlgorithm()
+            throws Exception {
+        File tempFolder = mTemporaryFolder.newFolder();
+
+        File ks2048 = new File(tempFolder, "ks2048.jks");
+        KeystoreHelper.createNewStore(
+                null, ks2048, "storePass", "keyPass", "key2048", "CN=Test 2048", 25, 2048);
+        X509Certificate cert2048 =
+                KeystoreHelper.getCertificateInfo(
+                                null, ks2048, "storePass", "keyPass", "key2048")
+                        .getCertificate();
+        assertEquals(2048, ((RSAPublicKey) cert2048.getPublicKey()).getModulus().bitLength());
+        assertEquals("SHA256withRSA", cert2048.getSigAlgName());
+
+        File ks3072 = new File(tempFolder, "ks3072.jks");
+        KeystoreHelper.createNewStore(
+                null, ks3072, "storePass", "keyPass", "key3072", "CN=Test 3072", 25, 3072);
+        X509Certificate cert3072 =
+                KeystoreHelper.getCertificateInfo(
+                                null, ks3072, "storePass", "keyPass", "key3072")
+                        .getCertificate();
+        assertEquals(3072, ((RSAPublicKey) cert3072.getPublicKey()).getModulus().bitLength());
+        assertEquals("SHA256withRSA", cert3072.getSigAlgName());
     }
 
     private static class FakeLogger implements ILogger {
