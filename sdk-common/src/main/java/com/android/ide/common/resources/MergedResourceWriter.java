@@ -66,7 +66,6 @@ import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Future;
 
-import javax.inject.Inject;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -413,7 +412,6 @@ public class MergedResourceWriter
 
         private final FileGenerationParameters workItem;
 
-        @Inject
         public FileGenerationWorkAction(FileGenerationParameters workItem) {
             this.workItem = workItem;
         }

@@ -41,7 +41,6 @@ kotlin_library(
         "//tools/base/sdklib:tools.sdklib",
         "//tools/base/signflinger",
         "@maven//:com.google.code.gson.gson",
-        "@maven//:javax.inject.javax.inject",
         "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
         "@maven//:org.ow2.asm.asm-commons",
     ],

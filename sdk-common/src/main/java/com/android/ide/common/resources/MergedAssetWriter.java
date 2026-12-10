@@ -37,8 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
-import javax.inject.Inject;
-
 /** A {@link MergeWriter} for assets, using {@link AssetItem}. */
 public class MergedAssetWriter
         extends MergeWriter<AssetItem, MergedAssetWriter.AssetWorkParameters> {
@@ -75,7 +73,6 @@ public class MergedAssetWriter
         private final List<AssetItem> assetItemBucket;
         private final File rootFolder;
 
-        @Inject
         public AssetWorkAction(AssetWorkParameters parameters) {
             this.assetItemBucket = parameters.assetItemBucket;
             this.rootFolder = parameters.rootFolder;
