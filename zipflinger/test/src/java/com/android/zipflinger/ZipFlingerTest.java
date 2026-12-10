@@ -1000,6 +1000,43 @@ public class ZipFlingerTest extends AbstractZipflingerTest {
     }
 
     @Test
+    public void testZipSourceStoredEntryWithInflatedCompressedSize() throws Exception {
+        byte[] content = new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+        Path src = getTestPath("testZipSourceStoredEntryWithInflatedCompressedSize.zip");
+        try (ZipArchive archive = new ZipArchive(src)) {
+            archive.add(new BytesSource(content, "a", Deflater.NO_COMPRESSION));
+        }
+
+        // Inflate the compressed size of the STORED entry in the Central Directory. The archive
+        // still parses because ZipMap locates STORED payloads with the uncompressed size.
+        long inflatedSize = 1 << 20;
+        ZipMap map = ZipMap.from(src, false);
+        long cdRecordOffset =
+                map.getCdLoc().first + map.getEntries().get("a").getCdLocation().first;
+        ByteBuffer csize = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
+        csize.putInt(Ints.longToUint(inflatedSize)).rewind();
+        try (ZipWriter writer = new ZipWriter(src)) {
+            writer.write(csize, cdRecordOffset + 20); // Compressed size field of the CD record.
+        }
+        Assert.assertEquals(inflatedSize, ZipArchive.listEntries(src).get("a").getCompressedSize());
+
+        // Copying the entry must only take space for the payload bytes that are written.
+        Path dst = getTestPath("testZipSourceStoredEntryWithInflatedCompressedSizeCopy.zip");
+        try (ZipArchive archive = new ZipArchive(dst)) {
+            ZipSource zipSource = new ZipSource(src);
+            zipSource.select("a", "a");
+            archive.add(zipSource);
+        }
+
+        Assert.assertEquals("Copy size", Files.size(src), Files.size(dst));
+        Entry copy = verifyArchive(dst).get("a");
+        Assert.assertEquals("Copy compressed size", content.length, copy.getCompressedSize());
+        try (ZipArchive archive = new ZipArchive(dst)) {
+            Assert.assertEquals(ByteBuffer.wrap(content), archive.getContent("a"));
+        }
+    }
+
+    @Test
     public void testTransferFromInputStream() throws Exception {
         byte[] content1 = new byte[] {1, 2, 3, 4};
         byte[] content2 = new byte[] {5, 6, 7, 8, 9, 10};

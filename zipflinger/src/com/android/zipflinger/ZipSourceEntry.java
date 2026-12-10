@@ -17,6 +17,7 @@
 package com.android.zipflinger;
 
 import com.android.annotations.NonNull;
+
 import java.io.IOException;
 
 class ZipSourceEntry extends Source {
@@ -27,7 +28,11 @@ class ZipSourceEntry extends Source {
     protected ZipSourceEntry(@NonNull String name, @NonNull Entry entry, ZipSource zipSource) {
         super(name);
         this.zipSource = zipSource;
-        compressedSize = entry.getCompressedSize();
+        // writeTo() copies the payload, so its size is the compressed size of the copy. Don't
+        // trust the Central Directory compressed size: ZipMap sizes STORED payloads with the
+        // uncompressed size, and a larger bogus value would make ZipArchive reserve output space
+        // that is never written.
+        compressedSize = entry.getPayloadLocation().size();
         uncompressedSize = entry.getUncompressedSize();
         crc = entry.getCrc();
         compressionFlag = entry.getCompressionFlag();
