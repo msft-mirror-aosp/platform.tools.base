@@ -21,6 +21,7 @@ import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.fixture.app.MinimalSubProject
 import com.android.build.gradle.integration.common.fixture.app.MultiModuleTestProject
 import com.android.build.gradle.options.BooleanOption.LINT_ANALYSIS_PER_COMPONENT
+import com.android.build.gradle.options.BooleanOption.LINT_REPORT_AGGREGATION
 import com.android.testutils.truth.PathSubject.assertThat
 import java.io.File
 import org.junit.Before
@@ -31,7 +32,10 @@ import org.junit.runners.Parameterized
 
 /** Integration test testing cases when lint should analyze test sources. */
 @RunWith(Parameterized::class)
-class LintCheckTestSourcesTest(private val lintAnalysisPerComponent: Boolean) {
+class LintCheckTestSourcesTest(
+  private val lintAnalysisPerComponent: Boolean,
+  private val aggregateReports: Boolean,
+) {
 
   private val app = MinimalSubProject.app("com.example.app")
   private val lib = MinimalSubProject.lib("com.example.lib")
@@ -52,11 +56,16 @@ class LintCheckTestSourcesTest(private val lintAnalysisPerComponent: Boolean) {
       .create()
 
   companion object {
-    @JvmStatic @Parameterized.Parameters(name = "lintAnalysisPerComponent_{0}") fun params() = listOf(true, false)
+    @JvmStatic
+    @Parameterized.Parameters(name = "lintAnalysisPerComponent={0}, aggregateReports={1}")
+    fun params() = withAndWithoutReportAggregation(listOf(arrayOf(true), arrayOf(false)))
   }
 
   @Before
   fun before() {
+    // With lint report aggregation, checkDependencies is ignored: dependency issues are reported by the aggregated report instead, so
+    // only set it without aggregation to test the configuration users would actually have.
+    val checkDependencies = if (aggregateReports) "" else "checkDependencies = true"
     project
       .getSubproject(":app")
       .buildFile
@@ -68,7 +77,7 @@ class LintCheckTestSourcesTest(private val lintAnalysisPerComponent: Boolean) {
                 abortOnError = false
                 enable('StopShip')
                 textOutput = file("lint-results.txt")
-                checkDependencies = true
+                $checkDependencies
             }
         }
         """
@@ -186,16 +195,19 @@ class LintCheckTestSourcesTest(private val lintAnalysisPerComponent: Boolean) {
 
   @Test
   fun testCheckTestSources() {
+    val tasks = lintTasks("Release", aggregateReports, ":app")
+    val app = project.getSubproject(":app")
+    val localReportFile = app.file("lint-results.txt")
+    val reportFile = app.file(lintTextReportWithDependenciesPath("Release", aggregateReports, "lint-results.txt"))
     // check that there are no errors before adding "checkTestSources true"
-    getExecutor().run(":app:lintRelease")
-    val reportFile = File(project.getSubproject("app").projectDir, "lint-results.txt")
+    getExecutor().run(tasks)
     assertThat(reportFile).exists()
     assertThat(reportFile).doesNotContain("Error: STOPSHIP")
     // Add "checkTestSources true" to all build files, and then check for errors.
     project.getSubproject(":app").buildFile.appendText("\nandroid.lintOptions.checkTestSources = true\n")
     project.getSubproject(":lib").buildFile.appendText("\nandroid.lintOptions.checkTestSources = true\n")
     project.getSubproject(":javaLib").buildFile.appendText("\nlintOptions.checkTestSources = true\n")
-    getExecutor().run(":app:lintRelease")
+    getExecutor().run(tasks)
     assertThat(reportFile).exists()
     assertThat(reportFile)
       .containsAllOf(
@@ -205,10 +217,21 @@ class LintCheckTestSourcesTest(private val lintAnalysisPerComponent: Boolean) {
         "LibUnitTest.java:4: Error: STOPSHIP comment found",
         "LibAndroidTest.java:4: Error: STOPSHIP comment found",
       )
+    if (aggregateReports) {
+      // The local report only includes issues from the app's own test sources.
+      assertThat(localReportFile).exists()
+      assertThat(localReportFile)
+        .containsAllOf("AppUnitTest.java:4: Error: STOPSHIP comment found", "AppAndroidTest.java:4: Error: STOPSHIP comment found")
+      assertThat(localReportFile).doesNotContain("JavaLibUnitTest.java")
+      assertThat(localReportFile).doesNotContain("LibUnitTest.java")
+      assertThat(localReportFile).doesNotContain("LibAndroidTest.java")
+    }
   }
 
   @Test
   fun testIgnoreTestSources() {
+    // This only checks the app's own sources, so it reads the local report (written to textOutput) in both modes; running it with
+    // aggregation checks that the local report task honors ignoreTestSources.
     // check that there are no unused resource warnings before adding "ignoreTestSources true"
     getExecutor().run(":app:lintRelease")
     val reportFile = File(project.getSubproject("app").projectDir, "lint-results.txt")
@@ -222,6 +245,6 @@ class LintCheckTestSourcesTest(private val lintAnalysisPerComponent: Boolean) {
   }
 
   private fun getExecutor(): GradleTaskExecutor {
-    return project.executor().with(LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+    return project.executor().with(LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent).with(LINT_REPORT_AGGREGATION, aggregateReports)
   }
 }

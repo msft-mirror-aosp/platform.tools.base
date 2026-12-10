@@ -20,10 +20,14 @@ import com.android.build.gradle.integration.common.fixture.BaseGradleExecutor
 import com.android.build.gradle.integration.common.fixture.GradleTaskExecutor
 import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.truth.ScannerSubject
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject.assertThat
 import com.google.common.truth.Truth.assertThat
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * Test for the standalone lint plugin.
@@ -34,7 +38,12 @@ import org.junit.Test
  *     $ ./gradlew :base:build-system:integration-test:lint:test --tests=LintStandaloneCustomRuleTest
  * </pre>
  */
-class LintStandaloneCustomRuleTest {
+@RunWith(Parameterized::class)
+class LintStandaloneCustomRuleTest(private val aggregateReports: Boolean) {
+
+  companion object {
+    @Parameterized.Parameters(name = "aggregateReports={0}") @JvmStatic fun params() = listOf(true, false)
+  }
 
   @get:Rule val project = GradleTestProject.builder().fromTestProject("lintStandaloneCustomRules").create()
 
@@ -51,10 +60,18 @@ class LintStandaloneCustomRuleTest {
     assertThat(file)
       .contains("MyClass.java:3: Error: Do not implement java.util.List directly [UnitTestLintCheck2 from com.example.google.lint]")
     assertThat(file).contains("1 error")
+    if (aggregateReports) {
+      val aggregatedFile = project.getSubproject("library").file(LINT_STANDALONE_AGGREGATED_TEXT_REPORT_PATH)
+      assertThat(aggregatedFile).exists()
+      assertThat(aggregatedFile)
+        .contains("MyClass.java:3: Error: Do not implement java.util.List directly [UnitTestLintCheck2 from com.example.google.lint]")
+    }
   }
 
   @Test
   fun checkPublishing() {
+    // Publishing doesn't run lint, so lint report aggregation doesn't affect this test.
+    assumeFalse(aggregateReports)
     executor().run(":library:publishAllPublicationsToMavenRepository")
 
     val publishDir = project.file("repo/org/example/sample/library/0.1")
@@ -71,11 +88,13 @@ class LintStandaloneCustomRuleTest {
     // Android report. Conversely, there are Android issues in the lint module
     // (/sdcard references) which are not included in that report, but *are*
     // included in the Android app report.
-    executor().run(":app:clean", ":lint:lint", ":app:lint")
-    val result = executor().run(":app:clean", ":lint:lint", ":app:lint")
+    val tasks = listOf(":app:clean", ":lint:lint") + lintTasks("Debug", aggregateReports, ":app")
+    executor().run(tasks)
+    val result = executor().run(tasks)
 
     val lintReport = project.getSubproject("lint").file("lint-results.txt")
-    val appReport = project.getSubproject("app").file("lint-report.txt")
+    val app = project.getSubproject("app")
+    val appReport = app.file(lintTextReportWithDependenciesPath("Debug", aggregateReports, "lint-report.txt"))
     assertThat(lintReport).exists()
     assertThat(appReport).exists()
 
@@ -90,6 +109,14 @@ class LintStandaloneCustomRuleTest {
     assertThat(lintReport).contains(jdkSpecific)
     assertThat(appReport).doesNotContain(jdkSpecific)
 
+    if (aggregateReports) {
+      // The local app report doesn't include issues from the lint/ dependency.
+      val localAppReport = app.file("lint-report.txt")
+      assertThat(localAppReport).exists()
+      assertThat(localAppReport).doesNotContain(androidSpecific)
+      assertThat(localAppReport).doesNotContain(jdkSpecific)
+    }
+
     // This is also regression test for b/204552946: without the fix but with the additional
     // attribute as applied in app/build.gradle the above issues would be missing and the below
     // warning would be present.
@@ -101,6 +128,9 @@ class LintStandaloneCustomRuleTest {
   }
 
   private fun executor(): GradleTaskExecutor {
-    return project.executor().withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.ON)
+    return project
+      .executor()
+      .withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.ON)
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
   }
 }

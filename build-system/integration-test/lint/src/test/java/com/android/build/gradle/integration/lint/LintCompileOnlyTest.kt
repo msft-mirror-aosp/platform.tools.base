@@ -20,13 +20,20 @@ import com.android.build.gradle.integration.common.fixture.GradleTestProject
 import com.android.build.gradle.integration.common.fixture.app.MinimalSubProject
 import com.android.build.gradle.integration.common.fixture.app.MultiModuleTestProject
 import com.android.build.gradle.integration.common.utils.TestFileUtils
+import com.android.build.gradle.options.BooleanOption
 import com.android.testutils.truth.PathSubject
 import com.google.common.truth.Truth
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
-class LintCompileOnlyTest {
+@RunWith(Parameterized::class)
+class LintCompileOnlyTest(private val aggregateReports: Boolean) {
+
+  companion object {
+    @Parameterized.Parameters(name = "aggregateReports={0}") @JvmStatic fun params() = listOf(true, false)
+  }
 
   private val app =
     MinimalSubProject.app("com.example.app")
@@ -139,37 +146,51 @@ class LintCompileOnlyTest {
   @Test
   fun testLintWithCompileOnlyDependencies() {
     // Run twice to catch issues with configuration caching
-    project.executor().run("clean", ":app:lint")
-    project.executor().run("clean", ":app:lint")
+    executor().run("clean", ":app:lint")
+    executor().run("clean", ":app:lint")
     project.buildResult.assertConfigurationCacheHit()
     Truth.assertThat(project.buildResult.failedTasks).isEmpty()
   }
 
   @Test
   fun testLintCheckDependenciesWithCompileOnlyDependencies() {
+    // With lint report aggregation, checkDependencies is ignored: dependency issues are reported by the aggregated report instead.
+    val checkDependencies = if (aggregateReports) "" else "checkDependencies = true"
     TestFileUtils.appendToFile(
       project.getSubproject(":app").buildFile,
       """
       android {
           lintOptions {
-              checkDependencies = true
+              $checkDependencies
               abortOnError = false
           }
       }
       """
         .trimIndent(),
     )
+    val tasks = listOf("clean") + lintTasks("Release", aggregateReports, ":app")
     // Run twice to catch issues with configuration caching
-    project.executor().run("clean", ":app:lintRelease")
-    project.executor().run("clean", ":app:lintRelease")
+    executor().run(tasks)
+    executor().run(tasks)
     project.buildResult.assertConfigurationCacheHit()
     Truth.assertThat(project.buildResult.failedTasks).isEmpty()
-    val reportFile = File(project.getSubproject(":app").projectDir, "lint-results.txt")
+    val app = project.getSubproject(":app")
+    val reportFile = app.file(lintTextReportWithDependenciesPath("Release", aggregateReports, "lint-results.txt"))
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile)
       .containsAllOf("Foo.java:4: Error: STOPSHIP comment found", "Bar.java:4: Error: STOPSHIP comment found")
     // We don't expect issues from the indirect compileOnly dependency, but we include it in the
     // project as a regression test for b/191296077
     PathSubject.assertThat(reportFile).doesNotContain("Baz.java:4: Error: STOPSHIP comment found")
+    if (aggregateReports) {
+      // The local report doesn't include issues from dependencies.
+      val localReportFile = app.file("lint-results.txt")
+      PathSubject.assertThat(localReportFile).exists()
+      PathSubject.assertThat(localReportFile).doesNotContain("Foo.java")
+      PathSubject.assertThat(localReportFile).doesNotContain("Bar.java")
+      PathSubject.assertThat(localReportFile).doesNotContain("Baz.java")
+    }
   }
+
+  private fun executor() = project.executor().with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
 }

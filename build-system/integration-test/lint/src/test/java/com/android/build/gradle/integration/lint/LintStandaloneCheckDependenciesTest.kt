@@ -16,6 +16,7 @@
 
 package com.android.build.gradle.integration.lint
 
+import com.android.build.gradle.integration.common.fixture.project.GradleBuild
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.PluginType
 import com.android.build.gradle.options.BooleanOption
@@ -127,7 +128,7 @@ class LintStandaloneCheckDependenciesTest(private val lintAnalysisPerComponent: 
   @Test
   fun testCheckDependenciesFalseAndTrue() {
     val build = rule.build
-    val executor = build.executor.with(BooleanOption.LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+    val executor = getExecutor(build)
     val expectedLib2AnalyzeTask = if (lintAnalysisPerComponent) ":java-lib2:lintAnalyzeJvmMain" else ":java-lib2:lintAnalyzeJvm"
 
     // With checkDependencies = false, dependency analysis still runs (for partial results) but dependency issues are not reported.
@@ -217,7 +218,7 @@ class LintStandaloneCheckDependenciesTest(private val lintAnalysisPerComponent: 
       reconfigurePlugin(PluginType.LINT) { fatal += "UseValueOf" }
     }
 
-    val executor = build.executor.with(BooleanOption.LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+    val executor = getExecutor(build)
     val expectedLib2VitalAnalyzeTask =
       if (lintAnalysisPerComponent) ":java-lib2:lintVitalAnalyzeJvmMain" else ":java-lib2:lintVitalAnalyzeJvm"
 
@@ -269,7 +270,7 @@ class LintStandaloneCheckDependenciesTest(private val lintAnalysisPerComponent: 
       }
     }
 
-    val executor = build.executor.with(BooleanOption.LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+    val executor = getExecutor(build)
     executor.run(":java-lib1:updateLintBaseline")
 
     val baselineFile = build.javaLibrary(":java-lib1").resolve("lint-baseline.xml")
@@ -279,4 +280,11 @@ class LintStandaloneCheckDependenciesTest(private val lintAnalysisPerComponent: 
     // With all own + dependency issues baselined, :java-lib1:lint now succeeds with no errors.
     executor.run(":java-lib1:lint")
   }
+
+  // Lint report aggregation is disabled because this test covers legacy checkDependencies behavior, which is ignored with aggregation
+  // (b/515119650).
+  private fun getExecutor(build: GradleBuild) =
+    build.executor
+      .with(BooleanOption.LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, false)
 }

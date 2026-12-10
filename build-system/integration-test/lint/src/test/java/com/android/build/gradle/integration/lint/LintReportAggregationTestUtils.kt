@@ -85,6 +85,14 @@ fun lintTextReportPaths(variant: String, aggregateReports: Boolean, textOutputPa
 }
 
 /**
+ * Returns the module-relative path of the text report for [variant] that includes issues from dependencies: the aggregated report when
+ * [aggregateReports] is true, or [textOutputPath] (the DSL's `textOutput` location, which includes dependency issues when
+ * `checkDependencies` is true) otherwise.
+ */
+fun lintTextReportWithDependenciesPath(variant: String, aggregateReports: Boolean, textOutputPath: String): String =
+  if (aggregateReports) lintAggregatedTextReportPath(variant) else textOutputPath
+
+/**
  * The module-relative path of the aggregated text report written by the standalone lint plugin (`com.android.lint`).
  *
  * Unlike [lintAggregatedTextReportPath], the standalone plugin doesn't append a variant name to the report file name.

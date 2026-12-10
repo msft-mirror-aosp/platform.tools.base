@@ -26,9 +26,11 @@ import com.android.build.gradle.integration.common.fixture.GradleTestProject;
 import com.android.build.gradle.integration.common.utils.TestFileUtils;
 import com.android.build.gradle.options.BooleanOption;
 import com.android.utils.FileUtils;
-import java.io.File;
+
 import org.junit.Rule;
 import org.junit.Test;
+
+import java.io.File;
 
 /**
  * Assemble tests for lintLibraryModel.
@@ -48,7 +50,8 @@ public class LintLibraryModelTest {
                     .fromTestProject("lintLibraryModel")
                     .create();
 
-    private static final String APPLY_THE_PLUGIN_TO_JAVA_LIBRARY_PROJECT = "Apply the 'com.android.lint' plugin to java library project";
+    private static final String APPLY_THE_PLUGIN_TO_JAVA_LIBRARY_PROJECT =
+            "Apply the 'com.android.lint' plugin to java library project";
 
     @Test
     public void checkLintLibraryModel() throws Exception {
@@ -58,11 +61,37 @@ public class LintLibraryModelTest {
         result.assertConfigurationCacheHit();
         String expected =
                 ""
-                        + FileUtils.join("src", "main", "java", "com", "android", "test", "lint", "javalib", "JavaLib.java") + ":4: Warning: Do not hardcode \"/sdcard/\"; use Environment.getExternalStorageDirectory().getPath() instead [SdCardPath]\n"
+                        + FileUtils.join(
+                                "src",
+                                "main",
+                                "java",
+                                "com",
+                                "android",
+                                "test",
+                                "lint",
+                                "javalib",
+                                "JavaLib.java")
+                        + ":4: Warning: Do not hardcode \"/sdcard/\"; use"
+                        + " Environment.getExternalStorageDirectory().getPath() instead"
+                        + " [SdCardPath]\n"
                         + "    public static final String SD_CARD = \"/sdcard/something\";\n"
                         + "                                         ~~~~~~~~~~~~~~~~~~~\n"
-                        + FileUtils.join("src", "main", "java", "com", "android", "test", "lint", "lintmodel", "mylibrary", "MyLibrary.java") + ":9: Warning: DateFormat character 'Y' in YYYY is the week-era-year; did you mean 'y'? [WeekBasedYear]\n"
-                        + "         DateTimeFormatter.ofPattern(\"'profile-'YYYY-MM-dd-HH-mm-ss-SSS'.rawproto'\", Locale.US); // ERROR\n"
+                        + FileUtils.join(
+                                "src",
+                                "main",
+                                "java",
+                                "com",
+                                "android",
+                                "test",
+                                "lint",
+                                "lintmodel",
+                                "mylibrary",
+                                "MyLibrary.java")
+                        + ":9: Warning: DateFormat character 'Y' in YYYY is the week-era-year; did"
+                        + " you mean 'y'? [WeekBasedYear]\n"
+                        + "        "
+                        + " DateTimeFormatter.ofPattern(\"'profile-'YYYY-MM-dd-HH-mm-ss-SSS'.rawproto'\","
+                        + " Locale.US); // ERROR\n"
                         + "                                               ~~~~\n"
                         + "0 errors, 2 warnings";
         File file = new File(project.getSubproject("app").getProjectDir(), "lint-results.txt");
@@ -80,8 +109,22 @@ public class LintLibraryModelTest {
         GradleBuildResult result = executor().run("clean", ":app:lintDebug");
         String expected =
                 ""
-                        + FileUtils.join("src", "main", "java", "com", "android", "test", "lint", "lintmodel", "mylibrary", "MyLibrary.java") + ":9: Warning: DateFormat character 'Y' in YYYY is the week-era-year; did you mean 'y'? [WeekBasedYear]\n"
-                        + "         DateTimeFormatter.ofPattern(\"'profile-'YYYY-MM-dd-HH-mm-ss-SSS'.rawproto'\", Locale.US); // ERROR\n"
+                        + FileUtils.join(
+                                "src",
+                                "main",
+                                "java",
+                                "com",
+                                "android",
+                                "test",
+                                "lint",
+                                "lintmodel",
+                                "mylibrary",
+                                "MyLibrary.java")
+                        + ":9: Warning: DateFormat character 'Y' in YYYY is the week-era-year; did"
+                        + " you mean 'y'? [WeekBasedYear]\n"
+                        + "        "
+                        + " DateTimeFormatter.ofPattern(\"'profile-'YYYY-MM-dd-HH-mm-ss-SSS'.rawproto'\","
+                        + " Locale.US); // ERROR\n"
                         + "                                               ~~~~\n"
                         + "0 errors, 1 warning";
         File file = new File(project.getSubproject("app").getProjectDir(), "lint-results.txt");
@@ -91,6 +134,10 @@ public class LintLibraryModelTest {
     }
 
     private GradleTaskExecutor executor() {
-        return project.executor().withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.ON);
+        // Lint report aggregation is disabled because this test covers legacy checkDependencies
+        // behavior, which is ignored with aggregation (b/515119650).
+        return project.executor()
+                .withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.ON)
+                .with(BooleanOption.LINT_REPORT_AGGREGATION, false);
     }
 }
