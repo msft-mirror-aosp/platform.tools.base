@@ -37,11 +37,19 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 @RunWith(Parameterized::class)
-class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: Boolean) {
+class KotlinMultiplatformAndroidLintTest(
+  private val lintAnalysisPerComponent: Boolean,
+  private val aggregateReports: Boolean,
+) {
   @get:Rule val project = GradleTestProjectBuilder().fromTestProject("kotlinMultiplatform").create()
 
   companion object {
-    @JvmStatic @Parameterized.Parameters(name = "lintAnalysisPerComponent_{0}") fun params() = listOf(true, false)
+    @JvmStatic
+    @Parameterized.Parameters(name = "lintAnalysisPerComponent_{0}_aggregateReports_{1}")
+    fun params() =
+      listOf(true, false).flatMap { lintAnalysisPerComponent ->
+        listOf(true, false).map { aggregateReports -> arrayOf(lintAnalysisPerComponent, aggregateReports) }
+      }
 
     const val byteOrderMark = "\ufeff"
   }
@@ -80,7 +88,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile)
@@ -97,7 +105,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintAndroidMain")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile)
@@ -125,7 +133,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     result.assertTask(":kmpFirstLib:lintAnalyzeAndroidHostTest").didWork()
     result.assertTask(":kmpFirstLib:generateAndroidHostTestLintModel").didWork()
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile)
@@ -179,9 +187,9 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     result.assertTask(":kmpFirstLib:lintAnalyzeAndroidHostTest").didWork()
     result.assertTask(":kmpFirstLib:generateAndroidHostTestLintModel").didWork()
 
-    val txtReport = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.txt")
-    val htmlReport = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.html")
-    val sarifReport = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.sarif")
+    val txtReport = File(kmpFirstLib.buildDir, "reports/${reportPrefix()}-androidMain.txt")
+    val htmlReport = File(kmpFirstLib.buildDir, "reports/${reportPrefix()}-androidMain.html")
+    val sarifReport = File(kmpFirstLib.buildDir, "reports/${reportPrefix()}-androidMain.sarif")
 
     val expectedRelativePath = FileUtils.join("src", "commonTest", "kotlin", "com", "example", "kmpfirstlib", "AccountTest.kt")
     PathSubject.assertThat(txtReport).exists()
@@ -244,9 +252,13 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
         .trimIndent(),
     )
 
-    getExecutor().run(":app:clean", ":app:lintDebug")
+    getExecutor().run(listOf(":app:clean") + lintTasks("Debug", aggregateReports, ":app"))
 
-    val reportFile = File(project.getSubproject("app").buildDir, "reports/lint-results-debug.txt")
+    val reportFile =
+      File(
+        project.getSubproject("app").buildDir,
+        if (aggregateReports) "reports/aggregated-lint-results-debug.txt" else "reports/lint-results-debug.txt",
+      )
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile)
@@ -295,7 +307,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().run(":kmpJvmOnly:clean", ":kmpJvmOnly:lint")
 
-    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/lint-results.txt")
+    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/${reportPrefix()}.txt")
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
@@ -340,7 +352,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().run(":kmpJvmOnly:clean", ":kmpJvmOnly:lint")
 
-    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/lint-results.txt")
+    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/${reportPrefix()}.txt")
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
@@ -388,7 +400,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().run(":kmpJvmOnly:clean", ":kmpJvmOnly:lint")
 
-    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/lint-results.txt")
+    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/${reportPrefix()}.txt")
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
@@ -432,11 +444,11 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lint")
 
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile).exists()
     PathSubject.assertThat(jvmReportFile).contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
 
-    val androidrReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val androidrReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(androidrReportFile).exists()
     PathSubject.assertThat(androidrReportFile)
       .containsAllOf(
@@ -453,6 +465,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   @Test
   fun `test checkDependencies on project with jvm and android targets`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
+    Assume.assumeFalse(aggregateReports)
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
@@ -509,7 +522,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lintJvm").apply {
       assertTask(":kmpJvmOnly:lintAnalyzeJvmMain").didWork()
     }
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile).contentWithUnixLineSeparatorsIsExactly("No issues found.")
 
     // With checkDependencies = true, dependency issues from :kmpJvmOnly are reported and configuration cache is reused.
@@ -548,6 +561,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   @Test
   fun `test checkDependencies on KMP project with custom jvm target name`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
+    Assume.assumeFalse(aggregateReports)
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
@@ -649,7 +663,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
       assertTask(":kmpSecondLib:lintAnalyzeJvmMain").didWork()
     }
 
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile)
       .contentWithUnixLineSeparatorsIsExactly(
         """
@@ -680,6 +694,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   @Test
   fun `test explicit lint baseline warns and serializes updateLintBaseline with jvm and android targets`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
+    Assume.assumeFalse(aggregateReports)
     TestFileUtils.appendToFile(
       project.getSubproject("kmpFirstLib").ktsBuildFile,
       """
@@ -729,7 +744,8 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
       .inOrder()
     PathSubject.assertThat(baselineFile).exists()
 
-    val standardDryRunTasks = extractDryRunTasks(getExecutor().withArgument("--dry-run").run(":kmpFirstLib:lint"))
+    val standardDryRunTasks =
+      extractDryRunTasks(getExecutor().with(BooleanOption.LINT_REPORT_AGGREGATION, false).withArgument("--dry-run").run(":kmpFirstLib:lint"))
     Truth.assertThat(standardDryRunTasks).containsAtLeast(":kmpFirstLib:lintReportJvm", ":kmpFirstLib:lintReportAndroidMain").inOrder()
 
     val aggregatedDryRunTasks =
@@ -821,9 +837,9 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
       .inOrder()
     PathSubject.assertThat(customTextOutput).exists()
     PathSubject.assertThat(customHtmlOutput).exists()
-    PathSubject.assertThat(File(kmpFirstLib.buildDir, "reports/lint-results.txt"))
+    PathSubject.assertThat(File(kmpFirstLib.buildDir, "reports/${reportPrefix()}.txt"))
       .contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
-    PathSubject.assertThat(File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.txt"))
+    PathSubject.assertThat(File(kmpFirstLib.buildDir, "reports/${reportPrefix()}-androidMain.txt"))
       .contains("Error: Call requires API level 26, or core library desugaring (current min is 22): java.time.LocalDate#now [NewApi]")
     getExecutor().run(":kmpFirstLib:lint").assertConfigurationCacheHit()
 
@@ -916,10 +932,10 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(androidBaselineFile).doesNotContain("ByteOrderMark")
 
     getExecutor().with(BooleanOption.LINT_DEFAULT_BASELINE_CONVENTION, true).run(":kmpFirstLib:lint")
-    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(androidReportFile).exists()
     PathSubject.assertThat(androidReportFile).doesNotContain("Error: Call requires API level 26")
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile).exists()
     PathSubject.assertThat(jvmReportFile).doesNotContain("Found byte-order-mark in the middle of a file")
   }
@@ -1009,11 +1025,11 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().with(BooleanOption.LINT_DEFAULT_BASELINE_CONVENTION, true).run(":kmpFirstLib:clean", ":kmpFirstLib:lint")
 
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile).exists()
     PathSubject.assertThat(jvmReportFile).doesNotContain("Found byte-order-mark in the middle of a file")
 
-    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(androidReportFile).exists()
     PathSubject.assertThat(androidReportFile).doesNotContain("Error: Call requires API level 26")
   }
@@ -1089,11 +1105,11 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
     getExecutor().with(BooleanOption.LINT_DEFAULT_BASELINE_CONVENTION, true).run(":kmpFirstLib:clean", ":kmpFirstLib:lint")
 
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile).exists()
     PathSubject.assertThat(jvmReportFile).contains("Found byte-order-mark in the middle of a file")
 
-    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(androidReportFile).exists()
     PathSubject.assertThat(androidReportFile).doesNotContain("Error: Call requires API level 26")
   }
@@ -1150,9 +1166,13 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
         .trimIndent(),
     )
 
-    getExecutor().run(":app:clean", ":app:lintDebug")
+    getExecutor().run(listOf(":app:clean") + lintTasks("Debug", aggregateReports, ":app"))
 
-    val reportFile = File(project.getSubproject("app").buildDir, "reports/lint-results-debug.txt")
+    val reportFile =
+      File(
+        project.getSubproject("app").buildDir,
+        if (aggregateReports) "reports/aggregated-lint-results-debug.txt" else "reports/lint-results-debug.txt",
+      )
 
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile)
@@ -1166,6 +1186,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
 
   @Test
   fun `test app checkDependencies falls back to exploded aar when KMP dependency omits lint plugin`() {
+    Assume.assumeFalse(aggregateReports)
     TestFileUtils.appendToFile(
       project.getSubproject("app").ktsBuildFile,
       """
@@ -1208,7 +1229,13 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
   fun `test no lint tasks if lint plugin not applied`() {
     Assume.assumeTrue(lintAnalysisPerComponent)
     val lintTasksWithPlugin = extractLintTaskNames(getExecutor().run("kmpFirstLib:tasks"))
-    Truth.assertThat(lintTasksWithPlugin).containsExactly("lint", "lintAndroidMain", "lintFix", "lintVital", "updateLintBaseline")
+    val expectedTasks =
+      if (aggregateReports) {
+        listOf("lint", "lintAggregatedAndroidMain", "lintAndroidMain", "lintFix", "lintVital", "updateLintBaseline")
+      } else {
+        listOf("lint", "lintAndroidMain", "lintFix", "lintVital", "updateLintBaseline")
+      }
+    Truth.assertThat(lintTasksWithPlugin).containsExactlyElementsIn(expectedTasks)
 
     removeLintPluginFromKmpFirstLib()
     val lintTasksWithoutPlugin = extractLintTaskNames(getExecutor().run("kmpFirstLib:tasks"))
@@ -1252,10 +1279,10 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     val result = getExecutor().run(":kmpFirstLib:clean", ":kmpFirstLib:lint")
     result.assertTask(":kmpFirstLib:lintAndroidMain").didWork()
 
-    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results.txt")
+    val jvmReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(jvmReportFile).doesNotExist()
 
-    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val androidReportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(androidReportFile).exists()
     PathSubject.assertThat(androidReportFile)
       .contains("Error: Call requires API level 26, or core library desugaring (current min is 22): java.time.LocalDate#now [NewApi]")
@@ -1362,7 +1389,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     val result = getExecutor().run(":kmpJvmOnly:clean", ":kmpJvmOnly:lint")
     Truth.assertThat(result.tasks).contains(":kmpJvmOnly:lint")
 
-    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/lint-results.txt")
+    val reportFile = File(project.getSubproject("kmpJvmOnly").buildDir, "reports/${reportPrefix()}.txt")
     PathSubject.assertThat(reportFile).doesNotExist()
 
     val lifecycleResult =
@@ -1414,7 +1441,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="22"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("CustomSplashScreen")
   }
@@ -1440,7 +1467,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
   }
@@ -1467,7 +1494,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="$previewCodename"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
   }
@@ -1490,11 +1517,15 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     val kmpFirstLib = project.getSubproject("kmpFirstLib")
     val sourceFile =
       FileUtils.join(kmpFirstLib.projectDir, "src", "androidMain", "kotlin", "com", "example", "kmpfirstlib", "KmpAndroidFirstLibClass.kt")
-    val reportFile = File(kmpFirstLib.buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(kmpFirstLib.buildDir, "reports/${reportPrefix()}-androidMain.txt")
     val intermediateReportFile =
       File(
         kmpFirstLib.buildDir,
-        "intermediates/lint_intermediate_text_report/androidMain/lintReportAndroidMain/lint-results-androidMain.txt",
+        if (aggregateReports) {
+          "intermediates/lint_intermediate_text_report/androidMain/createLocalLintReportAndroidMain/lint-results-androidMain.txt"
+        } else {
+          "intermediates/lint_intermediate_text_report/androidMain/lintReportAndroidMain/lint-results-androidMain.txt"
+        },
       )
     val expectedLintError =
       """
@@ -1570,7 +1601,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("NewApi")
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
@@ -1612,7 +1643,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     // API 36+ serializes with major.minor format ("36.0") in AndroidVersion / LintModel XML.
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="36.0"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("NewApi")
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
@@ -1652,7 +1683,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("NewApi")
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
@@ -1696,7 +1727,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("NewApi")
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
@@ -1738,7 +1769,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("NewApi")
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
@@ -1786,7 +1817,7 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     PathSubject.assertThat(lintModelFile).exists()
     PathSubject.assertThat(lintModelFile).contains("""targetSdkVersion="31"""")
 
-    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/lint-results-androidMain.txt")
+    val reportFile = File(project.getSubproject("kmpFirstLib").buildDir, "reports/${reportPrefix()}-androidMain.txt")
     PathSubject.assertThat(reportFile).exists()
     PathSubject.assertThat(reportFile).doesNotContain("NewApi")
     PathSubject.assertThat(reportFile).contains("Warning: The application should not provide its own launch screen [CustomSplashScreen]")
@@ -2054,8 +2085,14 @@ class KotlinMultiplatformAndroidLintTest(private val lintAnalysisPerComponent: B
     }
   }
 
+  private fun reportPrefix(): String = if (aggregateReports) "local-lint-results" else "lint-results"
+
   private fun getExecutor(): GradleTaskExecutor {
     // Set LINT_RESERVED_MEMORY_PER_TASK to "256M" to reduce time required to run the tests
-    return project.executor().with(LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent).with(LINT_RESERVED_MEMORY_PER_TASK, "256M")
+    return project
+      .executor()
+      .with(LINT_ANALYSIS_PER_COMPONENT, lintAnalysisPerComponent)
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
+      .with(LINT_RESERVED_MEMORY_PER_TASK, "256M")
   }
 }

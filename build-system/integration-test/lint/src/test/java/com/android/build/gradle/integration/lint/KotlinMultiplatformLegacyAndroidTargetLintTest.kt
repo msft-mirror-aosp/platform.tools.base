@@ -26,6 +26,8 @@ import org.gradle.api.Project
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * Regression test for KMT-625: for the legacy `com.android.library` + `androidTarget()` path, lint must scan the Android compilation's
@@ -34,7 +36,8 @@ import org.junit.Test
  * Uses [GradleRule] rather than a fixture subproject because this combo needs `builtInKotlin` and `newDsl` disabled under AGP 9.x, and
  * those flags must stay scoped to this test.
  */
-class KotlinMultiplatformLegacyAndroidTargetLintTest {
+@RunWith(Parameterized::class)
+class KotlinMultiplatformLegacyAndroidTargetLintTest(private val aggregateReports: Boolean) {
 
   @get:Rule
   val rule =
@@ -83,13 +86,23 @@ class KotlinMultiplatformLegacyAndroidTargetLintTest {
 
   @Test
   fun `lint scans commonMain on legacy androidTarget library`() {
-    rule.build.executor.withFailOnWarning(false).run(":lib:clean", ":lib:lintDebug")
-    val report = rule.build.directory.resolve("lib/build/reports/lint-results-debug.txt")
+    rule.build.executor
+      .withFailOnWarning(false)
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
+      .run(":lib:clean", ":lib:lintDebug")
+    val report =
+      rule.build.directory.resolve(
+        if (aggregateReports) "lib/build/reports/local-lint-results-debug.txt" else "lib/build/reports/lint-results-debug.txt"
+      )
     assertThat(report).exists()
     assertThat(report).contains("Found byte-order-mark in the middle of a file [ByteOrderMark]")
   }
 
   companion object {
+    @Parameterized.Parameters(name = "aggregateReports={0}")
+    @JvmStatic
+    fun params() = listOf(true, false)
+
     private const val byteOrderMark = "\ufeff"
   }
 }
