@@ -44,7 +44,7 @@
   --text-blue-700: #1d4ed8;
   --text-blue-800: #1e40af;
 
-  --text-green-600: #16a34a;
+  --text-green-600: #15803d;
   --text-red-600: #dc2626;
   --text-red-700: #b91c1c;
   --text-red-800: #991b1b;
@@ -53,7 +53,7 @@
 
   --border-color: #e2e8f0;
   --border-light: #f1f5f9;
-  --border-interactive: #cbd5e1;
+  --border-interactive: #7c8b9e;
   --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
@@ -337,10 +337,13 @@ header {
 }
 
 .stat-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   font-size: 0.7rem;
   /* 11.2px */
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--text-subtle);
   letter-spacing: 0.05em;
   /* Adds a bit of space for clarity */
 }
@@ -2349,7 +2352,7 @@ a.breadcrumb-link:hover {
 .copy-btn:hover {
   background: var(--bg-hover);
   color: var(--text-darkest);
-  border-color: var(--text-muted);
+  border-color: var(--text-subtle);
 }
 
 .error-stack-pre {
