@@ -64,6 +64,7 @@ public class SdkConstantsTest {
         String maxSupportedAndroidVersion = property.getProperty("max_supported_android_version");
         String kgpMinimum = property.getProperty("kgp_minimum");
         String kgpDefault = property.getProperty("kgp_default");
+        String r8Default = property.getProperty("r8_default");
 
         Path propertyFilePath = dir.resolve("supported-versions.properties");
 
@@ -105,6 +106,9 @@ public class SdkConstantsTest {
                 kgpDefault, TestUtils.BUILT_IN_KOTLIN_VERSION, "kgp_default", propertyFilePath);
         Truth.assertThat(property.getProperty("kgp_name")).isEqualTo("Kotlin Gradle plugin (KGP)");
         Truth.assertThat(property.getProperty("kgp_notes")).isNotEmpty();
+        Truth.assertThat(r8Default).matches("[0-9]+\\..*");
+        Truth.assertThat(property.getProperty("r8_name")).isEqualTo("R8");
+        Truth.assertThat(property.getProperty("r8_notes")).isNotEmpty();
         Truth.assertThat(Files.readString(propertyFilePath, StandardCharsets.ISO_8859_1))
                 .doesNotContain("\\");
     }
