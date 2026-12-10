@@ -2,4 +2,4 @@
 
 Stored in a separate file to allow easy separation of updates
 """
-R8_VERSION = "9.6.0"
+R8_VERSION = "9.7.0-alpha02"
