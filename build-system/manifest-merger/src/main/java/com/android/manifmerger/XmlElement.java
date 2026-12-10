@@ -88,7 +88,7 @@ public class XmlElement extends OrphanXmlElement {
                     ManifestModel.NodeTypes.RECEIVER,
                     ManifestModel.NodeTypes.PROVIDER);
 
-    private static final UserDataHandler ORIGIN_FILE_TYPE_USER_DATA_HANDLER =
+    private static final UserDataHandler COPYING_USER_DATA_HANDLER =
             new UserDataHandler() {
                 @Override
                 public void handle(short operation, String key, Object data, Node src, Node dst) {
@@ -147,10 +147,16 @@ public class XmlElement extends OrphanXmlElement {
             xml.setUserData(
                     mDocument.getOriginFileTypeUserDataKey(),
                     mOriginFileType,
-                    ORIGIN_FILE_TYPE_USER_DATA_HANDLER);
+                    COPYING_USER_DATA_HANDLER);
         }
         NamedNodeMap namedNodeMap = getXml().getAttributes();
         mSelectorsAndMergeRuleMarkers = extractOperationAndSelectors(namedNodeMap);
+        if (mOriginFileType != XmlDocument.Type.LIBRARY
+                && getXml().getUserData(mDocument.getExplicitMergeRuleUserDataKey()) == null) {
+            setExplicitNonLibraryMergeRule(
+                    mSelectorsAndMergeRuleMarkers.getNodeOperationType()
+                            == NodeOperationType.MERGE);
+        }
         mAttributes = buildXmlAttributes(namedNodeMap);
         mMergeableChildren = initMergeableChildren();
     }
@@ -361,6 +367,30 @@ public class XmlElement extends OrphanXmlElement {
     @NotNull
     XmlDocument.Type getOriginFileType() {
         return mOriginFileType;
+    }
+
+    /**
+     * Returns true if a MAIN or OVERLAY manifest explicitly declared {@code tools:node="merge"} on
+     * this element, or on a lower-priority MAIN or OVERLAY declaration that was merged into it.
+     *
+     * <p>The flag is sticky: it is stored as userData on the DOM element, so it survives later
+     * rewrites of {@code tools:node} during merging, {@link #clone()}, rebuilding of child {@link
+     * XmlElement}s, and {@link XmlDocument#resetRootNode()}. A LIBRARY manifest never sets it.
+     */
+    boolean hasExplicitNonLibraryMergeRule() {
+        return Boolean.TRUE.equals(
+                getXml().getUserData(mDocument.getExplicitMergeRuleUserDataKey()));
+    }
+
+    private void markExplicitNonLibraryMergeRule() {
+        setExplicitNonLibraryMergeRule(true);
+    }
+
+    private void setExplicitNonLibraryMergeRule(boolean explicitMergeRule) {
+        getXml().setUserData(
+                mDocument.getExplicitMergeRuleUserDataKey(),
+                Boolean.valueOf(explicitMergeRule),
+                COPYING_USER_DATA_HANDLER);
     }
 
     /**
@@ -688,6 +718,15 @@ public class XmlElement extends OrphanXmlElement {
             @NotNull XmlElement lowerPriorityNode,
             @NotNull MergingReport.Builder mergingReport,
             ManifestMerger2.ProcessCancellationChecker processCancellationChecker) {
+        mergeWithLowerPriorityNode(
+                lowerPriorityNode, mergingReport, processCancellationChecker, getOperationType());
+    }
+
+    private void mergeWithLowerPriorityNode(
+            @NotNull XmlElement lowerPriorityNode,
+            @NotNull MergingReport.Builder mergingReport,
+            ManifestMerger2.ProcessCancellationChecker processCancellationChecker,
+            @NotNull NodeOperationType effectiveOperation) {
         processCancellationChecker.check();
         if (mSelectorsAndMergeRuleMarkers.getSelector() != null
                 && !mSelectorsAndMergeRuleMarkers
@@ -795,6 +834,18 @@ public class XmlElement extends OrphanXmlElement {
                     }
                 }
             }
+        }
+
+        // Carry over an explicit tools:node="merge" opt-in from a lower-priority MAIN/OVERLAY
+        // declaration of the same element unless this element is a LIBRARY element or its
+        // original or effective node operation is not MERGE.
+        NodeOperationType originalOperation =
+                mDocument.originalNodeOperation.getOrDefault(getXml(), getOperationType());
+        if (mOriginFileType != XmlDocument.Type.LIBRARY
+                && originalOperation == NodeOperationType.MERGE
+                && effectiveOperation == NodeOperationType.MERGE
+                && lowerPriorityNode.hasExplicitNonLibraryMergeRule()) {
+            markExplicitNonLibraryMergeRule();
         }
 
         // are we supposed to merge children ?
@@ -1238,7 +1289,7 @@ public class XmlElement extends OrphanXmlElement {
                         Actions.ActionType.MERGED, lowerPriority);
                 // and perform the merge
                 higherPriority.mergeWithLowerPriorityNode(
-                        lowerPriority, mergingReport, processCancellationChecker);
+                        lowerPriority, mergingReport, processCancellationChecker, operationType);
                 break;
             case REMOVE:
             case REPLACE:
@@ -1389,7 +1440,18 @@ public class XmlElement extends OrphanXmlElement {
             importedElement.setUserData(
                     mDocument.getOriginFileTypeUserDataKey(),
                     sourceElement.mOriginFileType,
-                    ORIGIN_FILE_TYPE_USER_DATA_HANDLER);
+                    COPYING_USER_DATA_HANDLER);
+        }
+        if (sourceElement.hasExplicitNonLibraryMergeRule()) {
+            importedElement.setUserData(
+                    mDocument.getExplicitMergeRuleUserDataKey(),
+                    Boolean.TRUE,
+                    COPYING_USER_DATA_HANDLER);
+        } else if (sourceElement.mOriginFileType != XmlDocument.Type.LIBRARY) {
+            importedElement.setUserData(
+                    mDocument.getExplicitMergeRuleUserDataKey(),
+                    Boolean.FALSE,
+                    COPYING_USER_DATA_HANDLER);
         }
         boolean isLibrary = sourceElement.getDocument().getFileType() == XmlDocument.Type.LIBRARY;
         boolean forceMergeNodeOp =
@@ -1462,7 +1524,7 @@ public class XmlElement extends OrphanXmlElement {
                     importedChild.setUserData(
                             mDocument.getOriginFileTypeUserDataKey(),
                             sourceChild.mOriginFileType,
-                            ORIGIN_FILE_TYPE_USER_DATA_HANDLER);
+                            COPYING_USER_DATA_HANDLER);
                 }
                 recordAndFilterAddedSubtree(
                         sourceChild, importedChild, mergingReport, recordCurrentAndChildren);
@@ -1573,7 +1635,9 @@ public class XmlElement extends OrphanXmlElement {
         }
         for (Node expectedChild : expectedChildren) {
             if (expectedChild.getNodeType() == Node.ELEMENT_NODE) {
-                @NotNull XmlElement expectedChildNode = new XmlElement((Element) expectedChild, mDocument);
+                @NotNull
+                XmlElement expectedChildNode =
+                        new XmlElement((Element) expectedChild, mDocument, mOriginFileType);
                 message = findAndCompareNode(otherNode, actualChildren, expectedChildNode);
                 if (message.isPresent()) {
                     return message;
@@ -1591,7 +1655,12 @@ public class XmlElement extends OrphanXmlElement {
         Optional<String> message = Optional.empty();
         for (Node potentialNode : otherElementChildren) {
             if (potentialNode.getNodeType() == Node.ELEMENT_NODE) {
-                @NotNull XmlElement otherChildNode = new XmlElement((Element) potentialNode, mDocument);
+                @NotNull
+                XmlElement otherChildNode =
+                        new XmlElement(
+                                (Element) potentialNode,
+                                otherElement.getDocument(),
+                                otherElement.mOriginFileType);
                 if (childNode.getType() == otherChildNode.getType()) {
                     // check if this element uses a key.
                     if (childNode.getType().areMultipleDeclarationAllowed()

@@ -68,9 +68,11 @@ public class XmlDocument {
 
     private static final String DEFAULT_SDK_VERSION = "1";
     private static final int INVALID_SDK_VERSION = -1;
-    private static final AtomicLong NEXT_ORIGIN_FILE_TYPE_USER_DATA_KEY_ID = new AtomicLong();
+    private static final AtomicLong NEXT_USER_DATA_KEY_ID = new AtomicLong();
     private static final String ORIGIN_FILE_TYPE_USER_DATA_KEY_PREFIX =
             XmlElement.class.getName() + ".originFileType#";
+    private static final String EXPLICIT_MERGE_RULE_USER_DATA_KEY_PREFIX =
+            XmlElement.class.getName() + ".explicitNonLibraryMergeRule#";
 
     /**
      * Clones and transforms an XML document.
@@ -127,7 +129,13 @@ public class XmlDocument {
     @NotNull
     private final String mOriginFileTypeUserDataKey =
             ORIGIN_FILE_TYPE_USER_DATA_KEY_PREFIX
-                    + NEXT_ORIGIN_FILE_TYPE_USER_DATA_KEY_ID.getAndIncrement();
+                    + NEXT_USER_DATA_KEY_ID.getAndIncrement();
+
+    // Per-XmlDocument userData key recording that a MAIN or OVERLAY manifest explicitly declared
+    // tools:node="merge" on an element. See XmlElement#hasExplicitNonLibraryMergeRule().
+    @NotNull
+    private final String mExplicitMergeRuleUserDataKey =
+            EXPLICIT_MERGE_RULE_USER_DATA_KEY_PREFIX + NEXT_USER_DATA_KEY_ID.getAndIncrement();
 
     @NotNull public Map<Element, NodeOperationType> originalNodeOperation = new HashMap<>();
 
@@ -163,6 +171,11 @@ public class XmlDocument {
     @NotNull
     String getOriginFileTypeUserDataKey() {
         return mOriginFileTypeUserDataKey;
+    }
+
+    @NotNull
+    String getExplicitMergeRuleUserDataKey() {
+        return mExplicitMergeRuleUserDataKey;
     }
 
     void setIgnoreLibraryInstrumentation(boolean ignoreLibraryInstrumentation) {

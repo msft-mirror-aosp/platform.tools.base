@@ -2904,6 +2904,492 @@ public class XmlDocumentTest extends TestCase {
         assertFalse(wrappedSvc.isAppOwnedComponent());
     }
 
+    public void testExplicitNonLibraryMergeRuleSurvivesCloneAndRebuild()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <uses-permission android:name=\"android.permission.INTERNET\" />\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".OptedIn\" tools:node=\"merge\" />\n"
+                        + "        <activity android:name=\".Plain\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <uses-permission android:name=\"android.permission.INTERNET\"\n"
+                        + "        tools:node=\"merge\" />\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.Plain\"\n"
+                        + "            tools:node=\"merge\" />\n"
+                        + "        <activity android:name=\"com.thirdparty.lib.LibAct\"\n"
+                        + "            tools:node=\"merge\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mainDoc.merge(libDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        // Colliding library <uses-permission tools:node="merge"/> rewrites tools:node="merge"
+        // onto the MAIN DOM element, which must not flip hasExplicitNonLibraryMergeRule().
+        XmlElement permission =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.USES_PERMISSION,
+                                "android.permission.INTERNET")
+                        .orElseThrow();
+        assertEquals(
+                "merge", permission.getXml().getAttributeNS(SdkConstants.TOOLS_URI, "node"));
+        assertFalse(permission.hasExplicitNonLibraryMergeRule());
+        assertExplicitMergeRules(merged.getRootNode(), true, false, false);
+
+        // Re-appending <application> rebuilds it and all its child XmlElements from the DOM.
+        XmlElement app =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        merged.getRootNode().appendChild(app);
+        assertExplicitMergeRules(merged.getRootNode(), true, false, false);
+
+        XmlElement cloned = merged.getRootNode().clone();
+        assertExplicitMergeRules(cloned, true, false, false);
+        assertFalse(
+                cloned.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.USES_PERMISSION,
+                                "android.permission.INTERNET")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+
+        merged.resetRootNode();
+        assertExplicitMergeRules(merged.getRootNode(), true, false, false);
+        assertFalse(
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.USES_PERMISSION,
+                                "android.permission.INTERNET")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+    }
+
+    public void testExplicitNonLibraryMergeRuleSurvivesDomRewriteAndImport()
+            throws ParserConfigurationException, SAXException, IOException {
+        String overlay =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.OptedIn\"\n"
+                        + "            tools:node=\"merge\" />\n"
+                        + "        <activity android:name=\"com.victim.app.Replaced\"\n"
+                        + "            tools:node=\"replace\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".OptedIn\"\n"
+                        + "            tools:node=\"mergeOnlyAttributes\" />\n"
+                        + "        <activity android:name=\".Replaced\" tools:node=\"merge\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument overlayDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "overlay"),
+                        overlay,
+                        XmlDocument.Type.OVERLAY,
+                        "com.victim.app",
+                        mModel);
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = overlayDoc.merge(mainDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement app =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        XmlElement optedIn =
+                app.getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.OptedIn")
+                        .orElseThrow();
+        XmlElement replaced =
+                app.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Replaced")
+                        .orElseThrow();
+
+        // calculateNodeOperationType() overwrote tools:node on both DOM elements.
+        assertEquals(
+                "merge_only_attributes",
+                optedIn.getXml().getAttributeNS(SdkConstants.TOOLS_URI, "node"));
+        assertEquals("merge", replaced.getXml().getAttributeNS(SdkConstants.TOOLS_URI, "node"));
+
+        // Sticky userData preserves true for .OptedIn and false for .Replaced across clone/rebuild.
+        assertTrue(optedIn.hasExplicitNonLibraryMergeRule());
+        assertFalse(replaced.hasExplicitNonLibraryMergeRule());
+
+        XmlElement clonedApp =
+                merged.getRootNode()
+                        .clone()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertTrue(
+                clonedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.OptedIn")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        assertFalse(
+                clonedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Replaced")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+
+        merged.resetRootNode();
+        XmlElement rebuiltApp =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertTrue(
+                rebuiltApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.OptedIn")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        assertFalse(
+                rebuiltApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Replaced")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+
+        // Importing the already-merged document into a higher-priority OVERLAY must preserve
+        // both sticky true and sticky false across Document.importNode().
+        String higherOverlay =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <application />\n"
+                        + "</manifest>";
+        XmlDocument higherOverlayDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "higherOverlay"),
+                        higherOverlay,
+                        XmlDocument.Type.OVERLAY,
+                        "com.victim.app",
+                        mModel);
+        MergingReport.Builder higherReport = new MergingReport.Builder(mLogger);
+        XmlDocument imported =
+                higherOverlayDoc.merge(merged, higherReport, () -> {}).orElseThrow();
+        assertFalse(higherReport.hasErrors());
+
+        imported.resetRootNode();
+        XmlElement importedApp =
+                imported.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertTrue(
+                importedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.OptedIn")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        assertFalse(
+                importedApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Replaced")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+    }
+
+    public void testCompareWithReadOnlyLibraryDomDoesNotMutateUserData()
+            throws ParserConfigurationException, SAXException, IOException {
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".StrictAct\" tools:node=\"strict\">\n"
+                        + "            <meta-data android:name=\"k\" android:value=\"v\" />\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.thirdparty.lib\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.StrictAct\">\n"
+                        + "            <meta-data android:name=\"k\" android:value=\"v\"\n"
+                        + "                tools:node=\"merge\" />\n"
+                        + "        </activity>\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+        XmlDocument rawLibDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+        Element readOnlyLibRoot = createNoSetUserDataElementProxy(rawLibDoc.getRootNode().getXml());
+        XmlDocument readOnlyLibDoc =
+                new XmlDocument(
+                        TestUtils.sourceFile(getClass(), "cachedLib"),
+                        new ManifestMerger2.SelectorResolver(),
+                        key -> null,
+                        readOnlyLibRoot,
+                        XmlDocument.Type.LIBRARY,
+                        "com.thirdparty.lib",
+                        mModel,
+                        new MergingReport.Builder(mLogger));
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        assertTrue(mainDoc.merge(readOnlyLibDoc, reportBuilder, () -> {}).isPresent());
+        assertFalse(reportBuilder.hasErrors());
+    }
+
+    public void testExplicitNonLibraryMergeRuleCarriedOverFromLowerPriorityMain()
+            throws ParserConfigurationException, SAXException, IOException {
+        String overlay =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.OptedIn\" />\n"
+                        + "        <activity android:name=\"com.victim.app.Plain\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".OptedIn\" tools:node=\"merge\" />\n"
+                        + "        <activity android:name=\".Plain\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument overlayDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "overlay"),
+                        overlay,
+                        XmlDocument.Type.OVERLAY,
+                        "com.victim.app",
+                        mModel);
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = overlayDoc.merge(mainDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        assertExplicitMergeRules(merged.getRootNode(), true, false, null);
+
+        merged.resetRootNode();
+        assertExplicitMergeRules(merged.getRootNode(), true, false, null);
+    }
+
+    public void testExplicitNonLibraryMergeRuleNotCarriedOverToMergeOnlyAttributesOrLibrary()
+            throws ParserConfigurationException, SAXException, IOException {
+        String overlay =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.AttrsOnly\"\n"
+                        + "            tools:node=\"mergeOnlyAttributes\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".AttrsOnly\" tools:node=\"merge\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument overlayDoc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "overlay"),
+                        overlay,
+                        XmlDocument.Type.OVERLAY,
+                        "com.victim.app",
+                        mModel);
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+
+        MergingReport.Builder reportBuilder = new MergingReport.Builder(mLogger);
+        XmlDocument merged = overlayDoc.merge(mainDoc, reportBuilder, () -> {}).orElseThrow();
+        assertFalse(reportBuilder.hasErrors());
+
+        XmlElement attrsOnly =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.AttrsOnly")
+                        .orElseThrow();
+        assertFalse(attrsOnly.hasExplicitNonLibraryMergeRule());
+        assertFalse(
+                merged.getRootNode()
+                        .clone()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.AttrsOnly")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+
+        merged.resetRootNode();
+        assertFalse(
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.AttrsOnly")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+
+        // Merging a non-library element with tools:node="merge" into a LIBRARY element must
+        // never mark the LIBRARY element.
+        String lib =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.AttrsOnly\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        XmlDocument libDoc = loadXmlLib(TestUtils.sourceFile(getClass(), "lib"), lib);
+        MergingReport.Builder libReport = new MergingReport.Builder(mLogger);
+        XmlDocument mergedLib = libDoc.merge(mainDoc, libReport, () -> {}).orElseThrow();
+        assertFalse(libReport.hasErrors());
+        assertFalse(
+                mergedLib
+                        .getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow()
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.AttrsOnly")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+    }
+
+    public void testExplicitNonLibraryMergeRuleNotCarriedOverAcrossMultiOverlayRewrites()
+            throws ParserConfigurationException, SAXException, IOException {
+        String overlay1 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.Replaced\"\n"
+                        + "            tools:node=\"replace\" />\n"
+                        + "        <activity android:name=\"com.victim.app.AttrsOnly\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String overlay2 =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\"com.victim.app.Replaced\"\n"
+                        + "            tools:node=\"merge\" />\n"
+                        + "        <activity android:name=\"com.victim.app.AttrsOnly\"\n"
+                        + "            tools:node=\"mergeOnlyAttributes\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+        String main =
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    xmlns:tools=\"http://schemas.android.com/tools\"\n"
+                        + "    package=\"com.victim.app\">\n"
+                        + "    <application>\n"
+                        + "        <activity android:name=\".Replaced\" tools:node=\"merge\" />\n"
+                        + "        <activity android:name=\".AttrsOnly\" tools:node=\"merge\" />\n"
+                        + "    </application>\n"
+                        + "</manifest>";
+
+        XmlDocument overlay1Doc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "overlay1"),
+                        overlay1,
+                        XmlDocument.Type.OVERLAY,
+                        "com.victim.app",
+                        mModel);
+        XmlDocument overlay2Doc =
+                TestUtils.xmlDocumentFromString(
+                        TestUtils.sourceFile(getClass(), "overlay2"),
+                        overlay2,
+                        XmlDocument.Type.OVERLAY,
+                        "com.victim.app",
+                        mModel);
+        XmlDocument mainDoc = loadXmlDoc(TestUtils.sourceFile(getClass(), "main"), main);
+
+        MergingReport.Builder report1 = new MergingReport.Builder(mLogger);
+        XmlDocument mergedOverlays =
+                overlay1Doc.merge(overlay2Doc, report1, () -> {}).orElseThrow();
+        assertFalse(report1.hasErrors());
+
+        MergingReport.Builder report2 = new MergingReport.Builder(mLogger);
+        XmlDocument merged = mergedOverlays.merge(mainDoc, report2, () -> {}).orElseThrow();
+        assertFalse(report2.hasErrors());
+
+        XmlElement app =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertFalse(
+                app.getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Replaced")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        assertFalse(
+                app.getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.AttrsOnly")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+
+        merged.resetRootNode();
+        XmlElement rebuiltApp =
+                merged.getRootNode()
+                        .getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null)
+                        .orElseThrow();
+        assertFalse(
+                rebuiltApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Replaced")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        assertFalse(
+                rebuiltApp
+                        .getNodeByTypeAndKey(
+                                ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.AttrsOnly")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+    }
+
+    private static void assertExplicitMergeRules(
+            XmlElement root,
+            boolean expectedOptedIn,
+            boolean expectedPlain,
+            Boolean expectedLibAct /* null to skip */) {
+        XmlElement app =
+                root.getNodeByTypeAndKey(ManifestModel.NodeTypes.APPLICATION, null).orElseThrow();
+        assertEquals(
+                expectedOptedIn,
+                app.getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.OptedIn")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        assertEquals(
+                expectedPlain,
+                app.getNodeByTypeAndKey(ManifestModel.NodeTypes.ACTIVITY, "com.victim.app.Plain")
+                        .orElseThrow()
+                        .hasExplicitNonLibraryMergeRule());
+        if (expectedLibAct != null) {
+            assertEquals(
+                    expectedLibAct.booleanValue(),
+                    app.getNodeByTypeAndKey(
+                                    ManifestModel.NodeTypes.ACTIVITY, "com.thirdparty.lib.LibAct")
+                            .orElseThrow()
+                            .hasExplicitNonLibraryMergeRule());
+        }
+    }
+
     private static Element createNoSetUserDataElementProxy(Element delegate) {
         return (Element)
                 Proxy.newProxyInstance(
