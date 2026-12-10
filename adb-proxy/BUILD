@@ -54,7 +54,7 @@ kotlin_library(
     ]),
     visibility = [
         "//tools/adt/idea/as-driver:__subpackages__",
-        "//tools/vendor/google/android-cli/ui:__subpackages__",
+        "//tools/vendor/google/android-cli/packs/device-remote:__subpackages__",
         "//tools/vendor/google/directaccess-client:__subpackages__",
     ],
     deps = [
