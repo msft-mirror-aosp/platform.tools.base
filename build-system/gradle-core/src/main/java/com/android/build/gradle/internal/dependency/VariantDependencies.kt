@@ -576,7 +576,8 @@ internal constructor(
         .artifactView { config: ArtifactView.ViewConfiguration ->
           config.attributes(attributesAction)
           filter?.let { config.componentFilter(it) }
-          // TODO somehow read the unresolved dependencies?
+          // In lenient mode (IDE sync), callers surface unresolved dependencies via
+          // ArtifactCollection.failures or ResolutionResult.
           config.lenient(lenientMode)
         }
         .artifacts
