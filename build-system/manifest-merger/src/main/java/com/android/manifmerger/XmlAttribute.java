@@ -249,7 +249,7 @@ public class XmlAttribute extends XmlNode {
             AttributeOperationType operationType) {
 
         // check that this XmlAttribute's XmlDocument.Type is mergeable.
-        if (isNonMergeableFromLowerPriorityNode()) {
+        if (isRejectedByMergingPolicy(higherPriority.getOwnerElement())) {
             // record rejection and return.
             report.getActionRecorder()
                     .recordAttributeAction(this, Actions.ActionType.REJECTED, null);
@@ -368,7 +368,7 @@ public class XmlAttribute extends XmlNode {
             @NotNull MergingReport.Builder mergingReport, @NotNull XmlElement implicitNode) {
 
         // check that this XmlAttribute's XmlDocument.Type is mergeable.
-        if (isNonMergeableFromLowerPriorityNode()) {
+        if (isRejectedByMergingPolicy(implicitNode)) {
             // record rejection and return null.
             mergingReport
                     .getActionRecorder()
@@ -422,7 +422,7 @@ public class XmlAttribute extends XmlNode {
         // check that this attribute can be merged from implicitNode
         if (!mAttributeModel
                 .getMergingPolicy()
-                .canMergeWithLowerPriority(implicitNode.getDocument())) {
+                .canMergeWithLowerPriority(mOwnerElement, implicitNode)) {
             return;
         }
         // if this value has been explicitly set to replace the implicit default value, just
@@ -517,6 +517,19 @@ public class XmlAttribute extends XmlNode {
             return !mAttributeModel
                     .getMergingPolicy()
                     .canMergeWithLowerPriority(mOwnerElement.getDocument());
+        }
+        return false;
+    }
+
+    /**
+     * Returns true if this attribute's merging policy does not allow merging this lower-priority
+     * attribute into {@code higherPriorityElement}.
+     */
+    private boolean isRejectedByMergingPolicy(@NotNull XmlElement higherPriorityElement) {
+        if (mAttributeModel != null) {
+            return !mAttributeModel
+                    .getMergingPolicy()
+                    .canMergeWithLowerPriority(higherPriorityElement, this);
         }
         return false;
     }

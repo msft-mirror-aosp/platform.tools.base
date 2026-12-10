@@ -227,6 +227,27 @@ class AttributeModel {
         }
 
         /**
+         * Returns true if this attribute can be merged from {@code lowerPriorityElement} into
+         * {@code higherPriorityElement}, false otherwise.
+         */
+        default boolean canMergeWithLowerPriority(
+                @NotNull XmlElement higherPriorityElement,
+                @NotNull XmlElement lowerPriorityElement) {
+            return canMergeWithLowerPriority(lowerPriorityElement.getDocument());
+        }
+
+        /**
+         * Returns true if {@code lowerPriorityAttribute} can be merged into {@code
+         * higherPriorityElement}, false otherwise.
+         */
+        default boolean canMergeWithLowerPriority(
+                @NotNull XmlElement higherPriorityElement,
+                @NotNull XmlAttribute lowerPriorityAttribute) {
+            return canMergeWithLowerPriority(
+                    higherPriorityElement, lowerPriorityAttribute.getOwnerElement());
+        }
+
+        /**
          * Returns true if rejecting this attribute from a lower-priority document when it is absent
          * from the higher-priority element should emit a warning.
          */
