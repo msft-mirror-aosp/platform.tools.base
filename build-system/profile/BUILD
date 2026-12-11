@@ -33,6 +33,7 @@ kotlin_test(
     deps = [
         ":profile",
         "//tools/analytics-library/protos/src/main/proto",
+        "//tools/analytics-library/tracker:tools.analytics-tracker",
         "//tools/base/annotations",
         "@maven//:com.google.code.gson.gson",
         "@maven//:com.google.jimfs.jimfs",
