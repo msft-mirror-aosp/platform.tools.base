@@ -201,6 +201,22 @@ http_archive(
     url = "https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-35_r09.zip",
 )
 
+http_archive(
+    name = "system_image_android-37_default_x86_64",
+    build_file = "//tools/base/bazel/avd:system_images.BUILD",
+    sha256 = "94936d2fb7d8bd1d0c2411510ca7e06ce93184695cad8a43fea036660ffb972d",
+    strip_prefix = "x86_64",
+    url = "https://dl.google.com/android/repository/sys-img/google_apis/x86_64-ps16k-37.0_r08.zip",
+)
+
+http_archive(
+    name = "system_image_android-37_default_arm64",
+    build_file = "//tools/base/bazel/avd:system_images.BUILD",
+    sha256 = "66a7bdbeb368ceb20f345cec206c205b304caa90735c333b733bfdd63972d7c0",
+    strip_prefix = "arm64-v8a",
+    url = "https://dl.google.com/android/repository/sys-img/google_apis/arm64-v8a-ps16k-37.0_r08.zip",
+)
+
 # Sdk components when needed by Gradle Managed Devices
 http_file(
     name = "emulator_zip",
