@@ -23,14 +23,12 @@ import com.android.build.gradle.tasks.ManifestProcessorTask;
 import com.android.build.gradle.tasks.ProcessAndroidResources;
 import org.gradle.api.Task;
 import org.gradle.api.tasks.TaskProvider;
-import org.gradle.model.Managed;
 
 /**
  * A Build variant output and all its public data. This is the base class for items common to apps,
  * test apps, and libraries
  */
 @Deprecated
-@Managed
 public interface BaseVariantOutput extends OutputFile {
 
     /**
