@@ -113,7 +113,12 @@ public class AndroidBuildGradleJsonsTest {
                                 + "  }\n"
                                 + "}");
 
+        // The statistics don't record the build type, so check that a library with only a
+        // buildType is still counted, with no source files and no -glldb flag.
+        assertThat(stats.getLibrariesCount()).isEqualTo(1);
         GradleBuildVariant.NativeLibraryInfo library = stats.getLibraries(0);
+        assertThat(library.getSourceFileCount()).isEqualTo(0);
+        assertThat(library.getHasGlldbFlag()).isFalse();
     }
 
     @Test
