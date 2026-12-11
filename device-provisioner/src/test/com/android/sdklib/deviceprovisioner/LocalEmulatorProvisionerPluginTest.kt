@@ -81,8 +81,6 @@ class LocalEmulatorProvisionerPluginTest {
         avdScanner = FakeAvdScanner(avdManager, session.scope),
         deviceIcons = emptyDeviceIcons,
         runningAvdsFlow = MutableStateFlow(emptyMap()),
-        pluginExtensions = listOf(TestExtension::class providedBy { LocalEmulatorTestExtension() }),
-        handleExtensions = listOf(TestExtension::class providedBy { LocalEmulatorTestExtension() }),
       )
     provisioner = DeviceProvisioner.create(session.scope, session, listOf(plugin))
   }
@@ -574,19 +572,6 @@ class LocalEmulatorProvisionerPluginTest {
   }
 
   @Test
-  fun extension() {
-    checkNotNull(plugin.extension<TestExtension>())
-    runBlockingWithTimeout {
-      avdManager.createAvd()
-
-      yieldUntil { provisioner.devices.value.size == 1 }
-
-      val handle = provisioner.devices.value[0]
-      checkNotNull(handle.extension<TestExtension>())
-    }
-  }
-
-  @Test
   fun updateInsignificantProperties() {
     // Add a key, remove a key, change a key, don't update a significant key
     val initialProperties =
@@ -632,10 +617,4 @@ class LocalEmulatorProvisionerPluginTest {
     val ABI = Abi.ARM64_V8A
     const val RELEASE = "12.0"
   }
-}
-
-private interface TestExtension : Extension
-
-private class LocalEmulatorTestExtension : TestExtension {
-  // Don't need to do anything, this is just testing the extension mechanism
 }

@@ -27,7 +27,7 @@ import kotlinx.coroutines.flow.takeWhile
  * This is stateful and has identity: if a device corresponding to this DeviceHandle is connected, disconnected, and reconnected, this
  * DeviceHandle should remain linked to it.
  */
-interface DeviceHandle : Extensible {
+interface DeviceHandle {
   val id: DeviceId
 
   /**
@@ -62,30 +62,12 @@ interface DeviceHandle : Extensible {
   val deactivationAction: DeactivationAction?
     get() = null
 
-  /** An action that allows editing the device, or null if editing is not supported. */
-  val editAction: EditAction?
-    get() = null
-
   /** An action that allows acquiring or extending a reservation for the device, or null if the device doesn't use reservations. */
   val reservationAction: ReservationAction?
     get() = null
 
-  /** An action that creates a duplicate of the device (with a different name). */
-  val duplicateAction: DuplicateAction?
-    get() = null
-
   /** Wipes the data on the device's filesystem. */
   val wipeDataAction: WipeDataAction?
-    get() = null
-
-  /**
-   * Shows the device in its source location; depending on the device, this could launch a file system browser to show the location of the
-   * device on disk, or it could launch a web browser to show a device definition.
-   */
-  val showAction: ShowAction?
-    get() = null
-
-  val deleteAction: DeleteAction?
     get() = null
 
   /** Attempts to repair a problem with the device. */
@@ -94,12 +76,6 @@ interface DeviceHandle : Extensible {
 
   /** Attempts to pair the physical device over Wifi. */
   val wifiPairDeviceAction: PairDeviceAction?
-    get() = null
-
-  val pairGlassesAction: PairGlassesAction?
-    get() = null
-
-  val unpairGlassesAction: UnpairGlassesAction?
     get() = null
 
   /** Waits until this device handle is no longer associated with [device]. */

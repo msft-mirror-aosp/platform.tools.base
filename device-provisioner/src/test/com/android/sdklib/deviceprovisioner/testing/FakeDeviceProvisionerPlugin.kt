@@ -20,18 +20,15 @@ import com.android.adblib.serialNumber
 import com.android.sdklib.deviceprovisioner.ActivationAction
 import com.android.sdklib.deviceprovisioner.ColdBootAction
 import com.android.sdklib.deviceprovisioner.DeactivationAction
-import com.android.sdklib.deviceprovisioner.DeleteAction
 import com.android.sdklib.deviceprovisioner.DeviceHandle
 import com.android.sdklib.deviceprovisioner.DeviceId
 import com.android.sdklib.deviceprovisioner.DeviceProperties
 import com.android.sdklib.deviceprovisioner.DeviceProvisionerPlugin
 import com.android.sdklib.deviceprovisioner.DeviceState
 import com.android.sdklib.deviceprovisioner.DeviceTemplate
-import com.android.sdklib.deviceprovisioner.DuplicateAction
 import com.android.sdklib.deviceprovisioner.EditTemplateAction
 import com.android.sdklib.deviceprovisioner.EmptyIcon
 import com.android.sdklib.deviceprovisioner.RepairDeviceAction
-import com.android.sdklib.deviceprovisioner.ShowAction
 import com.android.sdklib.deviceprovisioner.TemplateActivationAction
 import com.android.sdklib.deviceprovisioner.TemplateState
 import com.android.sdklib.deviceprovisioner.TestDefaultDeviceActionPresentation
@@ -65,10 +62,7 @@ class FakeDeviceProvisionerPlugin(val scope: CoroutineScope, override val priori
     override var activationAction: ActivationAction? = null
     override var deactivationAction: DeactivationAction? = null
     override var repairDeviceAction: RepairDeviceAction? = null
-    override var showAction: ShowAction? = null
-    override var duplicateAction: DuplicateAction? = null
     override var wipeDataAction: WipeDataAction? = null
-    override var deleteAction: DeleteAction? = null
     override var coldBootAction: ColdBootAction? = null
   }
 

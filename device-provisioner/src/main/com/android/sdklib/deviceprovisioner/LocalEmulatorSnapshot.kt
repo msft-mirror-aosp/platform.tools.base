@@ -15,7 +15,6 @@
  */
 package com.android.sdklib.deviceprovisioner
 
-import com.android.adblib.AdbLogger
 import com.android.emulator.snapshot.SnapshotOuterClass
 import java.io.IOException
 import java.nio.file.Files
@@ -35,7 +34,7 @@ data class LocalEmulatorSnapshot(override val name: String, val path: Path) : Sn
 }
 
 /** Reads LocalEmulatorSnapshots from an AVD's snapshots directory. */
-class LocalEmulatorSnapshotReader(private val logger: AdbLogger) {
+class LocalEmulatorSnapshotReader(private val logWarning: (String, Throwable) -> Unit) {
   companion object {
     /**
      * The snapshot used for "quick boot", i.e. the default when no snapshot argument is passed to the emulator. We do not represent these
@@ -60,7 +59,7 @@ class LocalEmulatorSnapshotReader(private val logger: AdbLogger) {
           .toList()
       }
     } catch (exception: IOException) {
-      logger.warn(exception, "Reading snapshots from $snapshots")
+      logWarning("Reading snapshots from $snapshots", exception)
       return emptyList()
     }
   }
@@ -78,7 +77,7 @@ class LocalEmulatorSnapshotReader(private val logger: AdbLogger) {
         else -> LocalEmulatorSnapshot(snapshotProto.logicalName, snapshotPath)
       }
     } catch (exception: IOException) {
-      logger.warn(exception, "Reading snapshot proto $snapshotProtoPath")
+      logWarning("Reading snapshot proto $snapshotProtoPath", exception)
       return null
     }
   }

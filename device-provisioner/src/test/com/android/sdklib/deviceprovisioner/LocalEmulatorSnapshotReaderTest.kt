@@ -15,7 +15,6 @@
  */
 package com.android.sdklib.deviceprovisioner
 
-import com.android.adblib.utils.JdkLoggerFactory
 import com.android.emulator.snapshot.SnapshotOuterClass
 import com.android.testutils.file.createInMemoryFileSystem
 import com.android.testutils.file.someRoot
@@ -26,7 +25,7 @@ import org.junit.Test
 
 class LocalEmulatorSnapshotReaderTest {
   private val fileSystem = createInMemoryFileSystem()
-  private val snapshotReader = LocalEmulatorSnapshotReader(JdkLoggerFactory.JdkLogger("LocalEmulatorSnapshotReaderTest"))
+  private val snapshotReader = LocalEmulatorSnapshotReader { _, _ -> }
 
   private val avdPath = fileSystem.someRoot.resolve("avds").resolve("Pixel_4.avd")
   private val snapshotsPath = avdPath.resolve("snapshots")

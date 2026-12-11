@@ -97,8 +97,6 @@ internal constructor(
   private val adbSession: AdbSession,
   private val avdScanner: AvdScanner,
   private val runningAvdsFlow: Flow<Map<Path, RunningAvd>>,
-  pluginExtensions: List<ExtensionProvider<LocalEmulatorProvisionerPlugin, *>> = emptyList(),
-  private val handleExtensions: List<ExtensionProvider<LocalEmulatorDeviceHandle, *>> = emptyList(),
 ) : DeviceProvisionerPlugin {
 
   constructor(
@@ -107,8 +105,6 @@ internal constructor(
     avdScanner: AvdScanner,
     deviceIcons: DeviceIcons,
     runningAvdsFlow: Flow<Map<Path, RunningAvd>>,
-    pluginExtensions: List<ExtensionProvider<LocalEmulatorProvisionerPlugin, *>> = emptyList(),
-    handleExtensions: List<ExtensionProvider<LocalEmulatorDeviceHandle, *>> = emptyList(),
   ) : this(
     context =
       LocalEmulatorContext(
@@ -120,8 +116,6 @@ internal constructor(
     adbSession = adbSession,
     avdScanner = avdScanner,
     runningAvdsFlow = runningAvdsFlow,
-    pluginExtensions = pluginExtensions,
-    handleExtensions = handleExtensions,
   )
 
   private val logger by context::logger
@@ -139,10 +133,6 @@ internal constructor(
 
   private val _devices = MutableStateFlow<List<LocalEmulatorDeviceHandle>>(emptyList())
   override val devices: StateFlow<List<DeviceHandle>> = _devices.asStateFlow()
-
-  private val extensionRegistry = ExtensionRegistry(this, pluginExtensions)
-
-  override fun <T : Extension> extension(extensionClass: Class<T>) = extensionRegistry.extension(extensionClass)
 
   init {
     scope.launch { avdScanner.avdFlow.collect(::updateAvds) }
@@ -177,7 +167,6 @@ internal constructor(
                   context = context,
                   avdScanner = avdScanner,
                   scope = scope.createChildScope(isSupervisor = true),
-                  extensions = handleExtensions,
                   initialAvdInfo = avdInfo,
                   runningAvdFlow = runningAvdsFlow.map { it[path] }.distinctUntilChanged(),
                 )
@@ -264,17 +253,12 @@ class LocalEmulatorDeviceHandle(
   private val context: LocalEmulatorContext,
   val avdScanner: AvdScanner,
   override val scope: CoroutineScope,
-  extensions: List<ExtensionProvider<LocalEmulatorDeviceHandle, *>> = emptyList(),
   initialAvdInfo: AvdInfo,
   initialDeviceProperties: LocalEmulatorProperties = context.disconnectedDeviceProperties(initialAvdInfo),
   runningAvdFlow: Flow<RunningAvd?> = emptyFlow(),
 ) : DeviceHandle, GlassesPairableDeviceHandle {
   private val logger by context::logger
   private val clock by context::clock
-
-  private val extensionRegistry = ExtensionRegistry(this, extensions)
-
-  override fun <T : Extension> extension(extensionClass: Class<T>) = extensionRegistry.extension(extensionClass)
 
   private val messageChannel: Channel<LocalEmulatorMessage> = Channel()
 
@@ -613,7 +597,7 @@ class LocalEmulatorDeviceHandle(
     )
 
   override val stateFlow =
-    internalStateFlow.map { it.deviceState }.stateIn(scope, SharingStarted.Eagerly, Disconnected(initialDeviceProperties))
+    internalStateFlow.map { it.deviceState }.stateIn(scope, SharingStarted.Eagerly, internalStateFlow.value.deviceState)
 
   init {
     scope.launch { runningAvdFlow.collect { messageChannel.send(RunningAvdUpdate(it)) } }

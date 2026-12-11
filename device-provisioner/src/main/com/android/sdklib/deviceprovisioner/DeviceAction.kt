@@ -49,18 +49,13 @@ interface DeviceAction {
     val coldBootAction: Presentation
     val bootSnapshotAction: Presentation
     val deactivationAction: Presentation
-    val editAction: Presentation
-    val showAction: Presentation
     val wipeDataAction: Presentation
-    val duplicateAction: Presentation
     val deleteAction: Presentation
     val editTemplateAction: Presentation
     val reservationAction: Presentation
     val templateActivationAction: Presentation
     val repairDeviceAction: Presentation
     val pairDeviceAction: Presentation
-    val pairGlassesAction: Presentation
-    val unpairGlassesAction: Presentation
   }
 }
 
@@ -120,17 +115,6 @@ interface DeactivationAction : DeviceAction {
   override fun DefaultPresentation.fromContext() = deactivationAction
 }
 
-interface EditAction : DeviceAction {
-  /**
-   * Invokes a UI to make edits to the device.
-   *
-   * @param parent the parent component to use for any dialog that is created
-   */
-  suspend fun edit(parent: Component?)
-
-  override fun DefaultPresentation.fromContext() = editAction
-}
-
 interface EditTemplateAction : DeviceAction {
   /**
    * Invokes a UI to make edits to the template. If the edits are accepted, returns the new template that was created.
@@ -142,29 +126,12 @@ interface EditTemplateAction : DeviceAction {
   override fun DefaultPresentation.fromContext() = editTemplateAction
 }
 
-interface DuplicateAction : DeviceAction {
-  /**
-   * Creates a new device based on this device, potentially showing a UI to customize it.
-   *
-   * @param parent the parent component to use for any dialog that is created
-   */
-  suspend fun duplicate(parent: Component?)
-
-  override fun DefaultPresentation.fromContext() = duplicateAction
-}
-
 interface WipeDataAction : DeviceAction {
 
   /** Wipes the user data and snapshots of the device. */
   suspend fun wipeData()
 
   override fun DefaultPresentation.fromContext() = wipeDataAction
-}
-
-interface ShowAction : DeviceAction {
-  suspend fun show()
-
-  override fun DefaultPresentation.fromContext() = showAction
 }
 
 /** Deletes the given device from any persistent storage. */
@@ -233,18 +200,6 @@ interface PairDeviceAction : DeviceAction {
   suspend fun pair()
 
   override fun DefaultPresentation.fromContext() = pairDeviceAction
-}
-
-interface PairGlassesAction : DeviceAction {
-  suspend fun pairGlasses(parent: Component?)
-
-  override fun DefaultPresentation.fromContext() = pairGlassesAction
-}
-
-interface UnpairGlassesAction : DeviceAction {
-  suspend fun unpairGlasses()
-
-  override fun DefaultPresentation.fromContext() = unpairGlassesAction
 }
 
 /**

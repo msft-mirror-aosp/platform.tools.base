@@ -59,6 +59,23 @@ class LocalEmulatorDeviceHandleTest {
 
   @get:Rule val temporaryFolder = TemporaryFolder()
 
+  @Test
+  fun initialStateIncludesAvdError() = runTest {
+    val handleScope = this.createChildScope()
+    val handle =
+      LocalEmulatorDeviceHandle(
+        context = testContext(this),
+        avdScanner = NullAvdScanner(handleScope),
+        scope = handleScope,
+        initialAvdInfo = makeAvdInfo(createInMemoryFileSystemAndFolder("avds"), 1, avdStatus = AvdInfo.AvdStatus.ERROR_IMAGE_MISSING),
+      )
+
+    assertThat(handle.state).isInstanceOf(DeviceState.Disconnected::class.java)
+    assertThat((handle.state.error as? AvdDeviceError)?.status).isEqualTo(AvdInfo.AvdStatus.ERROR_IMAGE_MISSING)
+
+    handleScope.cancel()
+  }
+
   @OptIn(ExperimentalCoroutinesApi::class)
   @Test
   fun activationTimeout() = runTest {
@@ -70,7 +87,6 @@ class LocalEmulatorDeviceHandleTest {
         context = context,
         avdScanner = NullAvdScanner(handleScope),
         scope = handleScope,
-        extensions = emptyList(),
         initialAvdInfo = makeAvdInfo(createInMemoryFileSystemAndFolder("avds"), 1),
       )
 
@@ -98,7 +114,6 @@ class LocalEmulatorDeviceHandleTest {
         context = context,
         avdScanner = NullAvdScanner(handleScope),
         scope = handleScope,
-        extensions = emptyList(),
         initialAvdInfo = makeAvdInfo(createInMemoryFileSystemAndFolder("avds"), 1),
       )
 
@@ -130,7 +145,6 @@ class LocalEmulatorDeviceHandleTest {
         context = context,
         avdScanner = NullAvdScanner(handleScope),
         scope = handleScope,
-        extensions = emptyList(),
         initialAvdInfo = makeAvdInfo(createInMemoryFileSystemAndFolder("avds"), 1),
       )
 
@@ -292,7 +306,6 @@ class LocalEmulatorDeviceHandleTest {
         context = context,
         avdScanner = NullAvdScanner(handleScope),
         scope = handleScope,
-        extensions = emptyList(),
         initialAvdInfo = avdInfo,
         runningAvdFlow = runningAvdFlow,
       )
@@ -437,7 +450,6 @@ class LocalEmulatorDeviceHandleTest {
         context = context,
         avdScanner = NullAvdScanner(handleScope),
         scope = handleScope,
-        extensions = emptyList(),
         initialAvdInfo = avdInfo,
         runningAvdFlow = runningAvdFlow,
       )
