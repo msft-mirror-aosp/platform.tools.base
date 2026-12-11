@@ -249,12 +249,6 @@ enum class BooleanOption(
   ENABLE_NATIVE_COMPILER_SETTINGS_CACHE("android.enableNativeCompilerSettingsCache", false, FeatureStage.Experimental),
   ENABLE_CMAKE_BUILD_COHABITATION("android.enableCmakeBuildCohabitation", false, FeatureStage.Experimental),
   ENABLE_PROGUARD_RULES_EXTRACTION("android.proguard.enableRulesExtraction", true, FeatureStage.Experimental),
-  ENABLE_JAVA_RESOURCE_OPTIMIZATIONS(
-    "android.experimental.enableJavaResourceOptimizations",
-    true,
-    FeatureStage.Experimental,
-    FutureStage(Version.VERSION_10_0, true, FeatureStage.Removed(Version.VERSION_10_0)),
-  ),
   /**
    * Disables all constraints overriding all the other related flags.
    *
@@ -837,6 +831,12 @@ enum class BooleanOption(
     FeatureStage.Enforced(Version.VERSION_9_0),
   ),
   @Suppress("unused") FUSED_LIBRARY_SUPPORT("android.fusedLibrarySupport", true, FeatureStage.Enforced(Version.VERSION_9_0)),
+  @Suppress("unused")
+  ENABLE_JAVA_RESOURCE_OPTIMIZATIONS(
+    "android.experimental.enableJavaResourceOptimizations",
+    true,
+    FeatureStage.Enforced(Version.VERSION_9_7),
+  ),
 
   /* ----------------
    * REMOVED API

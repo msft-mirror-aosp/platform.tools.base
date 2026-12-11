@@ -18,13 +18,10 @@ package com.android.build.gradle.integration.packaging
 
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.GradleBuildDefinition
-import com.android.build.gradle.options.BooleanOption
 import com.android.builder.merge.DuplicateRelativeFileException
 import com.google.common.truth.Truth
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 
 private val baseProject: GradleBuildDefinition.() -> Unit = {
   androidApplication {
@@ -37,18 +34,9 @@ private val baseProject: GradleBuildDefinition.() -> Unit = {
   androidLibrary(":library2") {}
 }
 
-@RunWith(Parameterized::class)
-class JavaResPackagingConflictTest(private val enableOptimizations: Boolean) {
+class JavaResPackagingConflictTest {
 
-  companion object {
-    @JvmStatic @Parameterized.Parameters(name = "enableOptimizations_{0}") fun parameters() = listOf(true, false)
-  }
-
-  @get:Rule
-  val rule = GradleRule.from {
-    baseProject()
-    gradleProperties { add(BooleanOption.ENABLE_JAVA_RESOURCE_OPTIMIZATIONS, enableOptimizations) }
-  }
+  @get:Rule val rule = GradleRule.from { baseProject() }
 
   @Test
   fun testConflictBetweenLibraries() {
@@ -78,29 +66,18 @@ class JavaResPackagingConflictTest(private val enableOptimizations: Boolean) {
   }
 }
 
-@RunWith(Parameterized::class)
-class JavaResPackagingConflictWithIncludedBuildTest(private val enableOptimizations: Boolean) {
-
-  companion object {
-    @JvmStatic @Parameterized.Parameters(name = "enableOptimizations_{0}") fun parameters() = listOf(true, false)
-  }
+class JavaResPackagingConflictWithIncludedBuildTest {
 
   @get:Rule
   val rule = GradleRule.from {
     baseProject()
-    configureProperties()
     androidApplication { dependencies { implementation("included.build:anotherLib:1.0") } }
     includedBuild("includedBuild") {
       androidLibrary(":anotherLib") {
         group = "included.build"
         version = "1.0"
       }
-      configureProperties()
     }
-  }
-
-  private fun GradleBuildDefinition.configureProperties() {
-    gradleProperties { add(BooleanOption.ENABLE_JAVA_RESOURCE_OPTIMIZATIONS, enableOptimizations) }
   }
 
   @Test
@@ -134,12 +111,7 @@ class JavaResPackagingConflictWithIncludedBuildTest(private val enableOptimizati
   }
 }
 
-@RunWith(Parameterized::class)
-class JavaResPackagingConflictWithExternalLibrariesTest(private val enableOptimizations: Boolean) {
-
-  companion object {
-    @JvmStatic @Parameterized.Parameters(name = "enableOptimizations_{0}") fun parameters() = listOf(true, false)
-  }
+class JavaResPackagingConflictWithExternalLibrariesTest {
 
   @get:Rule
   val rule =
@@ -147,7 +119,6 @@ class JavaResPackagingConflictWithExternalLibrariesTest(private val enableOptimi
       .withMavenRepository { jar("com.example:jar:1.0").addTextFile("foo.txt", "blah") }
       .from {
         baseProject()
-        gradleProperties { add(BooleanOption.ENABLE_JAVA_RESOURCE_OPTIMIZATIONS, enableOptimizations) }
         androidApplication { dependencies { implementation("com.example:jar:1.0") } }
       }
 

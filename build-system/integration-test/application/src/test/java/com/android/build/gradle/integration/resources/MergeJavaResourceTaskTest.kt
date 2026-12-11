@@ -31,12 +31,10 @@ import org.junit.runners.Parameterized
 
 /** Tests related to [MergeJavaResourceTask] */
 @RunWith(Parameterized::class)
-class MergeJavaResourceTaskTest(val enableOptimizations: Boolean, val enableBuildConfigAsBytecode: Boolean) {
+class MergeJavaResourceTaskTest(val enableBuildConfigAsBytecode: Boolean) {
 
   companion object {
-    @JvmStatic
-    @Parameterized.Parameters(name = "enableOptimizations={0}, enableBuildConfigAsBytecode={1}")
-    fun data() = listOf(arrayOf(true, true), arrayOf(true, false), arrayOf(false, true), arrayOf(false, false))
+    @JvmStatic @Parameterized.Parameters(name = "enableBuildConfigAsBytecode={0}") fun data() = listOf(true, false)
   }
 
   @get:Rule
@@ -59,7 +57,6 @@ class MergeJavaResourceTaskTest(val enableOptimizations: Boolean, val enableBuil
           }
         }
         gradleProperties {
-          add(BooleanOption.ENABLE_JAVA_RESOURCE_OPTIMIZATIONS, enableOptimizations)
           add(BooleanOption.ENABLE_BUILD_CONFIG_AS_BYTECODE, enableBuildConfigAsBytecode)
         }
       }
@@ -223,13 +220,7 @@ class MergeJavaResourceTaskTest(val enableOptimizations: Boolean, val enableBuil
     val newResourcesDir = build.androidApplication().resolve("src/main/resources/com/android/tests/empty_dir")
     assertThat(newResourcesDir.exists()).isFalse()
     assertThat(newResourcesDir.toFile().mkdirs()).isTrue()
-    val preMergeTask = if (enableOptimizations) ":app:compressDebugJavaRes" else ":app:processDebugJavaRes"
-    build.executor.run(":app:mergeDebugJavaResource").run {
-      assertTask(preMergeTask).didWork()
-      if (!enableOptimizations) {
-        assertTask(":app:mergeDebugJavaResource").didWork()
-      }
-    }
+    build.executor.run(":app:mergeDebugJavaResource").run { assertTask(":app:compressDebugJavaRes").didWork() }
   }
 
   // Regression test for b/377366954
