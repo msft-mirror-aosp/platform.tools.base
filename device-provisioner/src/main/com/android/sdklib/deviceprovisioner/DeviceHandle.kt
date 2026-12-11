@@ -66,18 +66,6 @@ interface DeviceHandle {
   val reservationAction: ReservationAction?
     get() = null
 
-  /** Wipes the data on the device's filesystem. */
-  val wipeDataAction: WipeDataAction?
-    get() = null
-
-  /** Attempts to repair a problem with the device. */
-  val repairDeviceAction: RepairDeviceAction?
-    get() = null
-
-  /** Attempts to pair the physical device over Wifi. */
-  val wifiPairDeviceAction: PairDeviceAction?
-    get() = null
-
   /** Waits until this device handle is no longer associated with [device]. */
   suspend fun awaitRelease(device: ConnectedDevice) {
     stateFlow.takeWhile { it.connectedDevice == device }.collect()

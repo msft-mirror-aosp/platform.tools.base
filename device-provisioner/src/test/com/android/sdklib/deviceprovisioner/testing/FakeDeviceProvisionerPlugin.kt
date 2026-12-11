@@ -28,11 +28,9 @@ import com.android.sdklib.deviceprovisioner.DeviceState
 import com.android.sdklib.deviceprovisioner.DeviceTemplate
 import com.android.sdklib.deviceprovisioner.EditTemplateAction
 import com.android.sdklib.deviceprovisioner.EmptyIcon
-import com.android.sdklib.deviceprovisioner.RepairDeviceAction
 import com.android.sdklib.deviceprovisioner.TemplateActivationAction
 import com.android.sdklib.deviceprovisioner.TemplateState
 import com.android.sdklib.deviceprovisioner.TestDefaultDeviceActionPresentation
-import com.android.sdklib.deviceprovisioner.WipeDataAction
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,8 +59,6 @@ class FakeDeviceProvisionerPlugin(val scope: CoroutineScope, override val priori
 
     override var activationAction: ActivationAction? = null
     override var deactivationAction: DeactivationAction? = null
-    override var repairDeviceAction: RepairDeviceAction? = null
-    override var wipeDataAction: WipeDataAction? = null
     override var coldBootAction: ColdBootAction? = null
   }
 

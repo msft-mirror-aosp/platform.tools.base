@@ -23,11 +23,8 @@ object TestDefaultDeviceActionPresentation : DeviceAction.DefaultPresentation {
   override val coldBootAction = DeviceAction.Presentation("Cold Boot", icon, true)
   override val bootSnapshotAction = DeviceAction.Presentation("Boot from Snapshot", icon, true)
   override val deactivationAction = DeviceAction.Presentation("Stop", icon, true)
-  override val wipeDataAction = DeviceAction.Presentation("Wipe Data", icon, true)
   override val deleteAction = DeviceAction.Presentation("Delete", icon, true)
   override val editTemplateAction = DeviceAction.Presentation("Edit", icon, true)
   override val reservationAction = DeviceAction.Presentation("Start", icon, true)
   override val templateActivationAction = DeviceAction.Presentation("Start", icon, true)
-  override val repairDeviceAction = DeviceAction.Presentation("Repair", icon, true)
-  override val pairDeviceAction = DeviceAction.Presentation("Pair", icon, true)
 }

@@ -49,13 +49,10 @@ interface DeviceAction {
     val coldBootAction: Presentation
     val bootSnapshotAction: Presentation
     val deactivationAction: Presentation
-    val wipeDataAction: Presentation
     val deleteAction: Presentation
     val editTemplateAction: Presentation
     val reservationAction: Presentation
     val templateActivationAction: Presentation
-    val repairDeviceAction: Presentation
-    val pairDeviceAction: Presentation
   }
 }
 
@@ -126,14 +123,6 @@ interface EditTemplateAction : DeviceAction {
   override fun DefaultPresentation.fromContext() = editTemplateAction
 }
 
-interface WipeDataAction : DeviceAction {
-
-  /** Wipes the user data and snapshots of the device. */
-  suspend fun wipeData()
-
-  override fun DefaultPresentation.fromContext() = wipeDataAction
-}
-
 /** Deletes the given device from any persistent storage. */
 interface DeleteAction : DeviceAction {
   /** Deletes the device; this can mean deleting a device from disk, or simply removing it from a list of remembered devices. */
@@ -185,21 +174,6 @@ interface TemplateActivationAction : DeviceAction {
   val durationUsed: Boolean
 
   override fun DefaultPresentation.fromContext() = templateActivationAction
-}
-
-interface RepairDeviceAction : DeviceAction {
-
-  /** Attempts to repair the error. If the error is repaired, the DeviceState should change. */
-  suspend fun repair()
-
-  override fun DefaultPresentation.fromContext() = repairDeviceAction
-}
-
-interface PairDeviceAction : DeviceAction {
-  /** Attempts to pair the physical device over Wifi. */
-  suspend fun pair()
-
-  override fun DefaultPresentation.fromContext() = pairDeviceAction
 }
 
 /**

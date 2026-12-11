@@ -50,9 +50,7 @@ sealed interface DeviceState {
   /** A very short, user-visible summary of the state of the device, e.g. "Offline", "Starting up", "Connecting", "Connected". */
   val status: String
 
-  /**
-   * If present, there is a problem with the device. Some operations may be unavailable. The [RepairDeviceAction] may be able to resolve it.
-   */
+  /** If present, there is a problem with the device. Some operations may be unavailable. */
   val error: DeviceError?
 
   fun isOnline(): Boolean = connectedDevice?.deviceInfo?.deviceState == com.android.adblib.DeviceState.ONLINE
