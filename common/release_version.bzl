@@ -1,6 +1,6 @@
 #buildifier: disable=module-docstring
-BASE_VERSION = "32.6.0-alpha09"
-BUILD_VERSION = "9.6.0-alpha09"
+BASE_VERSION = "32.7.0-alpha01"
+BUILD_VERSION = "9.7.0-alpha01"
 COMMANDLINE_TOOLS_VERSION = "25.0-alpha01"
 
 # This is used to define
@@ -59,7 +59,8 @@ AGP_COMPATIBLE_GRADLE_VERSIONS = {
     "9.3": "9.5.0",
     "9.4": "9.6.0",
     "9.5": "9.6.0",
-    "9.6": "DEV",
+    "9.6": "9.9.3",
+    "9.7": "DEV",
 }
 
 # This is to discriminate between release cycles with or without AGP.
