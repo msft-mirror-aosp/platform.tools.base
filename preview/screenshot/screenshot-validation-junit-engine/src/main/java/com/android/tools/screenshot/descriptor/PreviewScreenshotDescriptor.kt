@@ -22,6 +22,11 @@ import com.android.tools.screenshot.PreviewScreenshotExecutionContext
 import com.android.tools.screenshot.PreviewScreenshotTestEngineInput
 import com.android.tools.screenshot.PreviewScreenshotTestEngineInput.ImageDifferInput
 import com.android.tools.screenshot.ScreenshotRenderException
+import com.android.tools.screenshot.blame.ComposableBlameMatcher
+import com.android.tools.screenshot.blame.FailureComponentTreeCache
+import com.android.tools.screenshot.blame.UserSourceLocationResolver
+import com.android.tools.screenshot.blame.rethrowIfFatalOrInterrupted
+import com.android.tools.screenshot.blame.sanitizeSingleLine
 import com.android.tools.screenshot.differ.ImageDiffer
 import com.android.tools.screenshot.differ.ImageUpdater
 import com.android.tools.screenshot.differ.ImageVerifier
@@ -54,6 +59,29 @@ class PreviewScreenshotDescriptor(
     methodName + previewName,
   ),
   Node<PreviewScreenshotExecutionContext> {
+  private var failureComponentTreeCache: FailureComponentTreeCache? = null
+
+  internal constructor(
+    parentId: UniqueId,
+    className: String,
+    methodName: String,
+    previewName: String,
+    previewDisplayName: String,
+    previewScreenshotResultIndex: Int,
+    previewScreenshotResult: PreviewScreenshotResult,
+    failureComponentTreeCache: FailureComponentTreeCache?,
+  ) : this(
+    parentId,
+    className,
+    methodName,
+    previewName,
+    previewDisplayName,
+    previewScreenshotResultIndex,
+    previewScreenshotResult,
+  ) {
+    this.failureComponentTreeCache = failureComponentTreeCache
+  }
+
   companion object {
     const val SEGMENT_TYPE: String = "previewId"
   }
@@ -109,6 +137,9 @@ class PreviewScreenshotDescriptor(
 
     val imageVerifier = ImageVerifier(PixelPerfect(ImageDifferInput.threshold))
     var verificationResult: VerificationResult? = null
+    var changedPixelsReportEntry: String? = null
+    var diffRegionsReportEntry: String? = null
+    var culpritComposablesReportEntry: String? = null
 
     try {
       if (PreviewScreenshotTestEngineInput.TestOption.recordingModeEnabled) {
@@ -128,11 +159,55 @@ class PreviewScreenshotDescriptor(
           )
 
         if (verificationResult.diffResult is ImageDiffer.DiffResult.Different) {
+          val changedPixels = verificationResult.changedPixelCount?.takeIf { it > 0 }
+          val totalPixels = verificationResult.totalPixelCount?.takeIf { it > 0 }
+          if (changedPixels != null && totalPixels != null) {
+            changedPixelsReportEntry = "$changedPixels/$totalPixels"
+          }
+
+          val diffRegions = verificationResult.diffRegions
+          val diffRegionsSummary = diffRegions?.takeIf { it.regions.isNotEmpty() }?.formatSummary()
+          diffRegionsReportEntry = diffRegions?.takeIf { it.regions.isNotEmpty() }?.formatSingleLine()
+
+          val likelyComposablesSummary =
+            if (diffRegions != null && diffRegions.regions.isNotEmpty() && failureComponentTreeCache != null) {
+              try {
+                val tree = failureComponentTreeCache?.getComponentTree(previewScreenshotResult, context.renderer)
+                if (tree != null) {
+                  val resolver =
+                    UserSourceLocationResolver(
+                      packageIndex = context.getClasspathPackageIndex(),
+                      previewMethodFqn = previewScreenshotResult.methodFQN,
+                    )
+                  val culprits =
+                    ComposableBlameMatcher.match(
+                      tree = tree,
+                      diffRegions = diffRegions,
+                      resolver = resolver,
+                      changedMask = verificationResult.changedMask,
+                    )
+                  ComposableBlameMatcher.formatCulprits(culprits).takeIf { it.isNotBlank() }
+                } else {
+                  null
+                }
+              } catch (t: Throwable) {
+                rethrowIfFatalOrInterrupted(t)
+                null
+              }
+            } else {
+              null
+            }
+          culpritComposablesReportEntry = likelyComposablesSummary
+
           throw ImageComparisonAssertionError(
-            relativeRefPath,
-            relativeNewPath,
-            verificationResult.diffPercent,
-            relativeDiffPath,
+            expectedImagePath = relativeRefPath,
+            actualImagePath = relativeNewPath,
+            diffPercentage = verificationResult.diffPercent,
+            diffImagePath = relativeDiffPath,
+            changedPixelCount = changedPixels,
+            totalPixelCount = totalPixels,
+            diffRegionsSummary = diffRegionsSummary,
+            likelyComposablesSummary = likelyComposablesSummary,
           )
         }
       }
@@ -170,6 +245,30 @@ class PreviewScreenshotDescriptor(
           ReportEntry.from("PreviewScreenshot.diffImagePath", relativeDiffPath),
         )
       }
+      changedPixelsReportEntry
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+          context.executionListener.reportingEntryPublished(
+            this,
+            ReportEntry.from("PreviewScreenshot.changedPixels", sanitizeSingleLine(it)),
+          )
+        }
+      diffRegionsReportEntry
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+          context.executionListener.reportingEntryPublished(
+            this,
+            ReportEntry.from("PreviewScreenshot.diffRegions", sanitizeSingleLine(it)),
+          )
+        }
+      culpritComposablesReportEntry
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+          context.executionListener.reportingEntryPublished(
+            this,
+            ReportEntry.from("PreviewScreenshot.culpritComposables", sanitizeSingleLine(it)),
+          )
+        }
     }
 
     return context

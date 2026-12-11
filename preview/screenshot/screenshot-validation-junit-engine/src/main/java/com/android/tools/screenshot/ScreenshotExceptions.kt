@@ -36,12 +36,18 @@ class ScreenshotImageInvalidException(message: String) : IOException(message) {
 }
 
 /** Thrown when the actual rendered image differs from the reference image. */
-class ImageComparisonAssertionError(
+class ImageComparisonAssertionError
+@JvmOverloads
+constructor(
   val expectedImagePath: String,
   val actualImagePath: String,
   val diffPercentage: Double? = null,
   val diffImagePath: String? = null,
   message: String = "Image does not match.",
+  val changedPixelCount: Int? = null,
+  val totalPixelCount: Int? = null,
+  val diffRegionsSummary: String? = null,
+  val likelyComposablesSummary: String? = null,
 ) : AssertionError(message) {
   override fun fillInStackTrace(): Throwable = this
 
@@ -52,13 +58,27 @@ class ImageComparisonAssertionError(
    * such as Gradle's console output and the IDE test view show only the summary line of a failure.
    */
   override val message: String
-    get() =
-      super.message +
-        (diffPercentage?.let { " (${formatPercentage(it)} difference)" } ?: "") +
-        "\n" +
-        "Expected: $expectedImagePath\n" +
-        "Actual: $actualImagePath\n" +
-        (diffImagePath?.let { "Diff Image: $it\n" } ?: "")
+    get() = buildString {
+      append(super.message)
+      diffPercentage?.let { append(" (${formatPercentage(it)} difference)") }
+      if (changedPixelCount != null && changedPixelCount > 0 && totalPixelCount != null && totalPixelCount > 0) {
+        append(String.format(Locale.US, " [%,d of %,d px]", changedPixelCount, totalPixelCount))
+      }
+      append("\n")
+      likelyComposablesSummary
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+          append("Likely Composable: $it\n")
+        }
+      diffRegionsSummary
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+          append("Diff Regions: $it\n")
+        }
+      append("Expected: $expectedImagePath\n")
+      append("Actual: $actualImagePath\n")
+      diffImagePath?.let { append("Diff Image: $it\n") }
+    }
 
   companion object {
     /**

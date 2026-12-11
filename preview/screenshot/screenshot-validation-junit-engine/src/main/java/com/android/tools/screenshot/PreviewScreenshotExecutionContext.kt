@@ -17,6 +17,7 @@
 package com.android.tools.screenshot
 
 import com.android.tools.preview.multipreview.PreviewMethod
+import com.android.tools.screenshot.blame.ClasspathPackageIndex
 import com.android.tools.screenshot.renderer.Renderer
 import java.io.File
 import org.junit.platform.engine.EngineExecutionListener
@@ -30,4 +31,18 @@ data class PreviewScreenshotExecutionContext(
   val referenceImageDir: File,
   val projectRoot: File,
   val renderer: Renderer? = null,
-) : EngineExecutionContext
+) : EngineExecutionContext {
+  @Volatile private var classpathPackageIndexOverride: ClasspathPackageIndex? = null
+
+  private val defaultClasspathPackageIndex: Lazy<ClasspathPackageIndex> = lazy {
+    ClasspathPackageIndex.fromRendererInput()
+  }
+
+  internal fun getClasspathPackageIndex(): ClasspathPackageIndex = classpathPackageIndexOverride ?: defaultClasspathPackageIndex.value
+
+  internal fun withClasspathPackageIndex(index: ClasspathPackageIndex): PreviewScreenshotExecutionContext =
+    copy().also { it.classpathPackageIndexOverride = index }
+
+  internal fun withRenderer(renderer: Renderer?): PreviewScreenshotExecutionContext =
+    copy(renderer = renderer).also { it.classpathPackageIndexOverride = this.classpathPackageIndexOverride }
+}

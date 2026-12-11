@@ -24,6 +24,7 @@ import com.android.tools.preview.multipreview.WearTilePreviewMethod
 import com.android.tools.render.compose.ComposeScreenshot
 import com.android.tools.render.wear.WearTileScreenshot
 import com.android.tools.screenshot.PreviewScreenshotExecutionContext
+import com.android.tools.screenshot.blame.FailureComponentTreeCache
 import java.security.MessageDigest
 import java.util.Optional
 import java.util.SortedMap
@@ -153,6 +154,12 @@ class PreviewAnnotationDescriptor(
       }
 
     val results = context.renderer.render(previewScreenshot, context.previewImageOutputDir.absolutePath)
+    val failureComponentTreeCache =
+      if (previewScreenshot is ComposeScreenshot) {
+        FailureComponentTreeCache(previewScreenshot)
+      } else {
+        null
+      }
     val seenParamNames = mutableSetOf<String>()
     val duplicateParamNames = mutableSetOf<String>()
     for (result in results) {
@@ -163,74 +170,83 @@ class PreviewAnnotationDescriptor(
     }
 
     val usedParamSuffixes = mutableSetOf<String>()
-    results.forEachIndexed { idx, result ->
-      val previewNameBuilder = StringBuilder()
-      val nameParam = previewScreenshot.previewParams["name"]
-      nameParam?.let { previewNameBuilder.append("_$it") }
+    try {
+      results.forEachIndexed { idx, result ->
+        val previewNameBuilder = StringBuilder()
+        val nameParam = previewScreenshot.previewParams["name"]
+        nameParam?.let { previewNameBuilder.append("_$it") }
 
-      val otherParamsBuilder = StringBuilder()
-      if (displayNameIncludesParams) {
-        previewScreenshot.previewParams
-          .filterKeys { it != "name" }
-          .let {
-            if (it.isNotEmpty()) {
-              otherParamsBuilder.append("_$it")
+        val otherParamsBuilder = StringBuilder()
+        if (displayNameIncludesParams) {
+          previewScreenshot.previewParams
+            .filterKeys { it != "name" }
+            .let {
+              if (it.isNotEmpty()) {
+                otherParamsBuilder.append("_$it")
+              }
             }
+        }
+        val paramDisplayName = result.displayName?.takeIf { it.isNotBlank() }
+        var paramSuffix: String? = null
+        if (previewScreenshot is ComposeScreenshot) {
+          if (previewScreenshot.methodParams.isNotEmpty()) {
+            val baseParamSuffix =
+              when {
+                paramDisplayName == null -> idx.toString()
+                paramDisplayName in duplicateParamNames -> "${paramDisplayName}_$idx"
+                else -> paramDisplayName
+              }
+            paramSuffix =
+              if (usedParamSuffixes.add(baseParamSuffix)) {
+                baseParamSuffix
+              } else {
+                val nameWithIndex = "${baseParamSuffix}_$idx"
+                usedParamSuffixes.add(nameWithIndex)
+                nameWithIndex
+              }
+            otherParamsBuilder.append("_${previewScreenshot.methodParams}_$paramSuffix")
           }
-      }
-      val paramDisplayName = result.displayName?.takeIf { it.isNotBlank() }
-      var paramSuffix: String? = null
-      if (previewScreenshot is ComposeScreenshot) {
-        if (previewScreenshot.methodParams.isNotEmpty()) {
-          val baseParamSuffix =
-            when {
-              paramDisplayName == null -> idx.toString()
-              paramDisplayName in duplicateParamNames -> "${paramDisplayName}_$idx"
-              else -> paramDisplayName
-            }
-          paramSuffix =
-            if (usedParamSuffixes.add(baseParamSuffix)) {
-              baseParamSuffix
+        }
+
+        if (otherParamsBuilder.isNotEmpty()) {
+          previewNameBuilder.append(otherParamsBuilder)
+        }
+
+        val previewDisplayName =
+          if (nameParam != null && paramDisplayName != null) {
+            if (paramSuffix != null && paramSuffix != paramDisplayName) {
+              "$nameParam - $paramSuffix"
             } else {
-              val nameWithIndex = "${baseParamSuffix}_$idx"
-              usedParamSuffixes.add(nameWithIndex)
-              nameWithIndex
+              "$nameParam - $paramDisplayName"
             }
-          otherParamsBuilder.append("_${previewScreenshot.methodParams}_$paramSuffix")
-        }
-      }
-
-      if (otherParamsBuilder.isNotEmpty()) {
-        previewNameBuilder.append(otherParamsBuilder)
-      }
-
-      val previewDisplayName =
-        if (nameParam != null && paramDisplayName != null) {
-          if (paramSuffix != null && paramSuffix != paramDisplayName) {
-            "$nameParam - $paramSuffix"
           } else {
-            "$nameParam - $paramDisplayName"
+            nameParam?.toString()
+              ?: paramSuffix
+              ?: paramDisplayName
+              ?: otherParamsBuilder.toString().removePrefix("_").takeIf { it.isNotEmpty() }
+              ?: methodName
           }
-        } else {
-          nameParam?.toString()
-            ?: paramSuffix
-            ?: paramDisplayName
-            ?: otherParamsBuilder.toString().removePrefix("_").takeIf { it.isNotEmpty() }
-            ?: methodName
-        }
 
-      val childNode =
-        PreviewScreenshotDescriptor(
-          uniqueId,
-          className,
-          methodName,
-          previewNameBuilder.toString(),
-          previewDisplayName,
-          idx,
-          result,
-        )
-      addChild(childNode)
-      dynamicTestExecutor.execute(childNode)
+        val childNode =
+          PreviewScreenshotDescriptor(
+            uniqueId,
+            className,
+            methodName,
+            previewNameBuilder.toString(),
+            previewDisplayName,
+            idx,
+            result,
+            failureComponentTreeCache,
+          )
+        addChild(childNode)
+        dynamicTestExecutor.execute(childNode)
+      }
+    } finally {
+      try {
+        dynamicTestExecutor.awaitFinished()
+      } finally {
+        failureComponentTreeCache?.clear()
+      }
     }
     return context
   }

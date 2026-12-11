@@ -109,4 +109,75 @@ class ScreenshotExceptionsTest {
       Locale.setDefault(defaultLocale)
     }
   }
+
+  @Test
+  fun imageComparisonAssertionError_withBlameAndDiffRegions_preservesLine1Contract() {
+    val error =
+      ImageComparisonAssertionError(
+        expectedImagePath = "app/src/screenshotTestDebug/reference/FeedCardPreview_0.png",
+        actualImagePath = "app/build/outputs/rendered/FeedCardPreview_0.png",
+        diffPercentage = 0.0000197,
+        diffImagePath = "app/build/outputs/diffs/FeedCardPreview_0.png",
+        changedPixelCount = 25,
+        totalPixelCount = 1_270_000,
+        diffRegionsSummary = "[1] 25 px at px=[988,378..993,383] norm=[0.778,0.298..0.782,0.301]",
+        likelyComposablesSummary = "UnreadBadge (FeedCard.kt:84)",
+      )
+
+    assertThat(error.message)
+      .isEqualTo(
+        """
+        Image does not match. (<0.01% difference) [25 of 1,270,000 px]
+        Likely Composable: UnreadBadge (FeedCard.kt:84)
+        Diff Regions: [1] 25 px at px=[988,378..993,383] norm=[0.778,0.298..0.782,0.301]
+        Expected: app/src/screenshotTestDebug/reference/FeedCardPreview_0.png
+        Actual: app/build/outputs/rendered/FeedCardPreview_0.png
+        Diff Image: app/build/outputs/diffs/FeedCardPreview_0.png
+
+        """
+          .trimIndent()
+      )
+    assertThat(error.message).contains("Image does not match. (")
+    assertThat(error.message).contains("% difference)")
+    assertThat(error.message).doesNotContain("Difference:")
+  }
+
+  @Test
+  fun imageComparisonAssertionError_withPixelCountsAndNullPercentage_formatsLocaleIndependently() {
+    val defaultLocale = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale.GERMANY)
+      val error =
+        ImageComparisonAssertionError(
+          expectedImagePath = "ref/a.png",
+          actualImagePath = "new/a.png",
+          changedPixelCount = 1_234,
+          totalPixelCount = 1_000_000,
+        )
+      assertThat(error.message)
+        .isEqualTo(
+          """
+          Image does not match. [1,234 of 1,000,000 px]
+          Expected: ref/a.png
+          Actual: new/a.png
+
+          """
+            .trimIndent()
+        )
+    } finally {
+      Locale.setDefault(defaultLocale)
+    }
+  }
+
+  @Test
+  fun imageComparisonAssertionError_omitsZeroChangedPixelCount() {
+    val error =
+      ImageComparisonAssertionError(
+        expectedImagePath = "ref/a.png",
+        actualImagePath = "new/a.png",
+        changedPixelCount = 0,
+        totalPixelCount = 1_600,
+      )
+    assertThat(error.message).doesNotContain("[0 of")
+  }
 }

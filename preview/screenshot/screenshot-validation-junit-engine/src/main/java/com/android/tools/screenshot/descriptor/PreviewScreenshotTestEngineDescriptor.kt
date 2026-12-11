@@ -35,6 +35,6 @@ class PreviewScreenshotTestEngineDescriptor(uniqueId: UniqueId, displayName: Str
       ReportEntry.from("deviceDisplayName", "Preview"),
     )
 
-    Renderer().use { renderer -> invocation(context.copy(renderer = renderer)) }
+    Renderer().use { renderer -> invocation(context.withRenderer(renderer)) }
   }
 }
