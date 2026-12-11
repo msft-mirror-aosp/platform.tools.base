@@ -16,6 +16,7 @@
 
 package com.android.build.gradle.integration.kotlin
 
+import com.android.Version
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import com.android.build.gradle.integration.common.fixture.project.ApkSelector
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
@@ -488,5 +489,28 @@ class BuiltInKotlinForAppTest {
     val fooAndroidTestClassFile =
       kotlincOutputDir.resolve("debugAndroidTest/compileDebugAndroidTestKotlin/classes/com/foo/application/FooAndroidTest.class")
     PathSubject.assertThat(fooAndroidTestClassFile).exists()
+  }
+
+  @Test
+  fun testExperimentalBuiltInKotlinPluginLogsDeprecationWarning() {
+    val build = rule.build {
+      androidApplication {
+        applyPlugin(
+          PluginType.Custom(
+            id = "com.android.experimental.built-in-kotlin",
+            version = Version.ANDROID_GRADLE_PLUGIN_VERSION,
+          )
+        )
+      }
+    }
+
+    build.executor
+      .run(":app:compileDebugKotlin")
+      .assertOutputContains(
+        "The 'com.android.experimental.built-in-kotlin' plugin is deprecated and will be removed in AGP 10.0. " +
+          "Built-in Kotlin is enabled by default in AGP 9.0 and higher, so remove this plugin from project ':app' " +
+          "(or replace it with 'com.android.built-in-kotlin' if you opted out with 'android.builtInKotlin=false'). " +
+          "For more information, see https://developer.android.com/build/migrate-to-built-in-kotlin."
+      )
   }
 }

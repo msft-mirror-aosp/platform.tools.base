@@ -14,11 +14,11 @@ gradlePlugin {
             implementationClass = "com.android.build.gradle.AndroidKotlinPlugin"
         }
         // The `com.android.experimental.built-in-kotlin` plugin was renamed to
-        // `com.android.built-in-kotlin`, but we keep it here so it doesn't break users
-        // (see b/453960410).
+        // `com.android.built-in-kotlin` and is deprecated for removal in AGP 10.0
+        // (see b/453960410, b/454256884).
         comAndroidExperimentalKotlinSupport {
             id = "com.android.experimental.built-in-kotlin"
-            implementationClass = "com.android.build.gradle.AndroidKotlinPlugin"
+            implementationClass = "com.android.build.gradle.ExperimentalAndroidKotlinPlugin"
         }
         comAndroidKaptSupport {
             id = "com.android.legacy-kapt"

@@ -46,7 +46,7 @@ class BuiltInKotlinPluginTest {
   @Test
   fun `test compile Kotlin sources`() {
     val build = rule.configure().disableBrokenBuiltInKotlinOptOutChecks().disableBrokenNewDslOptOutChecks().build
-    build.executor.run(":app:compileDebugKotlin")
+    build.executor.run(":app:compileDebugKotlin").assertOutputDoesNotContain("com.android.experimental.built-in-kotlin")
   }
 
   @Test
