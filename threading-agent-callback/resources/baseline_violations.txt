@@ -10,3 +10,23 @@ com.android.tools.idea.npw.module.ModuleModel$ModuleTemplateRenderer#render
 com.android.tools.idea.npw.model.RenderTemplateModel$TemplateRenderer#render
 com.android.tools.idea.npw.model.NewProjectModel$ProjectTemplateRenderer#render
 
+# Known threading violations in tests, allowlisted so that the threading agent can be turned on
+# for every iml_module test (b/576280563). Remove each entry once its test is fixed.
+
+# GradleBuildToolTest: negative tests call BuildResultFormatter on the EDT and under a read lock
+# on purpose.
+com.android.studio.ml.gradle.buildsystem.AbstractGradleBuildHandler$BuildResultFormatter#generateFormattedResponse
+com.android.studio.ml.gradle.buildsystem.AbstractGradleBuildHandler$BuildResultFormatter#refreshStorageDirInVfs
+com.android.studio.ml.gradle.buildsystem.AbstractGradleBuildHandler$BuildResultFormatter#saveBuildOutputsToFile
+
+# DesignFilesPreviewEditorTest: openAndAwaitPreview reads DesignerEditor.getComponent off the EDT.
+com.android.tools.idea.common.editor.DesignerEditor#getComponent
+
+# ComposePreviewRepresentationTest: stubbing a spy with whenever() calls the real zoomToFit off
+# the EDT.
+com.android.tools.idea.common.surface.DesignSurfaceZoomController#zoomToFit
+com.android.tools.idea.common.surface.DesignSurfaceZoomController#zoomToFitIfReady
+
+# LaunchUtilsDumbModeTest: calls isWatchFeatureRequired on the EDT on purpose, but the method is
+# still @WorkerThread.
+com.android.tools.idea.run.util.LaunchUtils#isWatchFeatureRequired
