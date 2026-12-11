@@ -40,6 +40,7 @@ import java.util.concurrent.ForkJoinPool
 import java.util.zip.ZipInputStream
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Nested
@@ -48,10 +49,9 @@ import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskProvider
-import org.gradle.work.DisableCachingByDefault
 
 /** Task that generates the standalone from a bundle. */
-@DisableCachingByDefault
+@CacheableTask
 @BuildAnalyzer(primaryTaskCategory = TaskCategory.APK_PACKAGING)
 abstract class BundleToStandaloneApkTask : NonIncrementalTask(), UsesSigningConfigEncryptionBuildService {
 
