@@ -33,6 +33,8 @@ class CoverageMetadataTaskTest {
   private lateinit var project: Project
   private lateinit var task: TestableCoverageMetadataTask
   private lateinit var outputFile: File
+  private val emptyFingerprintLine =
+    "${CoverageMetadataTask.SOURCES_FINGERPRINT_KEY}=${CoverageMetadataTask.computeSourcesFingerprint(emptyList(), null)}"
 
   abstract class TestableCoverageMetadataTask : CoverageMetadataTask() {
     fun runTaskAction() {
@@ -66,6 +68,7 @@ class CoverageMetadataTaskTest {
         "sourceDirectory=feature/lib/src/main/java",
         "sourceDirectory=feature/lib/build/generated/ksp/debug/kotlin",
         "sourceDirectory=feature/lib/src/main/kotlin",
+        emptyFingerprintLine,
       )
       .inOrder()
   }
@@ -83,6 +86,7 @@ class CoverageMetadataTaskTest {
         "testedVariantName=debug",
         "sourceDirectory=lib/src/main/java",
         "sourceDirectory=lib/src/main/kotlin",
+        emptyFingerprintLine,
       )
       .inOrder()
   }
@@ -93,7 +97,7 @@ class CoverageMetadataTaskTest {
 
     task.runTaskAction()
 
-    assertThat(outputFile.readLines()).containsExactly("modulePath=:feature:lib", "testedVariantName=debug").inOrder()
+    assertThat(outputFile.readLines()).containsExactly("modulePath=:feature:lib", "testedVariantName=debug", emptyFingerprintLine).inOrder()
   }
 
   @Test
@@ -104,7 +108,7 @@ class CoverageMetadataTaskTest {
     task.runTaskAction()
 
     assertThat(outputFile.readLines())
-      .containsExactly("modulePath=:feature:lib", "testedVariantName=debug", "sourceDirectory=lib/src/main/java")
+      .containsExactly("modulePath=:feature:lib", "testedVariantName=debug", "sourceDirectory=lib/src/main/java", emptyFingerprintLine)
       .inOrder()
   }
 
@@ -156,6 +160,71 @@ class CoverageMetadataTaskTest {
     assertThat(CoverageMetadataTask.parseMetadataFile(File(temporaryFolder.root, "does-not-exist.txt"))).isNull()
     outputFile.writeText("modulePath=:feature:lib\n")
     assertThat(CoverageMetadataTask.parseMetadataFile(outputFile)).isNull()
+  }
+
+  @Test
+  fun testDoTaskAction_sourceFileContentChange_updatesFingerprint() {
+    val rootDir = temporaryFolder.newFolder("fpRoot")
+    val srcDir = File(rootDir, "lib/src/main/java").apply { mkdirs() }
+    val sourceFile =
+      File(srcDir, "com/example/Foo.java").apply {
+        parentFile.mkdirs()
+        writeText("package com.example;\nclass Foo { int x() { return 1; } }\n")
+      }
+    task.rootProjectDir.set(rootDir)
+    task.sourceDirectories.set(listOf("lib/src/main/java"))
+    task.sourceFiles.set(listOf(project.provider { listOf(project.fileTree(srcDir)) }))
+
+    task.runTaskAction()
+    val firstFingerprint = outputFile.readLines().single { it.startsWith("${CoverageMetadataTask.SOURCES_FINGERPRINT_KEY}=") }
+
+    // Comment-only edit does not change bytecode, but must change the source fingerprint.
+    sourceFile.writeText("package com.example;\nclass Foo { int x() { return 1; } // updated comment\n}\n")
+    task.runTaskAction()
+    val secondFingerprint = outputFile.readLines().single { it.startsWith("${CoverageMetadataTask.SOURCES_FINGERPRINT_KEY}=") }
+
+    assertThat(firstFingerprint).matches("${CoverageMetadataTask.SOURCES_FINGERPRINT_KEY}=[0-9a-f]{64}")
+    assertThat(secondFingerprint).matches("${CoverageMetadataTask.SOURCES_FINGERPRINT_KEY}=[0-9a-f]{64}")
+    assertThat(secondFingerprint).isNotEqualTo(firstFingerprint)
+  }
+
+  @Test
+  fun testComputeSourcesFingerprint_isRelocatableAcrossRootDirectories() {
+    val rootA = temporaryFolder.newFolder("checkoutA")
+    val rootB = temporaryFolder.newFolder("checkoutB")
+    val srcA = File(rootA, "lib/src/main/kotlin").apply { mkdirs() }
+    val srcB = File(rootB, "lib/src/main/kotlin").apply { mkdirs() }
+    File(srcA, "com/example/Bar.kt").apply {
+      parentFile.mkdirs()
+      writeText("package com.example\nclass Bar\n")
+    }
+    File(srcB, "com/example/Bar.kt").apply {
+      parentFile.mkdirs()
+      writeText("package com.example\nclass Bar\n")
+    }
+
+    val fpA = CoverageMetadataTask.computeSourcesFingerprint(listOf(project.fileTree(srcA)), rootA)
+    val fpB = CoverageMetadataTask.computeSourcesFingerprint(listOf(project.fileTree(srcB)), rootB)
+
+    assertThat(fpA).isEqualTo(fpB)
+  }
+
+  @Test
+  fun testComputeSourcesFingerprint_deduplicatesOverlappingTreesAndIsOrderIndependent() {
+    val rootDir = temporaryFolder.newFolder("orderRoot")
+    val javaDir = File(rootDir, "lib/src/main/java").apply { mkdirs() }
+    val kotlinDir = File(rootDir, "lib/src/main/kotlin").apply { mkdirs() }
+    File(javaDir, "A.java").writeText("class A {}")
+    File(kotlinDir, "B.kt").writeText("class B")
+
+    val fp1 =
+      CoverageMetadataTask.computeSourcesFingerprint(
+        listOf(project.fileTree(javaDir), project.fileTree(kotlinDir), project.fileTree(javaDir)),
+        rootDir,
+      )
+    val fp2 = CoverageMetadataTask.computeSourcesFingerprint(listOf(project.fileTree(kotlinDir), project.fileTree(javaDir)), rootDir)
+
+    assertThat(fp1).isEqualTo(fp2)
   }
 
   private fun directory(file: File): Directory = project.objects.directoryProperty().fileValue(file).get()

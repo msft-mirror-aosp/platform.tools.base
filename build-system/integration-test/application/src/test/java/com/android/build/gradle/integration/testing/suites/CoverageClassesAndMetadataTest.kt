@@ -119,7 +119,7 @@ class CoverageClassesAndMetadataTest {
   }
 
   @Test
-  fun writeCoverageMetadata_writesRootRelativeSourceDirs_andTracksPathsOnly() {
+  fun writeCoverageMetadata_writesRootRelativeSourceDirs_andTracksSourceChanges() {
     val build = rule.build
     val app = build.androidApplication()
     val lib = build.androidLibrary()
@@ -131,7 +131,8 @@ class CoverageClassesAndMetadataTest {
     // The task that generates sources runs first: the location of its directory is one of its outputs.
     assertThat(result.didWorkTasks)
       .containsAtLeast(":app:writeDebugCoverageMetadata", ":lib:generateDebugSourcesForTest", ":lib:writeDebugCoverageMetadata")
-    assertThat(appMetadataFile.readLines())
+    val appLines = appMetadataFile.readLines()
+    assertThat(appLines.dropLast(1))
       .containsExactly(
         "modulePath=:app",
         "testedVariantName=debug",
@@ -141,21 +142,53 @@ class CoverageClassesAndMetadataTest {
         "sourceDirectory=app/src/debug/kotlin",
       )
       .inOrder()
-    assertThat(libMetadataFile.readLines()).containsExactlyElementsIn(EXPECTED_LIB_COVERAGE_METADATA).inOrder()
+    assertThat(appLines.last()).matches("sourcesFingerprint=[0-9a-f]{64}")
 
-    // The file only records directory paths: unlike compilation, the task stays up to date when source files change.
+    val initialLibLines = libMetadataFile.readLines()
+    assertThat(initialLibLines.dropLast(1)).containsExactlyElementsIn(EXPECTED_LIB_COVERAGE_METADATA).inOrder()
+    val initialLibFingerprint = initialLibLines.last()
+    assertThat(initialLibFingerprint).matches("sourcesFingerprint=[0-9a-f]{64}")
+
+    // Re-running with no source or directory changes stays up to date.
+    result = build.executor.run(":lib:writeDebugCoverageMetadata")
+    assertThat(result.upToDateTasks).contains(":lib:writeDebugCoverageMetadata")
+
+    // Editing a source file (even a comment-only edit) updates the fingerprint so cacheable downstream coverage reports invalidate.
     lib.files.update("src/main/java/com/example/lib/LibJava.java") {
-      replaceWith("package com.example.lib; public class LibJava { public static int answer() { return 6 * 7; } }")
+      replaceWith("package com.example.lib; public class LibJava { public static int answer() { return 42; } /* comment */ }")
     }
+    result = build.executor.run(":lib:writeDebugCoverageMetadata")
+    assertThat(result.didWorkTasks).contains(":lib:writeDebugCoverageMetadata")
+    val afterCommentLines = libMetadataFile.readLines()
+    assertThat(afterCommentLines.dropLast(1)).containsExactlyElementsIn(EXPECTED_LIB_COVERAGE_METADATA).inOrder()
+    val afterCommentFingerprint = afterCommentLines.last()
+    assertThat(afterCommentFingerprint).matches("sourcesFingerprint=[0-9a-f]{64}")
+    assertThat(afterCommentFingerprint).isNotEqualTo(initialLibFingerprint)
+
+    // Adding a source file also updates the fingerprint.
     lib.files.add("src/main/java/com/example/lib/Added.java", "package com.example.lib; public class Added {}")
     result = build.executor.run(":lib:writeDebugCoverageMetadata", ":lib:compileDebugJavaWithJavac")
-    assertThat(result.didWorkTasks).contains(":lib:compileDebugJavaWithJavac")
-    assertThat(result.upToDateTasks).contains(":lib:writeDebugCoverageMetadata")
+    assertThat(result.didWorkTasks).containsAtLeast(":lib:compileDebugJavaWithJavac", ":lib:writeDebugCoverageMetadata")
+    val afterAddFingerprint = libMetadataFile.readLines().last()
+    assertThat(afterAddFingerprint).isNotEqualTo(afterCommentFingerprint)
+
+    // Moving an unchanged file between two already-registered source roots (src/main/java -> src/debug/java) also re-runs the task and
+    // updates the fingerprint so downstream coverage reports refresh their source file paths.
+    lib.files.remove("src/main/java/com/example/lib/Added.java")
+    lib.files.add("src/debug/java/com/example/lib/Added.java", "package com.example.lib; public class Added {}")
+    result = build.executor.run(":lib:writeDebugCoverageMetadata")
+    assertThat(result.didWorkTasks).contains(":lib:writeDebugCoverageMetadata")
+    val afterMoveFingerprint = libMetadataFile.readLines().last()
+    assertThat(afterMoveFingerprint).matches("sourcesFingerprint=[0-9a-f]{64}")
+    assertThat(afterMoveFingerprint).isNotEqualTo(afterAddFingerprint)
 
     // Adding a new source directory re-runs the task and records the root-relative path.
     result = build.executor.withArgument("-PextraSourceDirectory=src/extra/java").run(":lib:writeDebugCoverageMetadata")
     assertThat(result.didWorkTasks).contains(":lib:writeDebugCoverageMetadata")
-    assertThat(libMetadataFile.readLines()).containsExactlyElementsIn(EXPECTED_LIB_COVERAGE_METADATA + "sourceDirectory=lib/src/extra/java")
+    val afterExtraDirLines = libMetadataFile.readLines()
+    assertThat(afterExtraDirLines.dropLast(1))
+      .containsExactlyElementsIn(EXPECTED_LIB_COVERAGE_METADATA + "sourceDirectory=lib/src/extra/java")
+    assertThat(afterExtraDirLines.last()).matches("sourcesFingerprint=[0-9a-f]{64}")
   }
 
   @Test

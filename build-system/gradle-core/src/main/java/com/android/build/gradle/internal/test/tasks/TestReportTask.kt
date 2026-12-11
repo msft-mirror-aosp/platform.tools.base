@@ -126,11 +126,16 @@ abstract class TestReportTask : NonIncrementalGlobalTask() {
   interface LocalCoverageVariant {
     @get:Classpath val classesDirectory: DirectoryProperty
 
+    /**
+     * `coverage-metadata.txt` written by [CoverageMetadataTask], which includes `sourcesFingerprint` so Gradle invalidates this cacheable
+     * task when covered source files change without changing bytecode.
+     */
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val metadataFile: RegularFileProperty
   }
 
   data class ResolvedCoverageVariant(
     @get:Classpath val classesDirectory: File,
+    /** `coverage-metadata.txt` published with `COVERAGE_CLASSES`, including `sourcesFingerprint` for source-content cache invalidation. */
     @get:InputFile @get:PathSensitive(PathSensitivity.NONE) val metadataFile: File,
   )
 

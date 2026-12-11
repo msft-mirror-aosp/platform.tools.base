@@ -38,6 +38,7 @@ import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * Verifies the generalized [TestReportTask] (replacing `TestResultsCollectionTask`):
@@ -48,6 +49,8 @@ import org.junit.Test
  * - Strict Configuration Cache + Isolated Projects compatibility.
  */
 class GeneralizedTestReportTaskTest {
+
+  @get:Rule val buildCacheDir = TemporaryFolder()
 
   @get:Rule
   val rule =
@@ -321,6 +324,70 @@ class GeneralizedTestReportTaskTest {
         build.androidApplication().buildDir.resolve("reports/customFilteredTestReport/coverage-report/data/report-data.js").toFile()
       )
     assertThat(filteredCoverage.getAsJsonArray("modules").map { it.asJsonObject.get("name").asString }).containsExactly(":lib")
+  }
+
+  @Test
+  fun commentOnlySourceEdit_invalidatesCachedTestReportTaskAcrossLocalAndDependencyModules() {
+    val build = rule.build { settings { enableLocalCache(buildCacheDir.root.toPath()) } }
+    val app = build.androidApplication()
+    val lib = build.androidLibrary()
+    val executor =
+      build.executor.withConfigurationCaching(BaseGradleExecutor.ConfigurationCaching.PROJECT_ISOLATION).withArgument("--build-cache")
+
+    val appSourceReport =
+      app.buildDir
+        .resolve("reports/testAllSuitesWithDependencies/coverage-report/sourcefiles/app/src/main/java/com.example.app/AppCalc.java.json.js")
+        .toFile()
+    val libSourceReport =
+      app.buildDir
+        .resolve("reports/testAllSuitesWithDependencies/coverage-report/sourcefiles/lib/src/main/java/com.example.lib/LibMath.java.json.js")
+        .toFile()
+
+    val firstRun = executor.run(":app:testAllSuitesWithDependencies")
+    assertThat(firstRun.didWorkTasks).contains(":app:testAllSuitesWithDependencies")
+    assertThat(appSourceReport.exists()).isTrue()
+    assertThat(libSourceReport.exists()).isTrue()
+    assertThat(appSourceReport.readText()).doesNotContain("local-comment-marker")
+    assertThat(libSourceReport.readText()).doesNotContain("dep-comment-marker")
+
+    // Same-line comment edit in local :app does not change class bytecode or line numbers, yet must invalidate TestReportTask.
+    app.files.update("src/main/java/com/example/app/AppCalc.java") {
+      searchAndReplace("return LibMath.triple(x) + 1;", "return LibMath.triple(x) + 1; // local-comment-marker")
+    }
+    val afterLocalEdit = executor.run(":app:testAllSuitesWithDependencies")
+    assertThat(afterLocalEdit.didWorkTasks).containsAtLeast(":app:writeDebugCoverageMetadata", ":app:testAllSuitesWithDependencies")
+    assertThat(appSourceReport.readText()).contains("local-comment-marker")
+
+    // Same-line comment edit in dependency :lib must also invalidate :app:testAllSuitesWithDependencies.
+    lib.files.update("src/main/java/com/example/lib/LibMath.java") {
+      searchAndReplace("return x * 3;", "return x * 3; // dep-comment-marker")
+    }
+    val afterDepEdit = executor.run(":app:testAllSuitesWithDependencies")
+    assertThat(afterDepEdit.didWorkTasks).containsAtLeast(":lib:writeDebugCoverageMetadata", ":app:testAllSuitesWithDependencies")
+    assertThat(libSourceReport.readText()).contains("dep-comment-marker")
+
+    // Moving an unchanged file between two already-registered source roots (src/main/java -> src/debug/java) must invalidate
+    // CoverageMetadataTask and TestReportTask and update the rendered source report path.
+    val libMathContent = lib.resolve("src/main/java/com/example/lib/LibMath.java").toFile().readText()
+    lib.files.remove("src/main/java/com/example/lib/LibMath.java")
+    lib.files.add("src/debug/java/com/example/lib/LibMath.java", libMathContent)
+    val afterMove = executor.run(":app:testAllSuitesWithDependencies")
+    assertThat(afterMove.didWorkTasks).containsAtLeast(":lib:writeDebugCoverageMetadata", ":app:testAllSuitesWithDependencies")
+    val movedLibSourceReport =
+      app.buildDir
+        .resolve(
+          "reports/testAllSuitesWithDependencies/coverage-report/sourcefiles/lib/src/debug/java/com.example.lib/LibMath.java.json.js"
+        )
+        .toFile()
+    assertThat(movedLibSourceReport.exists()).isTrue()
+    assertThat(libSourceReport.exists()).isFalse()
+    assertThat(movedLibSourceReport.readText()).contains("dep-comment-marker")
+
+    // Clean build with unchanged sources restores TestReportTask from the local build cache with the updated source views intact.
+    val cachedRun = executor.run("clean", ":app:testAllSuitesWithDependencies")
+    assertThat(cachedRun.fromCacheTasks).contains(":app:testAllSuitesWithDependencies")
+    assertThat(appSourceReport.readText()).contains("local-comment-marker")
+    assertThat(movedLibSourceReport.readText()).contains("dep-comment-marker")
   }
 
   private fun parseJsJson(file: File): JsonObject {

@@ -286,7 +286,9 @@ class TestSuiteDataPublishingTest {
     assertThat(classFiles).containsExactly("com/example/lib/Lib.class", "com/example/lib/Generated.class")
     val metadata = coverageClasses.single { !it.isDirectory() }
     assertThat(metadata.name).isEqualTo("coverage-metadata.txt")
-    assertThat(metadata.readLines()).containsExactlyElementsIn(EXPECTED_COVERAGE_METADATA).inOrder()
+    val metadataLines = metadata.readLines()
+    assertThat(metadataLines.dropLast(1)).containsExactlyElementsIn(EXPECTED_COVERAGE_METADATA).inOrder()
+    assertThat(metadataLines.last()).matches("sourcesFingerprint=[0-9a-f]{64}")
   }
 
   private fun assertJacocoClasspathMatchesCoverageMetadata(jacocoClasspaths: List<Path>, coverageDataDir: Path) {
