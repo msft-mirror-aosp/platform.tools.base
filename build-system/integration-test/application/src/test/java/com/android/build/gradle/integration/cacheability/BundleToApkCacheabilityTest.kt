@@ -150,6 +150,40 @@ class BundleToApkCacheabilityTest {
     }
   }
 
+  @Test
+  fun universalApkCacheEntryPreservesSiblingsAndIgnoresOutputFileName() {
+    val cacheDir = tempDir.newFolder("build-cache").toPath()
+    val build1 = prepareBuild(rule1, cacheDir)
+    val build2 = prepareBuild(rule2, cacheDir)
+    build2.androidApplication().files.update("build.gradle.kts").append("\nbase.archivesName.set(\"renamed\")\n")
+
+    val keystore1 = build1.directory.resolve("app/keystore.jks").toFile()
+    KeystoreHelper.createNewStore("jks", keystore1, STORE_PASSWORD, KEY_PASSWORD, KEY_ALIAS, "CN=Keystore A", 100)
+    keystore1.copyTo(build2.directory.resolve("app/keystore.jks").toFile(), overwrite = true)
+
+    val outputDir1 = build1.directory.resolve("app/build/outputs/apk_from_bundle/debug")
+    val keep1 = outputDir1.resolve("keep1.txt")
+    Files.createDirectories(outputDir1)
+    Files.writeString(keep1, "keep1")
+
+    build1.executor.withArgument("--build-cache").run(":app:packageDebugUniversalApk").apply {
+      assertTask(":app:packageDebugUniversalApk").didWork()
+    }
+    assertThat(Files.exists(keep1)).isTrue()
+
+    val outputDir2 = build2.directory.resolve("app/build/outputs/apk_from_bundle/debug")
+    val keep2 = outputDir2.resolve("keep2.txt")
+    Files.createDirectories(outputDir2)
+    Files.writeString(keep2, "keep2")
+
+    build2.executor.withArgument("--build-cache").run(":app:packageDebugUniversalApk").apply {
+      assertTask(":app:packageDebugUniversalApk").wasFromCache()
+    }
+    assertThat(Files.exists(keep2)).isTrue()
+    assertThat(Files.exists(outputDir2.resolve("keep1.txt"))).isFalse()
+    assertThat(Files.exists(outputDir2.resolve("renamed-debug-universal.apk"))).isTrue()
+  }
+
   companion object {
     private const val STORE_PASSWORD = "storePassword"
     private const val KEY_PASSWORD = "keyPassword"

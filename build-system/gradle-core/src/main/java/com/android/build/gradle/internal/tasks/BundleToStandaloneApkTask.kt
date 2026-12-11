@@ -43,10 +43,8 @@ import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
-import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Nested
-import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -62,14 +60,6 @@ abstract class BundleToStandaloneApkTask : NonIncrementalTask(), SigningInputs, 
   @get:Nested abstract val aapt2: Aapt2Input
 
   @get:OutputFile abstract val outputFile: RegularFileProperty
-
-  @get:OutputDirectory
-  val outputDirectory: File
-    get() = outputFile.get().asFile.parentFile!!
-
-  @get:Input
-  val fileName: String
-    get() = outputFile.get().asFile.name
 
   private lateinit var tempDirectory: File
 
@@ -110,7 +100,7 @@ abstract class BundleToStandaloneApkTask : NonIncrementalTask(), SigningInputs, 
 
   abstract class BundleToolRunnable : ProfileAwareWorkAction<Params>() {
     override fun run() {
-      FileUtils.cleanOutputDir(parameters.outputFile.asFile.get().parentFile)
+      FileUtils.deleteIfExists(parameters.outputFile.asFile.get())
       FileUtils.cleanOutputDir(parameters.temporaryDir.get())
 
       val outputApksBundle = parameters.temporaryDir.get().toPath().resolve("universal_bundle.apks")
