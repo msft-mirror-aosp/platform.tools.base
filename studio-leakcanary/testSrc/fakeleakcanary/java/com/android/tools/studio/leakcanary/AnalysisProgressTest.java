@@ -78,21 +78,17 @@ public class AnalysisProgressTest {
 
         manager = StudioLeakCanaryManager.getInstance();
         manager.initialize(mockContext); // Starts in ON_HOST.
+        idleListenerThread();
         clearInvocations(mockApplication);
     }
 
     @After
     public void tearDown() throws Exception {
-        Field field = StudioLeakCanaryListener.class.getDeclaredField("instance");
-        field.setAccessible(true);
-        StudioLeakCanaryListener listener = (StudioLeakCanaryListener) field.get(null);
+        StudioLeakCanaryListener listener = listenerInstance();
         if (listener != null) {
-            Field threadField = StudioLeakCanaryListener.class.getDeclaredField("handlerThread");
-            threadField.setAccessible(true);
-            HandlerThread thread = (HandlerThread) threadField.get(listener);
             // Finish waiting tasks first, so none runs during the next test.
-            shadowOf(thread.getLooper()).idle();
-            thread.quit();
+            idleListenerThread();
+            handlerThread(listener).quit();
         }
         resetSingleton(StudioLeakCanaryManager.class);
         resetSingleton(StudioLeakCanaryListener.class);
@@ -184,6 +180,7 @@ public class AnalysisProgressTest {
     public void testOnHostSendsNoProgress() {
         EventListener ours = setOnDeviceModeAndGetOurListener();
         manager.setMode(StudioLeakCanaryManager.MODE_ON_HOST);
+        idleListenerThread();
 
         ours.onEvent(new HeapAnalysisProgress(0.42));
 
@@ -203,6 +200,7 @@ public class AnalysisProgressTest {
 
     private EventListener setOnDeviceModeAndGetOurListener() {
         manager.setMode(StudioLeakCanaryManager.MODE_ON_DEVICE);
+        idleListenerThread();
         clearInvocations(mockApplication);
         return eventListeners().get(2);
     }
@@ -221,6 +219,7 @@ public class AnalysisProgressTest {
 
     /** Returns the progress broadcasts sent. Count broadcasts are skipped. */
     private List<Intent> sentProgressIntents() {
+        idleListenerThread();
         ArgumentCaptor<Intent> captor = ArgumentCaptor.forClass(Intent.class);
         verify(mockApplication, atLeast(0)).sendBroadcast(captor.capture());
         List<Intent> progress = new ArrayList<>();
@@ -230,6 +229,31 @@ public class AnalysisProgressTest {
             }
         }
         return progress;
+    }
+
+    /** Runs all tasks waiting on the retained count listener's background thread. */
+    private void idleListenerThread() {
+        try {
+            StudioLeakCanaryListener listener = listenerInstance();
+            if (listener != null) {
+                shadowOf(handlerThread(listener).getLooper()).idle();
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static StudioLeakCanaryListener listenerInstance() throws ReflectiveOperationException {
+        Field field = StudioLeakCanaryListener.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        return (StudioLeakCanaryListener) field.get(null);
+    }
+
+    private static HandlerThread handlerThread(StudioLeakCanaryListener listener)
+            throws ReflectiveOperationException {
+        Field field = StudioLeakCanaryListener.class.getDeclaredField("handlerThread");
+        field.setAccessible(true);
+        return (HandlerThread) field.get(listener);
     }
 
     private static void resetSingleton(Class<?> clazz) throws Exception {
