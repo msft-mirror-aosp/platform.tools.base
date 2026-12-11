@@ -22,6 +22,7 @@ import com.android.build.gradle.internal.scope.InternalArtifactType
 import com.android.build.gradle.internal.services.Aapt2Input
 import com.android.build.gradle.internal.services.getAapt2Executable
 import com.android.build.gradle.internal.signing.SigningConfigDataProvider
+import com.android.build.gradle.internal.signing.SigningInputs
 import com.android.build.gradle.internal.tasks.factory.VariantTaskCreationAction
 import com.android.build.gradle.options.BooleanOption
 import com.android.buildanalyzer.common.TaskCategory
@@ -31,6 +32,7 @@ import com.android.utils.FileUtils
 import com.google.common.util.concurrent.MoreExecutors
 import java.io.File
 import java.util.concurrent.ForkJoinPool
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
@@ -45,7 +47,7 @@ import org.gradle.api.tasks.TaskProvider
 /** Task that generates APKs from a bundle. All the APKs are bundled into a single zip file. */
 @CacheableTask
 @BuildAnalyzer(primaryTaskCategory = TaskCategory.APK_PACKAGING)
-abstract class BundleToApkTask : NonIncrementalTask(), UsesSigningConfigEncryptionBuildService {
+abstract class BundleToApkTask : NonIncrementalTask(), SigningInputs, UsesSigningConfigEncryptionBuildService {
 
   @get:InputFiles @get:PathSensitive(PathSensitivity.NONE) abstract val bundle: RegularFileProperty
 
@@ -54,6 +56,8 @@ abstract class BundleToApkTask : NonIncrementalTask(), UsesSigningConfigEncrypti
   @get:Nested
   lateinit var signingConfigData: SigningConfigDataProvider
     private set
+
+  abstract override val signingKeystoreFile: ConfigurableFileCollection
 
   @get:OutputFile abstract val outputFile: RegularFileProperty
 
@@ -140,6 +144,8 @@ abstract class BundleToApkTask : NonIncrementalTask(), UsesSigningConfigEncrypti
         UsesSigningConfigEncryptionBuildService.ConfigureAction.configure(task)
       }
       task.signingConfigData = SigningConfigDataProvider.create(creationConfig)
+      creationConfig.signingConfig?.let { config -> task.signingKeystoreFile.from(config.storeFile.map { listOf(it) }.orElse(emptyList())) }
+      task.signingKeystoreFile.disallowChanges()
       task.enableLocalTesting.set(creationConfig.services.projectOptions[BooleanOption.ENABLE_LOCAL_TESTING])
     }
   }

@@ -19,8 +19,14 @@ package com.android.build.gradle.integration.cacheability
 import com.android.build.gradle.integration.common.fixture.project.GradleRule
 import com.android.build.gradle.integration.common.fixture.project.builder.BuildFileType
 import com.android.build.gradle.integration.common.fixture.project.builder.GradleBuildDefinition
+import com.android.build.gradle.integration.common.utils.SigningHelper
 import com.android.ide.common.signing.KeystoreHelper
+import com.android.testutils.apk.Apk
+import com.google.common.truth.Truth.assertThat
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.zip.ZipFile
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -89,6 +95,58 @@ class BundleToApkCacheabilityTest {
     build2.executor.withArgument("--build-cache").run(":app:makeApkFromBundleForDebug", ":app:packageDebugUniversalApk").apply {
       assertTask(":app:makeApkFromBundleForDebug").wasFromCache()
       assertTask(":app:packageDebugUniversalApk").wasFromCache()
+    }
+  }
+
+  @Test
+  fun keystoreContentChangeInvalidatesCache() {
+    val cacheDir = tempDir.newFolder("build-cache").toPath()
+    val build1 = prepareBuild(rule1, cacheDir)
+    val build2 = prepareBuild(rule2, cacheDir)
+
+    KeystoreHelper.createNewStore(
+      "jks",
+      build1.directory.resolve("app/keystore.jks").toFile(),
+      STORE_PASSWORD,
+      KEY_PASSWORD,
+      KEY_ALIAS,
+      "CN=Keystore A",
+      100,
+    )
+    KeystoreHelper.createNewStore(
+      "jks",
+      build2.directory.resolve("app/keystore.jks").toFile(),
+      STORE_PASSWORD,
+      KEY_PASSWORD,
+      KEY_ALIAS,
+      "CN=Keystore B",
+      100,
+    )
+
+    build1.executor.withArgument("--build-cache").run(":app:makeApkFromBundleForDebug", ":app:packageDebugUniversalApk").apply {
+      assertTask(":app:makeApkFromBundleForDebug").didWork()
+      assertTask(":app:packageDebugUniversalApk").didWork()
+    }
+    build2.executor.withArgument("--build-cache").run(":app:makeApkFromBundleForDebug", ":app:packageDebugUniversalApk").apply {
+      assertTask(":app:makeApkFromBundleForDebug").didWork()
+      assertTask(":app:packageDebugUniversalApk").didWork()
+    }
+
+    val apksFile = build2.directory.resolve("app/build/intermediates/apks_from_bundle/debug/makeApkFromBundleForDebug/bundle.apks").toFile()
+    val extractedSplitApk = tempDir.newFile("split.apk").toPath()
+    ZipFile(apksFile).use { zip ->
+      val apkEntry = zip.entries().asSequence().first { it.name.endsWith(".apk") }
+      zip.getInputStream(apkEntry).use { input -> Files.copy(input, extractedSplitApk, StandardCopyOption.REPLACE_EXISTING) }
+    }
+    Apk(extractedSplitApk).use { apk ->
+      val result = SigningHelper.assertApkSignaturesVerify(apk, 21)
+      assertThat(result.signerCertificates.first().subjectX500Principal.name).isEqualTo("CN=Keystore B")
+    }
+
+    val universalApk = build2.directory.resolve("app/build/outputs/apk_from_bundle/debug/app-debug-universal.apk")
+    Apk(universalApk).use { apk ->
+      val result = SigningHelper.assertApkSignaturesVerify(apk, 21)
+      assertThat(result.signerCertificates.first().subjectX500Principal.name).isEqualTo("CN=Keystore B")
     }
   }
 
