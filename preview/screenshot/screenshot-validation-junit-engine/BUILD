@@ -35,6 +35,7 @@ kotlin_test(
         "src/main/java/**/*.java",
         "src/test/java/**/*.kt",
     ]),
+    friends = [":screenshot-validation-junit-engine"],
     jvm_flags = ["-Dtest.suite.jar=tests.jar"],
     resources = glob(["src/test/resources/**"]),
     test_class = "com.android.testutils.JarTestSuite",

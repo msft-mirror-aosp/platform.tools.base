@@ -18,10 +18,37 @@ package com.android.tools.screenshot.differ
 
 import com.android.tools.screenshot.ImageComparisonAssertionError
 import com.android.tools.screenshot.ScreenshotImageNotFoundException
+import com.android.tools.screenshot.blame.DiffRegionExtractor
+import com.android.tools.screenshot.blame.DiffRegionsResult
 import java.io.File
 import javax.imageio.ImageIO
 
-data class VerificationResult(val diffResult: ImageDiffer.DiffResult, val diffPercent: Double?)
+data class VerificationResult
+@JvmOverloads
+constructor(
+  val diffResult: ImageDiffer.DiffResult,
+  val diffPercent: Double?,
+  val changedPixelCount: Int? = null,
+  val totalPixelCount: Int? = null,
+) {
+  internal var diffRegions: DiffRegionsResult? = null
+    private set
+
+  internal var changedMask: BooleanArray? = null
+    private set
+
+  internal constructor(
+    diffResult: ImageDiffer.DiffResult,
+    diffPercent: Double?,
+    changedPixelCount: Int?,
+    totalPixelCount: Int?,
+    diffRegions: DiffRegionsResult?,
+    changedMask: BooleanArray?,
+  ) : this(diffResult, diffPercent, changedPixelCount, totalPixelCount) {
+    this.diffRegions = diffRegions
+    this.changedMask = changedMask
+  }
+}
 
 class ImageVerifier(private val imageDiffer: ImageDiffer) {
 
@@ -71,6 +98,24 @@ class ImageVerifier(private val imageDiffer: ImageDiffer) {
     val diff = imageDiffer.diff(actual, reference)
     if (diff.highlights != null) {
       ImageIO.write(diff.highlights, "png", diffOutputFile)
+    }
+
+    if (diff is ImageDiffer.DiffResult.Different) {
+      val highlights = diff.highlights
+      if (highlights.width == actual.width && highlights.height == actual.height) {
+        val extracted = DiffRegionExtractor.extractFromHighlights(highlights)
+        if (extracted.diffRegions.changedPixelCount > 0) {
+          return VerificationResult(
+            diffResult = diff,
+            diffPercent = diff.percentDiff,
+            changedPixelCount = extracted.diffRegions.changedPixelCount,
+            totalPixelCount = actual.width * actual.height,
+            diffRegions = extracted.diffRegions,
+            changedMask = extracted.changedMask,
+          )
+        }
+      }
+      return VerificationResult(diff, diff.percentDiff)
     }
 
     // Extract percentDiff from the diff result
