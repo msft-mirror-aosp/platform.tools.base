@@ -522,6 +522,11 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     override val checkDependenciesOverride: Boolean
       get() = true
 
+    // Baselines are local-only when aggregation is enabled, so the aggregated report task
+    // must not auto-create a missing baseline file with dependency issues.
+    override val treatMissingBaselineAsEmpty: Boolean
+      get() = true
+
     override fun handleProvider(taskProvider: TaskProvider<AndroidLintTask>) {
       registerLintIntermediateArtifacts(
         taskProvider,
@@ -627,6 +632,8 @@ abstract class AndroidLintTask : NonIncrementalTask() {
     abstract val lintMode: LintMode
     open val checkDependenciesOverride: Boolean?
       get() = null
+    open val treatMissingBaselineAsEmpty: Boolean
+      get() = false
 
     final override fun configure(task: AndroidLintTask) {
       super.configure(task)
@@ -858,9 +865,13 @@ abstract class AndroidLintTask : NonIncrementalTask() {
       }
       configureOutputSettings(task)
       task.finalizeOutputTypes()
-      task.missingBaselineIsEmptyBaseline.setDisallowChanges(
-        creationConfig.services.projectOptions.getProvider(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE)
-      )
+      if (treatMissingBaselineAsEmpty) {
+        task.missingBaselineIsEmptyBaseline.setDisallowChanges(true)
+      } else {
+        task.missingBaselineIsEmptyBaseline.setDisallowChanges(
+          creationConfig.services.projectOptions.getProvider(BooleanOption.MISSING_LINT_BASELINE_IS_EMPTY_BASELINE)
+        )
+      }
       task.baselineOmitLineNumbers.setDisallowChanges(
         creationConfig.services.projectOptions.getProvider(BooleanOption.LINT_BASELINE_OMIT_LINE_NUMBERS)
       )

@@ -319,4 +319,24 @@ class LintReportAggregationTest {
     assertThat(explicitBaseline).exists()
     assertThat(defaultBaseline).doesNotExist()
   }
+
+  @Test
+  fun testBaselineCreatedOnlyWithLocalIssuesOnLint() {
+    rule.build.androidApplication(":app").reconfigure { android { lint { baseline = java.io.File("lint-baseline.xml") } } }
+    val build = rule.build
+    val appBaseline = build.directory.resolve("app/lint-baseline.xml")
+    assertThat(appBaseline).doesNotExist()
+
+    build.executor
+      .with(BooleanOption.LINT_REPORT_AGGREGATION, true)
+      .with(BooleanOption.RUN_LINT_IN_PROCESS, false)
+      .withArgument("-Dlint.baselines.continue=true")
+      .run(":app:lint")
+
+    // Local reporting creates app/lint-baseline.xml with only :app's issue (SdCardPath);
+    // aggregated reporting must not add dependency issues (AuthLeak) to it.
+    assertThat(appBaseline).exists()
+    assertThat(appBaseline).contains("SdCardPath")
+    assertThat(appBaseline).doesNotContain("AuthLeak")
+  }
 }

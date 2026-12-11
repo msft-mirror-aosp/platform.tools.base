@@ -49,14 +49,19 @@ import java.util.List;
 @RunWith(FilterableParameterized.class)
 public class LintBaselineTest {
 
-    @Parameterized.Parameters(name = "lintBaselinesContinue = {0}, runLintInProcess = {1}")
+    @Parameterized.Parameters(
+            name = "lintBaselinesContinue = {0}, runLintInProcess = {1}, aggregateReports = {2}")
     public static List<Object[]> getParameters() {
         return Arrays.asList(
                 new Object[][] {
-                    {true, true},
-                    {true, false},
-                    {false, true},
-                    {false, false}
+                    {true, true, true},
+                    {true, false, true},
+                    {false, true, true},
+                    {false, false, true},
+                    {true, true, false},
+                    {true, false, false},
+                    {false, true, false},
+                    {false, false, false}
                 });
     }
 
@@ -65,6 +70,9 @@ public class LintBaselineTest {
 
     @Parameterized.Parameter(1)
     public boolean runLintInProcess;
+
+    @Parameterized.Parameter(2)
+    public boolean aggregateReports;
 
     @Rule
     public final GradleTestProject project =
@@ -79,9 +87,12 @@ public class LintBaselineTest {
             executor.expectFailure();
         }
 
+        String reportTask =
+                LintReportAggregationTestUtils.lintLocalReportTask(
+                        "Debug", aggregateReports, ":app");
         final GradleBuildResult result = executor.run(":app:lint");
         result.assertErrorContains("Created baseline file");
-        result.assertTask(":app:lintReportDebug").didWork();
+        result.assertTask(reportTask).didWork();
         if (lintBaselinesContinue) {
             result.assertTask(":app:lintDebug").didWork();
         } else {
@@ -97,7 +108,7 @@ public class LintBaselineTest {
 
         // Run the lint task again and verify that the baseline file was re-created
         final GradleBuildResult result2 = executor.run(":app:lint");
-        result2.assertTask(":app:lintReportDebug").didWork();
+        result2.assertTask(reportTask).didWork();
         if (lintBaselinesContinue) {
             result2.assertTask(":app:lintDebug").didWork();
         } else {
@@ -172,14 +183,17 @@ public class LintBaselineTest {
         getExecutor().run(":app:lint");
 
         // Check that the lint task is up-to-date during a subsequent run
+        String reportTask =
+                LintReportAggregationTestUtils.lintLocalReportTask(
+                        "Debug", aggregateReports, ":app");
         GradleBuildResult upToDateRunResult = getExecutor().run(":app:lint");
-        upToDateRunResult.assertTask(":app:lintReportDebug").wasUpToDate();
+        upToDateRunResult.assertTask(reportTask).wasUpToDate();
         upToDateRunResult.assertTask(":app:lintAnalyzeDebug").wasUpToDate();
 
         // Check that the lint task is no longer up-to-date after changing the baseline file
         TestFileUtils.appendToFile(baselineFile, "\n\n\n\n");
         GradleBuildResult didWorkResult = getExecutor().run(":app:lint");
-        didWorkResult.assertTask(":app:lintReportDebug").didWork();
+        didWorkResult.assertTask(reportTask).didWork();
         // The lint analysis task should be up-to-date because the baseline file is not an input.
         // Regression test for Issue 220390424.
         didWorkResult.assertTask(":app:lintAnalyzeDebug").wasUpToDate();
@@ -238,6 +252,7 @@ public class LintBaselineTest {
     private GradleTaskExecutor getExecutor() {
         return project.executor()
                 .with(BooleanOption.RUN_LINT_IN_PROCESS, runLintInProcess)
+                .with(BooleanOption.LINT_REPORT_AGGREGATION, aggregateReports)
                 .withArgument("-Dlint.baselines.continue=" + lintBaselinesContinue);
     }
 }

@@ -206,6 +206,11 @@ class LintTaskManager(
                 it.configure { task -> task.mustRunAfter(updateLintBaselineTask) }
               }
             } else null
+          if (localLintReportTask != null && aggregatedLintReportTask != null) {
+            // Serialize aggregated reporting after local reporting so missing explicit baseline
+            // creation finishes before aggregated reporting reads it.
+            aggregatedLintReportTask.configure { @Suppress("GradlePerformance") it.mustRunAfter(localLintReportTask) }
+          }
           localLintReportTask?.let { local -> variantLintTextOutputTask?.configure { it.dependsOn(local) } }
           aggregatedLintReportTask?.let { aggregated -> variantAggregatedLintTextOutputTask?.configure { it.dependsOn(aggregated) } }
           localLintReportTask ?: aggregatedLintReportTask
