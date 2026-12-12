@@ -1,5 +1,6 @@
 load("@rules_java//java:defs.bzl", "java_binary")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library")
 
 kotlin_library(
@@ -21,6 +22,13 @@ java_binary(
     runtime_deps = [":kotlin_harness_lib"],
 )
 
+rust_binary(
+    name = "rust_harness",
+    testonly = True,
+    srcs = ["rust_harness/main.rs"],
+    deps = ["//tools/base/template-engine:template_engine_rust"],
+)
+
 py_library(
     name = "conformance_lib",
     testonly = True,
@@ -31,11 +39,13 @@ py_library(
 
 _CONFORMANCE_DATA = [
     ":kotlin_harness",
+    ":rust_harness",
 ]
 
 _CONFORMANCE_ENV = {
-    "TEMPLATE_ENGINE_CONFORMANCE_IMPLS": "KOTLIN",
+    "TEMPLATE_ENGINE_CONFORMANCE_IMPLS": "KOTLIN,RUST",
     "TEMPLATE_ENGINE_KOTLIN_HARNESS_RLOCATION": "$(rlocationpath :kotlin_harness)",
+    "TEMPLATE_ENGINE_RUST_HARNESS_RLOCATION": "$(rlocationpath :rust_harness)",
 }
 
 _CONFORMANCE_TAGS = [

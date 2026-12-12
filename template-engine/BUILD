@@ -81,6 +81,9 @@ rust_library(
         "//tools/base/template-engine/conformance:__subpackages__",
         "//tools/vendor/google/android-cli:__subpackages__",
     ],
+    deps = [
+        "@crates//:zip",
+    ],
 )
 
 rust_test(

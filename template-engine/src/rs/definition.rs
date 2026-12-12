@@ -17,7 +17,98 @@
 //! Template metadata, file entries, schema versions, and transformation definitions
 //! matching `TemplateDefinition.kt` and `TransformationDefinition.kt`.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
+
+use crate::error::Result;
+use crate::loader::{TemplateFileLoader, loader_for_map, loader_with_fallback, with_loader};
+
+/// A template definition containing [`TemplateMetadata`], template files, extra files
+/// (under `.template/`), and a [`TemplateFileLoader`].
+#[derive(Clone)]
+pub struct TemplateDefinition {
+    /// Template metadata from `.template/template-definition.json`.
+    pub metadata: TemplateMetadata,
+    /// Template files from all directories except `.template`.
+    pub files: Vec<TemplateFileEntry>,
+    /// Extra files from `.template` directory (excluding `template-definition.json`).
+    pub extra_files: Vec<TemplateFileEntry>,
+    /// Loader used to access file contents for all entries in this template.
+    pub loader: Arc<dyn TemplateFileLoader>,
+}
+
+impl fmt::Debug for TemplateDefinition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TemplateDefinition")
+            .field("metadata", &self.metadata)
+            .field("files", &self.files)
+            .field("extra_files", &self.extra_files)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TemplateDefinition {
+    /// Shortcut for `self.metadata.name`.
+    pub fn name(&self) -> &str {
+        &self.metadata.name
+    }
+
+    /// Shortcut for `self.metadata.short_name`.
+    pub fn short_name(&self) -> &str {
+        &self.metadata.short_name
+    }
+
+    /// Returns a copy of this definition with all `extra_files` preloaded into memory.
+    pub fn copy_and_load_extra_files(&self) -> Result<Self> {
+        let file_set: HashSet<&TemplateFileEntry> = self.extra_files.iter().collect();
+        self.copy_and_load_files(|entry| file_set.contains(entry))
+    }
+
+    /// Returns a copy of this definition with all primary `files` preloaded into memory.
+    pub fn copy_and_load_template_files(&self) -> Result<Self> {
+        let file_set: HashSet<&TemplateFileEntry> = self.files.iter().collect();
+        self.copy_and_load_files(|entry| file_set.contains(entry))
+    }
+
+    /// Returns a copy of this definition with both `extra_files` and `files` preloaded into memory.
+    pub fn copy_and_load_all_files(&self) -> Result<Self> {
+        self.copy_and_load_files(|_| true)
+    }
+
+    /// Returns a copy of this definition with all entries matching `predicate` preloaded into memory.
+    pub fn copy_and_load_files(
+        &self,
+        predicate: impl Fn(&TemplateFileEntry) -> bool,
+    ) -> Result<Self> {
+        let (loaded_files, any_file_skipped) = with_loader(self.loader.as_ref(), |active| {
+            let mut loaded = HashMap::new();
+            let mut skipped = false;
+            for entry in self.extra_files.iter().chain(self.files.iter()) {
+                if predicate(entry) {
+                    let file = active.load_file(entry)?;
+                    loaded.insert(entry.clone(), file);
+                } else {
+                    skipped = true;
+                }
+            }
+            Ok((loaded, skipped))
+        })?;
+
+        let new_loader = if any_file_skipped {
+            loader_with_fallback(loaded_files, Arc::clone(&self.loader))
+        } else {
+            loader_for_map(loaded_files)
+        };
+
+        Ok(Self {
+            metadata: self.metadata.clone(),
+            files: self.files.clone(),
+            extra_files: self.extra_files.clone(),
+            loader: new_loader,
+        })
+    }
+}
 
 /// Source location of an item inside a template definition file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

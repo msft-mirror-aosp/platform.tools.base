@@ -36,6 +36,8 @@ pub enum TemplateError {
     Glob(GlobError),
     /// String interpolation lexer, parser, or evaluator error.
     Interpolation(StringInterpolationError),
+    /// Zip archive error.
+    Zip(zip::result::ZipError),
     /// I/O error.
     Io(std::io::Error),
 }
@@ -68,6 +70,7 @@ impl fmt::Display for TemplateError {
             Self::JsonParse(err) => err.fmt(f),
             Self::Glob(err) => err.fmt(f),
             Self::Interpolation(err) => err.fmt(f),
+            Self::Zip(err) => err.fmt(f),
             Self::Io(err) => err.fmt(f),
         }
     }
@@ -79,10 +82,11 @@ impl std::error::Error for TemplateError {
             Self::Processing { source, .. } => {
                 source.as_deref().map(|e| e as &(dyn std::error::Error + 'static))
             }
-            Self::JsonParse(err) => Some(err),
-            Self::Glob(err) => Some(err),
-            Self::Interpolation(err) => Some(err),
-            Self::Io(err) => Some(err),
+            Self::JsonParse(err) => err.source(),
+            Self::Glob(err) => err.source(),
+            Self::Interpolation(err) => err.source(),
+            Self::Zip(err) => err.source(),
+            Self::Io(err) => err.source(),
         }
     }
 }
@@ -105,6 +109,12 @@ impl From<StringInterpolationError> for TemplateError {
     }
 }
 
+impl From<zip::result::ZipError> for TemplateError {
+    fn from(err: zip::result::ZipError) -> Self {
+        Self::Zip(err)
+    }
+}
+
 impl From<std::io::Error> for TemplateError {
     fn from(err: std::io::Error) -> Self {
         Self::Io(err)
@@ -115,18 +125,23 @@ impl From<std::io::Error> for TemplateError {
 /// (up to 10 levels), joining messages with `": "` — matching Kotlin `Throwable.concatMessages()`.
 pub fn concat_messages(err: &(dyn std::error::Error + 'static)) -> String {
     let mut out = String::new();
+    let mut last_msg: Option<String> = None;
     let mut current: Option<&dyn std::error::Error> = Some(err);
     let mut count = 0;
     while let Some(e) = current {
         if count >= 10 {
             break;
         }
-        if !out.is_empty() {
-            out.push_str(": ");
+        let msg = e.to_string();
+        if last_msg.as_deref() != Some(msg.as_str()) {
+            if !out.is_empty() {
+                out.push_str(": ");
+            }
+            out.push_str(&msg);
+            last_msg = Some(msg);
+            count += 1;
         }
-        out.push_str(&e.to_string());
         current = e.source();
-        count += 1;
     }
     out
 }
@@ -156,5 +171,11 @@ mod tests {
         assert_eq!(parts.len(), 10);
         assert_eq!(parts[0], "level 1");
         assert_eq!(parts[9], "level 10");
+    }
+
+    #[test]
+    fn concat_messages_does_not_duplicate_io_other_error() {
+        let err: TemplateError = std::io::Error::other("Directory 'foo' is not empty").into();
+        assert_eq!(err.concat_messages(), "Directory 'foo' is not empty");
     }
 }

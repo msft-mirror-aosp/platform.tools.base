@@ -173,43 +173,28 @@ pub fn string_to_java_class_name(value: &str) -> String {
 }
 
 /// Escapes a string for writing to a Java `.properties` file as a value,
-/// matching `java.util.Properties.store` (`saveConvert(val, escapeSpace=false, escapeUnicode=true)`).
+/// matching `java.util.Properties.store(Writer, null)` (`saveConvert(val, escapeSpace=false, escapeUnicode=false)`).
 pub fn escape_java_property_value(value: &str) -> String {
-    use std::fmt::Write as _;
-
     let mut out = String::with_capacity(value.len());
-    for (idx, code_unit) in value.encode_utf16().enumerate() {
-        if code_unit > 61 && code_unit < 127 {
-            if code_unit == b'\\' as u16 {
-                out.push_str("\\\\");
-            } else {
-                out.push(code_unit as u8 as char);
-            }
-            continue;
-        }
-        match code_unit {
-            0x0020 => {
+    for (idx, ch) in value.chars().enumerate() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            ' ' => {
                 // Only escape the leading space at index 0 (escapeSpace == false).
                 if idx == 0 {
                     out.push('\\');
                 }
                 out.push(' ');
             }
-            0x0009 => out.push_str("\\t"),
-            0x000A => out.push_str("\\n"),
-            0x000D => out.push_str("\\r"),
-            0x000C => out.push_str("\\f"),
-            0x003D | 0x003A | 0x0023 | 0x0021 => {
-                // '=', ':', '#', '!'
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\x0C' => out.push_str("\\f"),
+            '=' | ':' | '#' | '!' => {
                 out.push('\\');
-                out.push(code_unit as u8 as char);
+                out.push(ch);
             }
-            c if !(0x0020..=0x007E).contains(&c) => {
-                let _ = write!(out, "\\u{c:04X}");
-            }
-            c => {
-                out.push(c as u8 as char);
-            }
+            c => out.push(c),
         }
     }
     out
@@ -312,10 +297,9 @@ mod tests {
         assert_eq!(h.evaluate("  leading spaces", &[]), "\\  leading spaces");
         assert_eq!(h.evaluate("a=b:c#d!e\\f", &[]), "a\\=b\\:c\\#d\\!e\\\\f");
         assert_eq!(h.evaluate("a\tb\nc\rd\x0ce", &[]), "a\\tb\\nc\\rd\\fe");
-        assert_eq!(h.evaluate("café", &[]), "caf\\u00E9");
-        assert_eq!(h.evaluate("\x01", &[]), "\\u0001");
-        // Supplementary code point (U+1F600) encodes as UTF-16 surrogate pair in Java.
-        assert_eq!(h.evaluate("\u{1F600}", &[]), "\\uD83D\\uDE00");
+        // Properties.store(Writer, null) uses escUnicode = false, keeping non-ASCII UTF-8 verbatim.
+        assert_eq!(h.evaluate("café", &[]), "café");
+        assert_eq!(h.evaluate("\u{1F600}", &[]), "\u{1F600}");
     }
 
     #[test]
@@ -342,6 +326,5 @@ mod tests {
         assert_eq!(escape_java_property_value(""), "");
         assert_eq!(escape_java_property_value(" "), "\\ ");
         assert_eq!(escape_java_property_value("a b "), "a b ");
-        assert_eq!(escape_java_property_value("\x7f"), "\\u007F");
     }
 }
