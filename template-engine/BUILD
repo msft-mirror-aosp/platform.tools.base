@@ -4,7 +4,7 @@ load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 # managed by go/iml_to_build
 iml_module(
     name = "studio.android.sdktools.template-engine",
-    srcs = ["src"],
+    srcs = ["src/kt"],
     iml_files = ["android.sdktools.template-engine.iml"],
     visibility = [
         "//tools/adt/idea/android-npw:__subpackages__",
@@ -37,7 +37,7 @@ iml_module(
 
 kotlin_library(
     name = "tools.template-engine",
-    srcs = glob(["src/**/*.kt"]),
+    srcs = glob(["src/kt/**/*.kt"]),
     visibility = [
         "//tools/vendor/google/android-cli:__subpackages__",
         "//tools/vendor/google/lume-release/lightbuild-cli:__subpackages__",
