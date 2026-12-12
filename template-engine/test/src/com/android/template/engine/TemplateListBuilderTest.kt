@@ -18,11 +18,13 @@ package com.android.template.engine
 import com.android.template.engine.DefaultFileStorageTest.Companion.FileSystemId
 import com.google.common.truth.Truth.assertThat
 import java.io.ByteArrayInputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -241,6 +243,25 @@ class TemplateListBuilderTest(private val fileSystemId: FileSystemId) {
     assertThat(template.name).isEqualTo("Template In Zip")
     assertThat(template.files).hasSize(1)
     assertThat(template.files[0].relativePath).isEqualTo("src/MainActivity.kt")
+  }
+
+  @Test
+  fun `test loadFromZipStream rejects dot and dot-dot zip entries including directories`() {
+    val jsonContent = """{"name": "Evil", "short-name": "evil"}""".toByteArray(Charsets.UTF_8)
+    val cases =
+      listOf(
+        mapOf("t/.template/template-definition.json" to jsonContent, "t/../evil.txt" to byteArrayOf(1)),
+        mapOf("t/.template/template-definition.json" to jsonContent, "t/./file.txt" to byteArrayOf(1)),
+        mapOf("t/.template/template-definition.json" to jsonContent, "t/../" to byteArrayOf()),
+      )
+    for (fileMap in cases) {
+      val zipBytes = createZipBytes(fileMap)
+      val messageSink = DefaultTemplateMessageSink(TemplateMessageSink.Severity.Error)
+      val builder = TemplateEngineFactory.createDefault().createTemplateListBuilder(messageSink)
+      assertThrows(IOException::class.java) {
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zipStream -> builder.loadFromZipStream(zipStream) }
+      }
+    }
   }
 
   @Test

@@ -165,6 +165,23 @@ class DefaultFileStorageTest(private val fileSystemId: FileSystemId) {
     assertThat(Files.isDirectory(rootPath)).isTrue()
   }
 
+  @Test
+  fun `save file rejects unsafe and traversal relative paths`() {
+    val messageSink = DefaultTemplateMessageSink(TemplateMessageSink.Severity.Error)
+    val rootPath = getTestRootPath()
+    val defaultStorage = DefaultFileStorage(messageSink, destinationPathProvider = { rootPath })
+    val dryRunStorage = DryRunFileStorage(messageSink, destinationPathProvider = { rootPath })
+
+    val badPaths =
+      listOf("", "dir/", "a//b.txt", "../escaped.txt", "x/../y.txt", "./foo.txt", "/abs.txt", "a\\b.txt", "C:foo.txt", "a\u0000b.txt")
+    for (badPath in badPaths) {
+      val ex1 = assertThrows(IOException::class.java) { defaultStorage.saveFile(TemplateFile(badPath, byteArrayOf())) }
+      assertThat(ex1.message).isEqualTo("Invalid relative path '$badPath'")
+      val ex2 = assertThrows(IOException::class.java) { dryRunStorage.saveFile(TemplateFile(badPath, byteArrayOf())) }
+      assertThat(ex2.message).isEqualTo("Invalid relative path '$badPath'")
+    }
+  }
+
   private fun getTestRootPath(): Path {
     return getTestRootPath(fileSystemId, tempFolder)
   }

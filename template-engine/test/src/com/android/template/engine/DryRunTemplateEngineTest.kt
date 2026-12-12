@@ -231,7 +231,7 @@ class DryRunTemplateEngineTest(private val fileSystemId: FileSystemId) {
   }
 
   @Test
-  fun `verifies existing destination directory produces an error by default`() {
+  fun `verifies existing empty destination directory succeeds by default`() {
     val messageSink =
       object : DefaultTemplateMessageSink(Severity.Info) {
         override fun onMessage(entry: MessageEntry) {
@@ -241,14 +241,35 @@ class DryRunTemplateEngineTest(private val fileSystemId: FileSystemId) {
     val factory = TemplateEngineFactory.createDefault()
     val template = createSimpleTemplate(factory, messageSink, listOf(createTemplateFile("file1.txt", "new content")))
     val testRootPath = getTestRootPath()
-    // Note: Dry run rejects any existing destination, even an empty directory
     java.nio.file.Files.createDirectories(testRootPath)
 
     val engine = factory.createDryRunEngine(messageSink, destinationPathProvider = { testRootPath })
     engine.processTemplate(template, predefinedArguments = emptyMap(), explicitArguments = emptyMap())
 
+    assertThat(messageSink.messages.map { it.severity }).doesNotContain(Severity.Error)
+    assertThat(messageSink.messages.map { it.message }).contains("Successfully created project 'Template Name' at '$testRootPath'")
+    assertThat(java.nio.file.Files.exists(testRootPath.resolve("file1.txt"))).isFalse()
+  }
+
+  @Test
+  fun `verifies existing non-empty destination directory produces an error by default`() {
+    val messageSink =
+      object : DefaultTemplateMessageSink(Severity.Info) {
+        override fun onMessage(entry: MessageEntry) {
+          // Nothing to do, we capture in memory only
+        }
+      }
+    val factory = TemplateEngineFactory.createDefault()
+    val template = createSimpleTemplate(factory, messageSink, listOf(createTemplateFile("file1.txt", "new content")))
+    val testRootPath = getTestRootPath()
+    java.nio.file.Files.createDirectories(testRootPath)
+    java.nio.file.Files.write(testRootPath.resolve("existing.txt"), "existing".toByteArray(Charsets.UTF_8))
+
+    val engine = factory.createDryRunEngine(messageSink, destinationPathProvider = { testRootPath })
+    engine.processTemplate(template, predefinedArguments = emptyMap(), explicitArguments = emptyMap())
+
     assertThat(messageSink.messages.map { it.severity }).contains(Severity.Error)
-    assertThat(messageSink.messages.map { it.message }.any { it.contains("already exists") }).isTrue()
+    assertThat(messageSink.messages.map { it.message }.any { it.contains("is not empty") }).isTrue()
     assertThat(messageSink.messages.map { it.message }).contains("Failed to create project 'Template Name' due to previous error(s)")
   }
 

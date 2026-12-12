@@ -46,18 +46,7 @@ internal class DefaultFileStorage(
   override val destinationPath by lazy { destinationPathProvider() }
 
   override fun checkDestinationDirectoryIsEmpty() {
-    if (Files.exists(destinationPath)) {
-      if (!Files.isDirectory(destinationPath)) {
-        throw IOException("Path '$destinationPath' exists but is not a directory")
-      }
-      if (overwriteExistingFiles) {
-        return
-      }
-      val isNotEmpty = Files.list(destinationPath).use { it.findAny().isPresent }
-      if (isNotEmpty) {
-        throw IOException("Directory '$destinationPath' is not empty")
-      }
-    }
+    checkDestinationDirectoryIsEmpty(destinationPath, overwriteExistingFiles)
   }
 
   override fun createDestinationDirectory() {
@@ -66,7 +55,7 @@ internal class DefaultFileStorage(
   }
 
   override fun saveFile(templateFile: TemplateFile) {
-    val targetFile = destinationPath.resolve(templateFile.relativePath)
+    val targetFile = resolveTargetPath(destinationPath, templateFile.relativePath)
 
     // Ensure parent directories exist
     Files.createDirectories(targetFile.parent)
@@ -101,14 +90,7 @@ internal class DryRunFileStorage(
   override val destinationPath by lazy { destinationPathProvider() }
 
   override fun checkDestinationDirectoryIsEmpty() {
-    if (Files.exists(destinationPath)) {
-      if (!overwriteExistingFiles) {
-        throw IOException("Directory (or file) '$destinationPath' already exists")
-      }
-      if (!Files.isDirectory(destinationPath)) {
-        throw IOException("Path '$destinationPath' exists but is not a directory")
-      }
-    }
+    checkDestinationDirectoryIsEmpty(destinationPath, overwriteExistingFiles)
   }
 
   override fun createDestinationDirectory() {
@@ -116,11 +98,43 @@ internal class DryRunFileStorage(
   }
 
   override fun saveFile(templateFile: TemplateFile) {
-    val targetFile = destinationPath.resolve(templateFile.relativePath)
+    val targetFile = resolveTargetPath(destinationPath, templateFile.relativePath)
 
     if (Files.isRegularFile(targetFile)) {
       messageSink.message(Severity.Info) { "DryRun: Would overwrite existing file '$targetFile'" }
     }
     messageSink.message(Severity.Verbose) { "DryRun: Would create file '$targetFile' (${templateFile.content.size} byte(s))" }
+  }
+}
+
+private fun resolveTargetPath(destinationPath: Path, relativePath: String): Path {
+  if (relativePath.isEmpty() || relativePath.contains('\u0000') || relativePath.contains('\\') || relativePath.startsWith("/")) {
+    throw IOException("Invalid relative path '$relativePath'")
+  }
+  val segments = relativePath.split('/')
+  if (segments.any { it.isEmpty() || it == ".." || it == "." || it.contains(':') }) {
+    throw IOException("Invalid relative path '$relativePath'")
+  }
+  val normalizedDest = destinationPath.toAbsolutePath().normalize()
+  val resolved = destinationPath.resolve(relativePath)
+  val normalizedTarget = resolved.toAbsolutePath().normalize()
+  if (normalizedTarget == normalizedDest || !normalizedTarget.startsWith(normalizedDest)) {
+    throw IOException("Invalid relative path '$relativePath'")
+  }
+  return resolved
+}
+
+private fun checkDestinationDirectoryIsEmpty(destinationPath: Path, overwriteExistingFiles: Boolean) {
+  if (Files.exists(destinationPath)) {
+    if (!Files.isDirectory(destinationPath)) {
+      throw IOException("Path '$destinationPath' exists but is not a directory")
+    }
+    if (overwriteExistingFiles) {
+      return
+    }
+    val isNotEmpty = Files.list(destinationPath).use { it.findAny().isPresent }
+    if (isNotEmpty) {
+      throw IOException("Directory '$destinationPath' is not empty")
+    }
   }
 }

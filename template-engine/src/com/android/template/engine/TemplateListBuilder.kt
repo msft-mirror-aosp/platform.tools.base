@@ -92,6 +92,10 @@ internal class TemplateListBuilderImpl(
     var entry = zipStream.nextEntry
 
     while (entry != null) {
+      val segments = entry.name.split('/')
+      if (segments.any { it == ".." || it == "." }) {
+        throw java.io.IOException("ZIP entry '${entry.name}' contains invalid path segment")
+      }
       if (!entry.isDirectory) {
         fileContentsByRelativePath[entry.name] =
           if (loadFileContent || entry.name.endsWith(TEMPLATE_JSON_FILE_LOCATION)) zipStream.readBytes() else ByteArray(0)
