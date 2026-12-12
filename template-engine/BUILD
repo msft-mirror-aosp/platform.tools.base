@@ -1,3 +1,4 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 load("//tools/base/bazel:bazel.bzl", "iml_module")
 load("//tools/base/bazel:kotlin.bzl", "kotlin_library", "kotlin_test")
 
@@ -68,5 +69,27 @@ kotlin_test(
         "@maven//:com.google.jimfs.jimfs",
         "@maven//:info.picocli.picocli",
         "@maven//:junit.junit",
+    ],
+)
+
+rust_library(
+    name = "template_engine_rust",
+    srcs = glob(["src/rs/**/*.rs"]),
+    crate_name = "template_engine",
+    crate_root = "src/rs/lib.rs",
+    visibility = [
+        "//tools/base/template-engine/conformance:__subpackages__",
+        "//tools/vendor/google/android-cli:__subpackages__",
+    ],
+)
+
+rust_test(
+    name = "template_engine_rust_test",
+    size = "small",
+    crate = ":template_engine_rust",
+    tags = [
+        "ci:studio-mac",
+        "ci:studio-mac-arm",
+        "cpu:1",
     ],
 )
