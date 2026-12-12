@@ -1,0 +1,89 @@
+load("@rules_java//java:defs.bzl", "java_binary")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("//tools/base/bazel:kotlin.bzl", "kotlin_library")
+
+kotlin_library(
+    name = "kotlin_harness_lib",
+    testonly = True,
+    srcs = ["kotlin_harness/KotlinHarnessMain.kt"],
+    lint_enabled = False,
+    deps = [
+        "//tools/base/template-engine:tools.template-engine",
+        "@maven//:com.google.code.gson.gson",
+        "@maven//:org.jetbrains.kotlin.kotlin-stdlib-jdk8",
+    ],
+)
+
+java_binary(
+    name = "kotlin_harness",
+    testonly = True,
+    main_class = "com.android.template.engine.conformance.KotlinHarnessMain",
+    runtime_deps = [":kotlin_harness_lib"],
+)
+
+py_library(
+    name = "conformance_lib",
+    testonly = True,
+    srcs = ["tests/conformance_lib.py"],
+    imports = ["tests"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+_CONFORMANCE_DATA = [
+    ":kotlin_harness",
+]
+
+_CONFORMANCE_ENV = {
+    "TEMPLATE_ENGINE_CONFORMANCE_IMPLS": "KOTLIN",
+    "TEMPLATE_ENGINE_KOTLIN_HARNESS_RLOCATION": "$(rlocationpath :kotlin_harness)",
+}
+
+_CONFORMANCE_TAGS = [
+    "ci:studio-mac",
+    "ci:studio-mac-arm",
+    "cpu:1",
+]
+
+py_test(
+    name = "template_list_test",
+    size = "small",
+    srcs = ["tests/template_list_test.py"],
+    data = _CONFORMANCE_DATA,
+    env = _CONFORMANCE_ENV,
+    imports = ["tests"],
+    tags = _CONFORMANCE_TAGS,
+    deps = [":conformance_lib"],
+)
+
+py_test(
+    name = "engine_test",
+    size = "small",
+    srcs = ["tests/engine_test.py"],
+    data = _CONFORMANCE_DATA,
+    env = _CONFORMANCE_ENV,
+    imports = ["tests"],
+    tags = _CONFORMANCE_TAGS,
+    deps = [":conformance_lib"],
+)
+
+py_test(
+    name = "transformations_test",
+    size = "small",
+    srcs = ["tests/transformations_test.py"],
+    data = _CONFORMANCE_DATA,
+    env = _CONFORMANCE_ENV,
+    imports = ["tests"],
+    tags = _CONFORMANCE_TAGS,
+    deps = [":conformance_lib"],
+)
+
+py_test(
+    name = "storage_test",
+    size = "small",
+    srcs = ["tests/storage_test.py"],
+    data = _CONFORMANCE_DATA,
+    env = _CONFORMANCE_ENV,
+    imports = ["tests"],
+    tags = _CONFORMANCE_TAGS,
+    deps = [":conformance_lib"],
+)

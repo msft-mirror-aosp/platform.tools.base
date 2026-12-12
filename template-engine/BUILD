@@ -39,6 +39,7 @@ kotlin_library(
     name = "tools.template-engine",
     srcs = glob(["src/kt/**/*.kt"]),
     visibility = [
+        "//tools/base/template-engine/conformance:__subpackages__",
         "//tools/vendor/google/android-cli:__subpackages__",
         "//tools/vendor/google/lume-release/lightbuild-cli:__subpackages__",
         "//tools/vendor/google/lume/lightbuild-cli:__subpackages__",
