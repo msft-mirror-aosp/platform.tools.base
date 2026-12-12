@@ -17,6 +17,7 @@ package com.android.sdklib.internal.avd
 
 import com.android.SdkConstants
 import com.android.SdkConstants.PLATFORM_WINDOWS
+import com.android.repository.Revision
 import com.android.repository.testframework.FakePackage.FakeLocalPackage
 import com.android.sdklib.internal.avd.HardwareProperties.HardwarePropertyType
 import com.android.testutils.file.createInMemoryFileSystemAndFolder
@@ -99,5 +100,30 @@ class EmulatorPackageTest {
       assertThat(it).contains("ForceSwiftshader")
       assertThat(it).doesNotContain("RefCountPipe")
     }
+  }
+
+  @Test
+  fun isQemu2() {
+    val qemu1 = EmulatorPackage(FakeLocalPackage(SdkConstants.FD_EMULATOR, emulatorPath).apply { setRevision(Revision(24, 4, 1)) })
+    assertThat(qemu1.isQemu2).isFalse()
+
+    val qemu2 = EmulatorPackage(FakeLocalPackage(SdkConstants.FD_EMULATOR, emulatorPath).apply { setRevision(Revision(37, 4, 3, 0)) })
+    assertThat(qemu2.isQemu2).isTrue()
+
+    val qemuNext =
+      EmulatorPackage(
+        FakeLocalPackage(EmulatorPackage.QEMU_NEXT_PACKAGE_PATH, sdkRoot.resolve("emulators/latest")).apply {
+          setRevision(Revision(37, 1, 11))
+        }
+      )
+    assertThat(qemuNext.isQemu2).isFalse()
+
+    val sideBySideQemuNext =
+      EmulatorPackage(
+        FakeLocalPackage("${SdkConstants.FD_EMULATORS};37.1.11", sdkRoot.resolve("emulators/37.1.11")).apply {
+          setRevision(Revision(37, 1, 11))
+        }
+      )
+    assertThat(sideBySideQemuNext.isQemu2).isFalse()
   }
 }

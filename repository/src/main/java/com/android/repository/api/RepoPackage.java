@@ -22,7 +22,9 @@ import com.android.repository.Revision;
 import com.android.repository.impl.meta.CommonFactory;
 import com.android.repository.impl.meta.RepoPackageImpl;
 import com.android.repository.impl.meta.TypeDetails;
+
 import java.util.Collection;
+
 import javax.xml.bind.annotation.XmlTransient;
 
 /**
@@ -72,7 +74,8 @@ public interface RepoPackage extends Comparable<RepoPackage> {
     Collection<Dependency> getAllDependencies();
 
     /**
-     * The install path (which also serves as unique id) for this package.
+     * The semicolon-separated package path relative to the SDK root (which also serves as
+     * a unique id) for this package.
      */
     @NonNull
     String getPath();

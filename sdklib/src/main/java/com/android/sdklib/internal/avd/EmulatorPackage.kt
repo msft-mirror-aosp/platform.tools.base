@@ -42,7 +42,7 @@ class EmulatorPackage(private val emulator: LocalPackage) {
     get() = emulator.version
 
   val isQemu2: Boolean
-    get() = version >= TOOLS_REVISION_WITH_FIRST_QEMU2
+    get() = version >= TOOLS_REVISION_WITH_FIRST_QEMU2 && emulator.path == SdkConstants.FD_EMULATOR
 
   /** Read metadata about hardware properties from hardware-properties.ini in the emulator package. */
   fun getHardwareProperties(logger: ILogger): Map<String, HardwareProperty>? {
