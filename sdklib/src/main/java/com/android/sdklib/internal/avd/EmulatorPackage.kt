@@ -31,7 +31,6 @@ import com.android.sdklib.repository.AndroidSdkHandler
 import com.android.sdklib.repository.IdDisplay
 import com.android.sdklib.repository.targets.SystemImage
 import com.android.utils.ILogger
-import com.google.common.collect.ImmutableList
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.function.Predicate
@@ -42,7 +41,7 @@ class EmulatorPackage(private val emulator: LocalPackage) {
     get() = emulator.version
 
   val isQemu2: Boolean
-    get() = version >= TOOLS_REVISION_WITH_FIRST_QEMU2 && emulator.path == SdkConstants.FD_EMULATOR
+    get() = emulator.path == SdkConstants.FD_EMULATOR
 
   /** Read metadata about hardware properties from hardware-properties.ini in the emulator package. */
   fun getHardwareProperties(logger: ILogger): Map<String, HardwareProperty>? {
@@ -85,22 +84,7 @@ class EmulatorPackage(private val emulator: LocalPackage) {
     get() = getBinaryLocation(SdkConstants.mkSdCardCmdName())
 
   fun getSystemImageUpdateRequiredPredicate(): Predicate<SystemImage> {
-    val dependencies = getSystemImageUpdateDependencies()
-    return Predicate { systemImage: SystemImage -> dependencies.any { it.updateRequired(systemImage) } }
-  }
-
-  private fun getSystemImageUpdateDependencies(): List<SystemImageUpdateDependency> {
-    val version = version
-    return when {
-      version >= TOOLS_REVISION_25_0_2_RC3 -> SYSTEM_IMAGE_DEPENDENCY_WITH_25_0_2_RC3
-      version >= TOOLS_REVISION_WITH_FIRST_QEMU2 -> SYSTEM_IMAGE_DEPENDENCY_WITH_FIRST_QEMU2
-      else -> ImmutableList.of()
-    }
-  }
-
-  /** Indicates if the emulator supports passing parameters in a file via the -studio-params argument. */
-  fun hasStudioParamsSupport(): Boolean {
-    return version >= Revision.parseRevision("26.1.0")
+    return Predicate { systemImage: SystemImage -> SYSTEM_IMAGE_DEPENDENCIES.any { it.updateRequired(systemImage) } }
   }
 
   companion object {
@@ -112,12 +96,6 @@ class EmulatorPackage(private val emulator: LocalPackage) {
 enum class EmulatorFeaturesChannel(val featuresFile: String) {
   RELEASE(SdkConstants.FN_ADVANCED_FEATURES),
   CANARY(SdkConstants.FN_ADVANCED_FEATURES_CANARY),
-}
-
-object EmulatorAdvancedFeatures {
-  const val FAST_BOOT = "FastSnapshotV1"
-  const val SCREEN_RECORDING = "ScreenRecording"
-  const val VIRTUAL_SCENE = "VirtualScene"
 }
 
 /**
@@ -158,23 +136,13 @@ private class SystemImageUpdateDependency(
   }
 }
 
-private val TOOLS_REVISION_WITH_FIRST_QEMU2 = Revision.parseRevision("25.0.0 rc1")
-private val TOOLS_REVISION_25_0_2_RC3 = Revision.parseRevision("25.0.2 rc3")
 private const val MNC_API_LEVEL_23 = 23
 private const val LMP_MR1_API_LEVEL_22 = 22
 
-private val SYSTEM_IMAGE_DEPENDENCY_WITH_25_0_2_RC3 =
+private val SYSTEM_IMAGE_DEPENDENCIES =
   listOf(
     SystemImageUpdateDependency(LMP_MR1_API_LEVEL_22, SystemImageTags.DEFAULT_TAG, 4),
     SystemImageUpdateDependency(LMP_MR1_API_LEVEL_22, SystemImageTags.GOOGLE_APIS_TAG, 4),
     SystemImageUpdateDependency(MNC_API_LEVEL_23, SystemImageTags.DEFAULT_TAG, 8),
     SystemImageUpdateDependency(MNC_API_LEVEL_23, SystemImageTags.GOOGLE_APIS_TAG, 12),
-  )
-
-private val SYSTEM_IMAGE_DEPENDENCY_WITH_FIRST_QEMU2 =
-  listOf(
-    SystemImageUpdateDependency(LMP_MR1_API_LEVEL_22, SystemImageTags.DEFAULT_TAG, 2),
-    SystemImageUpdateDependency(LMP_MR1_API_LEVEL_22, SystemImageTags.GOOGLE_APIS_TAG, 2),
-    SystemImageUpdateDependency(MNC_API_LEVEL_23, SystemImageTags.DEFAULT_TAG, 6),
-    SystemImageUpdateDependency(MNC_API_LEVEL_23, SystemImageTags.GOOGLE_APIS_TAG, 10),
   )

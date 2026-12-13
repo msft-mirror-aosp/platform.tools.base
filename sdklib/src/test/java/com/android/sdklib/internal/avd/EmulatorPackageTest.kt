@@ -104,9 +104,6 @@ class EmulatorPackageTest {
 
   @Test
   fun isQemu2() {
-    val qemu1 = EmulatorPackage(FakeLocalPackage(SdkConstants.FD_EMULATOR, emulatorPath).apply { setRevision(Revision(24, 4, 1)) })
-    assertThat(qemu1.isQemu2).isFalse()
-
     val qemu2 = EmulatorPackage(FakeLocalPackage(SdkConstants.FD_EMULATOR, emulatorPath).apply { setRevision(Revision(37, 4, 3, 0)) })
     assertThat(qemu2.isQemu2).isTrue()
 
