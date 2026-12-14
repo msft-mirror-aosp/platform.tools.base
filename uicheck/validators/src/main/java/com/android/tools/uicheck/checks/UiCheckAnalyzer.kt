@@ -22,6 +22,7 @@ import com.android.tools.uicheck.checks.atf.DuplicateClickableBoundsCheck
 import com.android.tools.uicheck.checks.atf.DuplicateSpeakableTextCheck
 import com.android.tools.uicheck.checks.atf.EditableContentDescCheck
 import com.android.tools.uicheck.checks.atf.ImageContrastCheck
+import com.android.tools.uicheck.checks.atf.LinkPurposeUnclearCheck
 import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
 import com.android.tools.uicheck.checks.atf.SpeakableTextPresentCheck
 import com.android.tools.uicheck.checks.atf.TextContrastCheck
@@ -52,6 +53,7 @@ object UiCheckAnalyzer {
       DuplicateSpeakableTextCheck,
       OverlapCheck,
       EditableContentDescCheck,
+      LinkPurposeUnclearCheck,
       TouchTargetSizeCheck,
       RedundantDescriptionCheck,
       SpeakableTextPresentCheck,
@@ -165,6 +167,7 @@ object UiCheckAnalyzer {
       isRoundDevice = componentTree.isScreenRound,
       showSystemUi = componentTree.showSystemUi && unscaledImage != null,
       renderedImage = if (componentTree.showSystemUi) unscaledImage else renderedImage,
+      locale = componentTree.locale?.takeIf { it.isNotBlank() }?.let(Locale::forLanguageTag) ?: Locale.ENGLISH,
       sourceLocations = SourceLocations.resolve(componentTree.components, userCode),
     )
   }

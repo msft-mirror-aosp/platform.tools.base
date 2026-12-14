@@ -22,6 +22,7 @@ import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
 import java.awt.image.BufferedImage
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -119,13 +120,20 @@ class ComponentTreeCheckTest {
   @Test
   fun checkContextDefaults() {
     val box = node("Box", bounds(0, 0, 100, 100))
-    val ctx = CheckContext(roots = listOf(box), screenWidthPx = 400, screenHeightPx = 800, densityDpi = 160)
+    val previousLocale = Locale.getDefault()
+    Locale.setDefault(Locale.FRENCH)
+    try {
+      val ctx = CheckContext(roots = listOf(box), screenWidthPx = 400, screenHeightPx = 800, densityDpi = 160)
 
-    assertEquals(1.0f, ctx.fontScale)
-    assertEquals(false, ctx.isRoundDevice)
-    assertEquals(false, ctx.showSystemUi)
-    assertNull(ctx.renderedImage)
-    assertNull(ctx.sourceLocationOf(box))
+      assertEquals(1.0f, ctx.fontScale)
+      assertEquals(false, ctx.isRoundDevice)
+      assertEquals(false, ctx.showSystemUi)
+      assertNull(ctx.renderedImage)
+      assertEquals(Locale.ENGLISH, ctx.locale)
+      assertNull(ctx.sourceLocationOf(box))
+    } finally {
+      Locale.setDefault(previousLocale)
+    }
   }
 
   /** Verifies simple component name extraction for Compose semantics nodes, qualified View classes, and blank names. */

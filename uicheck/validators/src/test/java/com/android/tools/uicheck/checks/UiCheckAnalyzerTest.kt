@@ -26,6 +26,7 @@ import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENS
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
 import java.awt.image.BufferedImage
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -625,6 +626,75 @@ class UiCheckAnalyzerTest {
 
     assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "No speakable text present" })
     assertTrue(wearSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "No speakable text present" })
+  }
+
+  /** Verifies that `LinkPurposeUnclearCheck` runs on phone and Wear OS for English, blank, and null locales and skips non-English ones. */
+  @Test
+  fun reportsUnclearLinkPurpose() {
+    val linkTree =
+      tree(
+        methodFqn = DASHBOARD_PREVIEW,
+        width = 1080,
+        height = 2340,
+        densityDpi = 420,
+        locale = "en-US",
+        components =
+          listOf(
+            node(
+              "Text",
+              bounds(20, 100, 600, 160),
+              sourceLoc(DASHBOARD_FILE, 70, PACKAGE),
+              children =
+                listOf(
+                  node(
+                    "LayoutWithLinksAndInlineContent",
+                    bounds(20, 100, 600, 160),
+                    semantics = mapOf("text" to "Visit link"),
+                    linkSpans = listOf("link"),
+                  )
+                ),
+            )
+          ),
+      )
+
+    val phoneSnapshot =
+      UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", linkTree, renderedImage = null, userCode = userCode).snapshot
+    val wearSnapshot =
+      UiCheckAnalyzer.analyze(
+          DASHBOARD_PREVIEW,
+          "Wear OS",
+          linkTree.copy(isWearDevice = true),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
+    val spanishSnapshot =
+      UiCheckAnalyzer.analyze(
+          DASHBOARD_PREVIEW,
+          "Medium Phone",
+          linkTree.copy(locale = "es"),
+          renderedImage = null,
+          userCode = userCode,
+        )
+        .snapshot
+    assertTrue(phoneSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Unclear text in link" })
+    assertTrue(wearSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Unclear text in link" })
+    assertFalse(spanishSnapshot.issues.any { it.message == "Unclear text in link" })
+
+    val previousLocale = Locale.getDefault()
+    Locale.setDefault(Locale.FRENCH)
+    try {
+      val blankLocaleSnapshot =
+        UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", linkTree.copy(locale = "   "), renderedImage = null, userCode = userCode)
+          .snapshot
+      val nullLocaleSnapshot =
+        UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", linkTree.copy(locale = null), renderedImage = null, userCode = userCode)
+          .snapshot
+      assertTrue(blankLocaleSnapshot.issues.any { it.message == "Unclear text in link" })
+      assertTrue(nullLocaleSnapshot.issues.any { it.message == "Unclear text in link" })
+    } finally {
+      Locale.setDefault(previousLocale)
+    }
   }
 
   /** A 200x200 preview with faint text and a low-contrast non-decorative icon. */

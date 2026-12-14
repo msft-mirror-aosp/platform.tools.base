@@ -207,5 +207,11 @@ internal fun ComponentTreeNode.hasSemanticChild(): Boolean {
  * and the same bounds and semantics. Compose has one accessibility node for both, like `DuplicateClickableBoundsCheck.isEchoedBy`. Callers
  * must ensure `!isViewNode()`.
  */
-private fun ComponentTreeNode.isEchoOf(parent: ComponentTreeNode): Boolean =
+internal fun ComponentTreeNode.isEchoOf(parent: ComponentTreeNode): Boolean =
   sourceLocation == null && bounds == parent.bounds && semantics == parent.semantics
+
+/** Returns true if this classic `View` has `INVISIBLE` or `GONE` visibility. */
+internal fun ComponentTreeNode.isHiddenByVisibility(): Boolean {
+  val visibility = semantics?.get("visibility")
+  return visibility == "INVISIBLE" || visibility == "GONE"
+}

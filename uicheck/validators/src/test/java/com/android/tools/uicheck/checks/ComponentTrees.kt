@@ -21,6 +21,7 @@ import com.android.tools.uicheck.ComponentSourceLocation
 import com.android.tools.uicheck.ComponentTreeNode
 import com.android.tools.uicheck.PreviewComponentTree
 import java.awt.image.BufferedImage
+import java.util.Locale
 
 /** Builds a [ComponentBounds] rectangle from pixel coordinates. */
 internal fun bounds(left: Int, top: Int, right: Int, bottom: Int): ComponentBounds = ComponentBounds(left, top, right, bottom)
@@ -42,6 +43,7 @@ internal fun node(
   parameters: Map<String, String>? = null,
   modifiers: Map<String, String>? = null,
   touchBounds: ComponentBounds? = null,
+  linkSpans: List<String>? = null,
 ): ComponentTreeNode =
   ComponentTreeNode(
     name = name,
@@ -52,6 +54,7 @@ internal fun node(
     parameters = parameters,
     modifiers = modifiers,
     touchBounds = touchBounds,
+    linkSpans = linkSpans,
   )
 
 /** Builds a [PreviewComponentTree] wrapping [components] at the given pixel dimensions and density. */
@@ -61,6 +64,7 @@ internal fun tree(
   height: Int,
   densityDpi: Int,
   deviceId: String? = null,
+  locale: String? = null,
   components: List<ComponentTreeNode>,
 ): PreviewComponentTree =
   PreviewComponentTree(
@@ -71,6 +75,7 @@ internal fun tree(
     densityDpi = densityDpi,
     fontScale = 1.0f,
     deviceId = deviceId,
+    locale = locale,
     components = components,
   )
 
@@ -84,6 +89,7 @@ internal fun context(
   isRoundDevice: Boolean = false,
   showSystemUi: Boolean = false,
   renderedImage: BufferedImage? = null,
+  locale: Locale = Locale.ENGLISH,
   sourceLocations: SourceLocations = SourceLocations.EMPTY,
 ): CheckContext =
   CheckContext(
@@ -95,5 +101,6 @@ internal fun context(
     isRoundDevice = isRoundDevice,
     showSystemUi = showSystemUi,
     renderedImage = renderedImage,
+    locale = locale,
     sourceLocations = sourceLocations,
   )

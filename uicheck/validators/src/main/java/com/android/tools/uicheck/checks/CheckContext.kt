@@ -20,6 +20,7 @@ import com.android.tools.uicheck.ComponentTreeNode
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
 import java.awt.image.BufferedImage
+import java.util.Locale
 
 /** One rendered preview configuration, as seen by a [ComponentTreeCheck]. */
 data class CheckContext(
@@ -32,6 +33,8 @@ data class CheckContext(
   val showSystemUi: Boolean = false,
   /** The rendered PNG, for checks that look at pixels such as color contrast. */
   val renderedImage: BufferedImage? = null,
+  /** Locale of the rendered preview configuration, used by English-only ATF checks. Unset locales default to English, not the host's. */
+  val locale: Locale = Locale.ENGLISH,
   private val sourceLocations: SourceLocations = SourceLocations.EMPTY,
 ) {
   /** Returns the user's source location that a finding on [node] should point to. */

@@ -92,12 +92,6 @@ internal object EditableContentDescCheck : ComponentTreeCheck {
   private fun ComponentTreeNode.hasSemanticDescendant(): Boolean =
     children.orEmpty().any { !it.semantics.isNullOrEmpty() || it.hasSemanticDescendant() }
 
-  /** Returns true if this classic `View` has `INVISIBLE` or `GONE` visibility. */
-  private fun ComponentTreeNode.isHiddenByVisibility(): Boolean {
-    val visibility = semantics?.get("visibility")
-    return visibility == "INVISIBLE" || visibility == "GONE"
-  }
-
   /**
    * Component Tree extension (not in ATF): keeps at most one Compose editable node per bounds rect while preserving every classic `View`.
    *
