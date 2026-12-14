@@ -129,6 +129,38 @@ public class ManifestMerger2SmallTest {
     }
 
     @Test
+    public void testSkipXmlStringOmitsOnlyMergedString() throws Exception {
+        MockLog mockLog = new MockLog();
+        String input =
+                "<manifest\n"
+                        + "    xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    package=\"com.example.app\">\n"
+                        + "    <application android:label=\"app\"/>\n"
+                        + "</manifest>";
+
+        File tmpFile = TestUtils.inputAsFile("testSkipXmlStringOmitsOnlyMergedString", input);
+        try {
+            MergingReport withString =
+                    ManifestMerger2.newMerger(
+                                    tmpFile, mockLog, ManifestMerger2.MergeType.APPLICATION)
+                            .merge();
+            assertNotNull(withString.getMergedDocument(MergedManifestKind.MERGED));
+            assertNotNull(withString.getMergedXmlDocument(MergedManifestKind.MERGED));
+
+            MergingReport withoutString =
+                    ManifestMerger2.newMerger(
+                                    tmpFile, mockLog, ManifestMerger2.MergeType.APPLICATION)
+                            .withFeatures(Feature.SKIP_XML_STRING)
+                            .merge();
+            assertEquals(MergingReport.Result.SUCCESS, withoutString.getResult());
+            assertNull(withoutString.getMergedDocument(MergedManifestKind.MERGED));
+            assertNotNull(withoutString.getMergedXmlDocument(MergedManifestKind.MERGED));
+        } finally {
+            assertTrue(tmpFile.delete());
+        }
+    }
+
+    @Test
     public void testToolsAnnotationRemoval() throws Exception {
 
         MockLog mockLog = new MockLog();

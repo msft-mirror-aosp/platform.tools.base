@@ -586,8 +586,11 @@ public class ManifestMerger2 {
             return mergingReportBuilder.build();
         }
 
-        mergingReportBuilder.setMergedDocument(
-                MergingReport.MergedManifestKind.MERGED, prettyPrint(finalMergedDocument.getXml()));
+        if (!mOptionalFeatures.contains(Invoker.Feature.SKIP_XML_STRING)) {
+            mergingReportBuilder.setMergedDocument(
+                    MergingReport.MergedManifestKind.MERGED,
+                    prettyPrint(finalMergedDocument.getXml()));
+        }
 
         mProcessCancellationChecker.check();
 
