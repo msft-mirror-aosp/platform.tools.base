@@ -264,6 +264,77 @@ class LocaleFolderDetectorTest : AbstractCheckTest() {
       )
   }
 
+  fun testBcp47ScriptAndIso639_3FoldersMinSdk21And24() {
+    for (minSdk in listOf(21, 24)) {
+      lint()
+        .files(
+          manifest().minSdk(minSdk),
+          xml("res/values/strings.xml", stringsXml),
+          xml("res/values-b+zh+Hant/strings.xml", stringsXml),
+          xml("res/values-b+zh+Hans/strings.xml", stringsXml),
+          xml("res/values-b+zh+Hant+HK/strings.xml", stringsXml),
+          xml("res/values-b+zh+Hans+SG/strings.xml", stringsXml),
+          xml("res/values-b+yue+Hant+HK/strings.xml", stringsXml),
+          xml("res/values-yue-rHK/strings.xml", stringsXml),
+          xml("res/values-cmn-rCN/strings.xml", stringsXml),
+          xml("res/values-nan-rTW/strings.xml", stringsXml),
+        )
+        .run()
+        .expectClean()
+    }
+  }
+
+  fun testBcp47ScriptAndIso639_3FoldersMinSdk19() {
+    // Non-conflicting BCP 47 script and ISO 639-3 folders are accepted without false positives
+    lint()
+      .files(
+        manifest().minSdk(19),
+        xml("res/values/strings.xml", stringsXml),
+        xml("res/values-b+zh+Hant/strings.xml", stringsXml),
+        xml("res/values-b+zh+Hant+HK/strings.xml", stringsXml),
+        xml("res/values-b+zh+Hans+SG/strings.xml", stringsXml),
+        xml("res/values-b+yue+Hant+HK/strings.xml", stringsXml),
+        xml("res/values-yue-rHK/strings.xml", stringsXml),
+        xml("res/values-cmn-rCN/strings.xml", stringsXml),
+        xml("res/values-nan-rTW/strings.xml", stringsXml),
+      )
+      .run()
+      .expectClean()
+
+    // Multiple scripts for the same language without -v21 on minSdk 19 is flagged by Lint
+    lint()
+      .files(
+        manifest().minSdk(19),
+        xml("res/values/strings.xml", stringsXml),
+        xml("res/values-b+zh+Hans/strings.xml", stringsXml),
+        xml("res/values-b+zh+Hant/strings.xml", stringsXml),
+      )
+      .run()
+      .expect(
+        """
+            res/values-b+zh+Hans: Error: Multiple locale folders for language zh map to a single folder in versions < API 21: values-b+zh+Hant, values-b+zh+Hans [InvalidResourceFolder]
+                res/values-b+zh+Hant: <No location-specific message>
+            1 errors, 0 warnings
+            """
+      )
+  }
+
+  fun testIso639_3SuspiciousRegionUsesUpdatedRelevantRegions() {
+    lint()
+      .files(
+        manifest().minSdk(24),
+        xml("res/values/strings.xml", stringsXml),
+        xml("res/values-yue-rUS/strings.xml", stringsXml),
+      )
+      .run()
+      .expect(
+        """
+            res/values-yue-rUS: Warning: Suspicious language and region combination yue (Cantonese) with US (United States): language yue is usually paired with: HK (Hong Kong SAR China), CN (China) [WrongRegion]
+            0 errors, 1 warnings
+            """
+      )
+  }
+
   companion object {
     // Sample code
     @Language("XML") private val stringsXml = "<resources>\n</resources>"

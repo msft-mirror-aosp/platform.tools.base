@@ -182,4 +182,38 @@ public class LocaleTest extends TestCase {
         assertEquals("kq (GN)", Locale.getLocaleLabel(Locale.create("kq-rGN"), true));
         assertEquals("kq (YY)", Locale.getLocaleLabel(Locale.create("kq-rYY"), true));
     }
+
+    public void testScriptAndIso639_3LocaleLabels() {
+        assertEquals(
+                "Chinese (zh / HK) [Hant]",
+                Locale.getLocaleLabel(
+                        Locale.create(new LocaleQualifier(null, "zh", "HK", "Hant")), true));
+        assertEquals(
+                "Cantonese (yue / HK) [Hant]",
+                Locale.getLocaleLabel(
+                        Locale.create(new LocaleQualifier(null, "yue", "HK", "Hant")), true));
+        assertEquals(
+                "Mandarin Chinese (cmn / CN)",
+                Locale.getLocaleLabel(
+                        Locale.create(new LocaleQualifier(null, "cmn", "CN", null)), true));
+        assertEquals(
+                "Min Nan Chinese (nan / TW)",
+                Locale.getLocaleLabel(
+                        Locale.create(new LocaleQualifier(null, "nan", "TW", null)), true));
+        // FAKE_VALUE script must not render as [__]
+        assertEquals(
+                "Chinese (zh)",
+                Locale.getLocaleLabel(
+                        Locale.create(
+                                new LocaleQualifier("", "zh", null, LocaleQualifier.FAKE_VALUE)),
+                        true));
+        // 3-letter ISO 3166-2 alpha-3 regions work with getLocaleLabel and REGION_NAME_COMPARATOR
+        Locale arubaFromCtor = Locale.create(new LocaleQualifier(null, "nl", "ABW", null));
+        Locale arubaFromParse = Locale.create("b+nl+ABW");
+        assertEquals("Dutch (nl) in Aruba (abw)", Locale.getLocaleLabel(arubaFromCtor, false));
+        assertEquals("Dutch (nl) in Aruba (abw)", Locale.getLocaleLabel(arubaFromParse, false));
+        assertEquals(0, Locale.REGION_NAME_COMPARATOR.compare(arubaFromCtor, arubaFromParse));
+        assertTrue(
+                Locale.REGION_NAME_COMPARATOR.compare(arubaFromCtor, Locale.create("en-rUS")) < 0);
+    }
 }

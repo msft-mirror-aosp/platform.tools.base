@@ -26,17 +26,27 @@ import com.google.common.collect.Maps;
 import com.google.common.collect.Multimap;
 import com.google.common.io.ByteStreams;
 import com.google.common.io.Files;
+import com.ibm.icu.lang.UScript;
+import com.ibm.icu.text.DisplayContext;
+import com.ibm.icu.text.LocaleDisplayNames;
 import com.ibm.icu.util.ULocale;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.MissingResourceException;
+import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarInputStream;
 import java.util.regex.Matcher;
@@ -44,22 +54,81 @@ import java.util.regex.Pattern;
 
 /**
  * Code which generates the lookup tables in sdk-common's LocaleManager.
- * <p>
- * This basically uses ICU data to look up language codes, language names,
- * region codes and region names, and augments these with data from
- * ISO 639 and 3166, and then generates code tables for the LocaleManager.
- * It can optionally also directly update that class; see the UPDATE_REPO property.
- * <p>
- * It also contains a lot of code to compute timezone tables; these are
- * no longer used (this was to try to guess a default region for a given
- * language, but that's a tricky thing to do which we're no longer attempting.
+ *
+ * <p>This uses ICU data to look up language codes, language names, script codes, script names,
+ * region codes, region names, and language-to-region / language-to-script mappings, augments these
+ * with data from ISO 639, ISO 3166, UN M.49, and curated ISO 639-3 macrolanguage children, and then
+ * generates code tables for {@code LocaleManager}.
+ *
+ * <p>Usage:
+ *
+ * <pre>
+ * java -ea com.android.ide.common.generate.locale.LocaleTableGenerator \
+ *     [--repo-root /path/to/studio-main] [--seed-existing]
+ * </pre>
+ *
+ * <p>When {@code --repo-root} (or system property {@code locale.generator.repoRoot}) is supplied,
+ * {@code LocaleManager.java} is updated in place. When {@code --seed-existing} is supplied, the
+ * existing {@code LocaleManager.java} language/region tables are seeded first so offline ISO/UNSD
+ * spec files are not required to preserve existing entries while updating ICU/script tables.
  */
 public class LocaleTableGenerator {
     private static final boolean DEBUG = true;
     private static final boolean ESCAPE_UNICODE = false;
+    private static final String LOCALE_MANAGER_REL_PATH =
+            "tools/base/sdk-common/src/main/java/com/android/ide/common/resources/LocaleManager.java";
 
-    // Point to your own source repo here
-    private static final File UPDATE_REPO = new File("/Users/tnorbye/dev/studio/dev");
+    /** Non-linguistic, reserved, or conflicting codes excluded from Android locale tables. */
+    private static final Set<String> EXCLUDED_LANGUAGES =
+            Set.of("", "root", "car", "zxx", "und", "mul", "mis");
+
+    /** Special/non-linguistic ISO 15924 script codes excluded from Android script tables. */
+    private static final Set<String> EXCLUDED_SCRIPTS =
+            Set.of("Zyyy", "Zinh", "Zzzz", "Zxxx", "Zmth", "Zsym", "Zsye", "Qaai");
+
+    private static final class CuratedIso639_3Override {
+        final String iso3;
+        final String displayName;
+        final Set<String> regions;
+        final Set<String> scripts;
+
+        CuratedIso639_3Override(
+                String iso3, String displayName, Set<String> regions, Set<String> scripts) {
+            this.iso3 = iso3;
+            this.displayName = displayName;
+            this.regions = regions;
+            this.scripts = scripts;
+        }
+    }
+
+    /**
+     * Curated BCP 47 ISO 639-3 macrolanguage children absent from ICU's {@code
+     * ULocale.getAvailableLocales()} (or subject to ICU canonicalization such as {@code cmn ->
+     * zh}). Keyed on the literal ISO 639-3 code. Candidate regions and scripts are unordered sets;
+     * final output ordering puts the default region or CLDR likely script first, then sorts the
+     * rest alphabetically.
+     */
+    private static final List<CuratedIso639_3Override> CURATED_ISO_639_3_OVERRIDES =
+            List.of(
+                    new CuratedIso639_3Override(
+                            "cmn",
+                            "Mandarin Chinese",
+                            Set.of("CHN", "SGP", "TWN"),
+                            Set.of("Hans", "Hant")),
+                    new CuratedIso639_3Override(
+                            "nan",
+                            "Min Nan Chinese",
+                            Set.of("CHN", "MYS", "SGP", "TWN"),
+                            Set.of("Hans", "Hant", "Latn")));
+
+    /**
+     * NO_SUBSTITUTE returns null for untranslated codes instead of echoing the raw 4-letter code,
+     * allowing valid self-named ISO 15924 scripts (e.g., Thai, Cham, Modi) to be retained.
+     */
+    private static final LocaleDisplayNames ENGLISH_DISPLAY_NAMES =
+            LocaleDisplayNames.getInstance(ULocale.ENGLISH, DisplayContext.NO_SUBSTITUTE);
+
+    private final File mRepoRoot;
 
     private final Map<String, String> mLanguage3to2;
     private final Map<String, String> mRegion3to2;
@@ -67,21 +136,60 @@ public class LocaleTableGenerator {
     private final Map<String, String> mRegion2to3;
     private final Map<String, String> mRegionName;
     private final Map<String, String> mLanguageName;
+    private final Map<String, String> mScriptName;
+    private final Map<String, String> mSeededDefaultRegions;
     private final Multimap<String, String> mAssociatedRegions;
+    private final Multimap<String, String> mAssociatedScripts;
     private final List<String> mLanguage2Codes;
     private final List<String> mLanguage3Codes;
     private final List<String> mRegion2Codes;
     private final List<String> mRegion3Codes;
+    private final List<String> mScriptCodes;
     private final Map<String, Integer> mLanguage2Index;
     private final Map<String, Integer> mLanguage3Index;
     private final Map<String, Integer> mRegion2Index;
     private final Map<String, Integer> mRegion3Index;
+    private final Map<String, Integer> mScriptIndex;
     private final Map<String, List<String>> mRegionLists;
+    private final Map<String, List<String>> mScriptLists;
+
+    static final class CliOptions {
+        final File repoRoot;
+        final boolean seedExisting;
+
+        CliOptions(File repoRoot, boolean seedExisting) {
+            this.repoRoot = repoRoot;
+            this.seedExisting = seedExisting;
+        }
+    }
+
+    static CliOptions parseArgs(String[] args, String defaultRepoRoot) {
+        String repoRootPath = defaultRepoRoot != null ? defaultRepoRoot : "";
+        boolean seedExisting = false;
+        for (int i = 0; i < args.length; i++) {
+            if ("--repo-root".equals(args[i])) {
+                if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
+                    throw new IllegalArgumentException("--repo-root requires a path argument");
+                }
+                repoRootPath = args[++i];
+            } else if ("--seed-existing".equals(args[i])) {
+                seedExisting = true;
+            } else {
+                throw new IllegalArgumentException(
+                        "Unknown argument: "
+                                + args[i]
+                                + " (supported: --repo-root <path>, --seed-existing)");
+            }
+        }
+        File repoRoot = repoRootPath.isEmpty() ? null : new File(repoRootPath);
+        return new CliOptions(repoRoot, seedExisting);
+    }
 
     @SuppressWarnings("")
     public static void main(String[] args) {
         ensureAssertionsEnabled();
-        new LocaleTableGenerator().generate();
+        CliOptions options = parseArgs(args, System.getProperty("locale.generator.repoRoot", ""));
+        new LocaleTableGenerator(options.repoRoot, options.seedExisting).generate();
     }
 
     @SuppressWarnings({"AssertWithSideEffects", "AssertionSideEffect", "ConstantConditions"})
@@ -101,7 +209,8 @@ public class LocaleTableGenerator {
         byte[] bytes = new byte[0];
         try {
             HttpURLConnection connection = null;
-            InputStream stream = LocaleTableGenerator.class.getResourceAsStream("/ISO-639-2_utf-8.txt");
+            InputStream stream =
+                    LocaleTableGenerator.class.getResourceAsStream("/ISO-639-2_utf-8.txt");
             if (stream == null) {
                 // Try to fetch it remotely
                 URL url = new URL("https://www.loc.gov/standards/iso639-2/ISO-639-2_utf-8.txt");
@@ -166,8 +275,8 @@ public class LocaleTableGenerator {
                 // We already know about this one
                 matched++;
                 continue;
-            } else if ("zxx".equals(iso3)) {
-                // "No linguistic content
+            } else if (isExcludedLanguage(iso3)) {
+                // Non-linguistic, reserved, or conflicting code (e.g., zxx, und, mul, mis, car)
                 continue;
             }
             if (!iso2.isEmpty()) {
@@ -213,9 +322,15 @@ public class LocaleTableGenerator {
         try {
             InputStream stream = LocaleTableGenerator.class.getResourceAsStream("/obp.html");
             if (stream == null) {
-                System.err.println("Visit https://www.iso.org/obp/ui/#search/code/ to see the full set of ISO 2 and 3 codes,");
-                System.err.println("switch the \"Results per page\" dropdown to the max (300), and save the page.");
-                System.err.println("Then check the .html file into the sdk-common/generate-locale-data/src/main/resources/");
+                System.err.println(
+                        "Visit https://www.iso.org/obp/ui/#search/code/ to see the full set of ISO"
+                                + " 2 and 3 codes,");
+                System.err.println(
+                        "switch the \"Results per page\" dropdown to the max (300), and save the"
+                                + " page.");
+                System.err.println(
+                        "Then check the .html file into the"
+                                + " sdk-common/generate-locale-data/src/main/resources/");
                 System.err.println("folder and rerun.");
                 System.exit(-1);
             }
@@ -320,7 +435,10 @@ public class LocaleTableGenerator {
                     found = true;
                     byte[] bytes = ByteStreams.toByteArray(jarInputStream);
                     String s = new String(bytes, Charsets.UTF_8).replace("\r\n", "\n");
-                    Pattern pattern = Pattern.compile("([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)");
+                    Pattern pattern =
+                            Pattern.compile(
+                                    "([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)"
+                                            + "\t([^\t]*)\t([^\t]*)");
                     for (String line : s.split("\n")) {
                         Matcher matcher = pattern.matcher(line);
                         if (matcher.find()) {
@@ -368,52 +486,47 @@ public class LocaleTableGenerator {
     }
 
     public LocaleTableGenerator() {
+        this(null, false);
+    }
+
+    public LocaleTableGenerator(File repoRoot, boolean seedExisting) {
+        mRepoRoot = repoRoot;
         mLanguage2to3 = Maps.newHashMap();
         mRegion2to3 = Maps.newHashMap();
         mLanguageName = Maps.newHashMap();
         mRegionName = Maps.newHashMap();
+        mScriptName = Maps.newHashMap();
+        mSeededDefaultRegions = Maps.newHashMap();
         mAssociatedRegions = ArrayListMultimap.create();
-
-        // First, import data from ICU. This is where we get most of the data;
-        // it will populate the mLanguageName map which records mapping from the
-        // ISO-639 three letter language codes to the corresponding language name,
-        // and the mLanguage2to3 map which records the two letter language codes
-        // (for those that have it) to the corresponding 3 letter language code.
-        // Ditto for mRegionnName and mRegion2to3, which records the ISO-3166
-        // region codes, names, and 2 and 3-letter code mappings.
-
-        importFromIcu4j();
-
-        // We've pulled data out of ICU, but this does not include all the languages
-        // and regions from ISO 639 and ISO 3166, so we import those specs too
-        // and complement the data. (In theory we could skip importing the ICU data
-        // and only use the ISO data but this changes the region names and language
-        // names a bit; keeping things compatible with previous versions for now.)
-        //
-        // For languages in particular, a lot are missing (as of 2022 around 54 languages that
-        // have 2-letter language codes, such as Tagalog (tl/tgl) and Fijian (fj/fij),
-        // and another 297 languages with only 3-letter language codes such as Dakota (dak).
-        // For languages for example, we are missing dak (Dakota), and many others.
-        importLanguageSpec();
-
-        // Import regions too; here the ICU data is pretty complete and we're only missing
-        // around 5 regions, such as Antarctica (AQ/ATA)
-        importRegionSpec();
-
-        // Augment with a few ISO 639-3 codes
-        importLanguageSpec639_3();
-
-        // UMN.49: http://en.wikipedia.org/wiki/UN_M.49
-        importUNM49();
-
+        mAssociatedScripts = ArrayListMultimap.create();
         mLanguage3to2 = Maps.newHashMap();
-        for (Map.Entry<String,String> entry : mLanguage2to3.entrySet()) {
-            mLanguage3to2.put(entry.getValue(), entry.getKey());
-        }
         mRegion3to2 = Maps.newHashMap();
-        for (Map.Entry<String,String> entry : mRegion2to3.entrySet()) {
-            mRegion3to2.put(entry.getValue(), entry.getKey());
+
+        if (seedExisting) {
+            // Seed existing language/region tables from LocaleManager when offline ISO/UNSD spec
+            // files are not present, then layer new ICU 3-letter languages and regions on top.
+            Set<String> preservedLanguages = loadBaselineSnapshot();
+            importFromIcu4j(preservedLanguages);
+        } else {
+            // Full regeneration from ICU4J + ISO 639-2/3, ISO 3166, and UN M.49 specs.
+            importFromIcu4j(Collections.emptySet());
+            importLanguageSpec();
+            importRegionSpec();
+            importLanguageSpec639_3();
+            importUNM49();
+            for (Map.Entry<String, String> entry : mLanguage2to3.entrySet()) {
+                mLanguage3to2.put(entry.getValue(), entry.getKey());
+            }
+            for (Map.Entry<String, String> entry : mRegion2to3.entrySet()) {
+                mRegion3to2.put(entry.getValue(), entry.getKey());
+            }
         }
+
+        // Augment with curated ISO 639-3 macrolanguage children (e.g., cmn, nan).
+        importCuratedIso639_3Overrides();
+
+        // Populate ISO 15924 script names and language-to-script mappings from ICU4J.
+        importScriptsFromIcu4j();
 
         // Register deprecated codes manually. This is done *after* we produce the
         // reverse map above, such that we make sure we don't accidentally have
@@ -423,10 +536,10 @@ public class LocaleTableGenerator {
             mLanguageName.put("ind", "Indonesian");
         }
         if (!mLanguageName.containsKey("yid")) {
-            mLanguageName.put("ji", "Yiddish");
+            mLanguageName.put("yid", "Yiddish");
         }
         if (!mLanguageName.containsKey("heb")) {
-            mLanguageName.put("iw", "Hebrew");
+            mLanguageName.put("heb", "Hebrew");
         }
         mLanguage2to3.put("in", "ind"); // proper 3-letter code, but NOT mapping back: should be id
         mLanguage2to3.put("ji", "yid"); // proper 3-letter code, but NOT mapping back: should be yi
@@ -436,11 +549,11 @@ public class LocaleTableGenerator {
         mLanguage3to2.put("heb", "iw");
         mLanguage3to2.put("yid", "ji");
 
-
         mLanguage2Codes = sorted(mLanguage2to3.keySet());
         mLanguage3Codes = sorted(mLanguageName.keySet());
         mRegion2Codes = sorted(mRegion2to3.keySet());
         mRegion3Codes = sorted(mRegionName.keySet());
+        mScriptCodes = sorted(mScriptName.keySet());
 
         mLanguage2Index = Maps.newHashMap();
         for (int i = 0, n = mLanguage2Codes.size(); i < n; i++) {
@@ -458,6 +571,10 @@ public class LocaleTableGenerator {
         for (int i = 0, n = mRegion3Codes.size(); i < n; i++) {
             mRegion3Index.put(mRegion3Codes.get(i), i);
         }
+        mScriptIndex = Maps.newHashMap();
+        for (int i = 0, n = mScriptCodes.size(); i < n; i++) {
+            mScriptIndex.put(mScriptCodes.get(i), i);
+        }
 
         // Compute list of ordered regions
         mRegionLists = Maps.newHashMap();
@@ -467,6 +584,7 @@ public class LocaleTableGenerator {
             if (regions.size() < 2) {
                 if (regions.size() == 1 && defaultRegion != null) {
                     assert regions.iterator().next().equals(defaultRegion);
+                    mRegionLists.put(code, Collections.singletonList(defaultRegion));
                 } else if (regions.size() == 1) {
                     mRegionLists.put(code, Collections.singletonList(regions.iterator().next()));
                 } else if (defaultRegion != null) {
@@ -475,57 +593,633 @@ public class LocaleTableGenerator {
             } else {
                 final List<String> sorted = Lists.newArrayList(regions);
                 sorted.sort((o1, o2) -> {
-                    int rank1 = o1.equals(defaultRegion) ? 0 : 1;
-                    int rank2 = o2.equals(defaultRegion) ? 0 : 1;
-                    int delta = rank1 - rank2;
-                    if (delta == 0) {
-                        delta = o1.compareTo(o2);
-                        assert delta != 0 :
-                                "Found more than one occurrence of " + o1 + " in " + sorted;
-                    }
+                    int delta = defaultFirstComparator(defaultRegion).compare(o1, o2);
+                    assert delta != 0 : "Found more than one occurrence of " + o1 + " in " + sorted;
                     return delta;
                 });
                 mRegionLists.put(code, sorted);
             }
         }
+
+        // Compute ordered list of relevant scripts per language, placing the CLDR likely script
+        // first (mirroring mRegionLists) so LANGUAGE_SCRIPT stores the primary script.
+        mScriptLists = Maps.newHashMap();
+        for (String code : mLanguage3Codes) {
+            Collection<String> scripts = mAssociatedScripts.get(code);
+            if (!scripts.isEmpty()) {
+                mScriptLists.put(code, orderScripts(code, mLanguage3to2, scripts));
+            }
+        }
     }
 
-    private void importFromIcu4j() {
+    private static Comparator<String> defaultFirstComparator(String preferred) {
+        return Comparator.<String, Boolean>comparing(s -> !s.equals(preferred))
+                .thenComparing(Comparator.naturalOrder());
+    }
+
+    static List<String> orderScripts(
+            String languageCode, Map<String, String> language3to2, Collection<String> scripts) {
+        Set<String> uniqueScripts = new LinkedHashSet<>(scripts);
+        if (uniqueScripts.size() < 2) {
+            return Lists.newArrayList(uniqueScripts);
+        }
+        String lookupCode = language3to2.getOrDefault(languageCode, languageCode);
+        String likelyScript = ULocale.addLikelySubtags(new ULocale(lookupCode)).getScript();
+        String defaultScript =
+                !isExcludedScript(likelyScript) && uniqueScripts.contains(likelyScript)
+                        ? likelyScript
+                        : null;
+        List<String> ordered = Lists.newArrayList(uniqueScripts);
+        ordered.sort(defaultFirstComparator(defaultScript));
+        return ordered;
+    }
+
+    private static boolean isExcludedLanguage(String language) {
+        if (language == null || !language.matches("[a-z]{2,3}")) {
+            return true;
+        }
+        if (EXCLUDED_LANGUAGES.contains(language)) {
+            return true;
+        }
+        return language.length() == 3
+                && language.compareTo("qaa") >= 0
+                && language.compareTo("qtz") <= 0;
+    }
+
+    private static boolean isExcludedScript(String script) {
+        if (script == null || !script.matches("[A-Z][a-z]{3}")) {
+            return true;
+        }
+        if (EXCLUDED_SCRIPTS.contains(script)) {
+            return true;
+        }
+        return script.compareTo("Qaaa") >= 0 && script.compareTo("Qabx") <= 0;
+    }
+
+    private String resolveIso3Language(ULocale locale, boolean preferMappedTwoLetter) {
+        String language = locale.getLanguage();
+        if (isExcludedLanguage(language)) {
+            return null;
+        }
+        String language3;
+        if (language.length() == 3) {
+            language3 = language;
+        } else {
+            language3 = preferMappedTwoLetter ? mLanguage2to3.get(language) : null;
+            if (language3 == null) {
+                try {
+                    language3 = locale.getISO3Language();
+                } catch (MissingResourceException e) {
+                    return null;
+                }
+            }
+        }
+        if (language3 == null || language3.length() != 3 || isExcludedLanguage(language3)) {
+            return null;
+        }
+        return language3;
+    }
+
+    private void importFromIcu4j(Set<String> preservedLanguages) {
         for (ULocale locale : ULocale.getAvailableLocales()) {
-            String language2 = locale.getLanguage();
-            String language3 = locale.getISO3Language();
-            if (language2.equals(language3)) {
+            String language = locale.getLanguage();
+            String language3 = resolveIso3Language(locale, false);
+            if (language3 == null) {
                 continue;
-            } else if (language3.isEmpty()) {
-                if (language2.length() == 3) {
-                    // ISO language
-                    language3 = language2;
+            }
+            String displayLanguage = locale.getDisplayLanguage(ULocale.ENGLISH);
+            String region3;
+            try {
+                region3 = locale.getISO3Country();
+            } catch (MissingResourceException e) {
+                region3 = "";
+            }
+            String region2 = locale.getCountry();
+            String displayCountry = locale.getDisplayCountry(ULocale.ENGLISH);
+            importIcuLocaleEntry(
+                    language,
+                    language3,
+                    displayLanguage,
+                    region2,
+                    region3,
+                    displayCountry,
+                    preservedLanguages,
+                    mLanguageName,
+                    mLanguage2to3,
+                    mRegionName,
+                    mRegion2to3,
+                    mAssociatedRegions);
+        }
+    }
+
+    static void importIcuLocaleEntry(
+            String language,
+            String language3,
+            String displayLanguage,
+            String region2,
+            String region3,
+            String displayCountry,
+            Set<String> preservedLanguages,
+            Map<String, String> languageName,
+            Map<String, String> language2to3,
+            Map<String, String> regionName,
+            Map<String, String> region2to3,
+            Multimap<String, String> associatedRegions) {
+        boolean preserveBaseline = !preservedLanguages.isEmpty();
+        boolean isPreservedLanguage = preservedLanguages.contains(language3);
+        if (!preserveBaseline || !languageName.containsKey(language3)) {
+            if (displayLanguage == null
+                    || displayLanguage.length() < 2
+                    || !Character.isUpperCase(displayLanguage.charAt(0))) {
+                return;
+            }
+            languageName.put(language3, displayLanguage);
+            if (!preserveBaseline && language != null && language.length() == 2) {
+                language2to3.put(language, language3);
+            }
+        }
+
+        if (region3 != null && region3.length() == 3) {
+            if (!preserveBaseline) {
+                if (displayCountry != null && !displayCountry.isEmpty()) {
+                    regionName.put(region3, displayCountry);
+                }
+                if (region2 != null
+                        && region2.length() == 2
+                        && !region3.equals(region2)
+                        && regionName.containsKey(region3)) {
+                    region2to3.put(region2, region3);
+                }
+            }
+            if (regionName.containsKey(region3)
+                    && !isPreservedLanguage
+                    && !associatedRegions.containsEntry(language3, region3)) {
+                associatedRegions.put(language3, region3);
+            }
+        }
+    }
+
+    private void importCuratedIso639_3Overrides() {
+        for (CuratedIso639_3Override entry : CURATED_ISO_639_3_OVERRIDES) {
+            assert entry.iso3.length() == 3 : entry.iso3;
+            assert entry.displayName.length() >= 2
+                            && Character.isUpperCase(entry.displayName.charAt(0))
+                    : entry.displayName;
+            mLanguageName.putIfAbsent(entry.iso3, entry.displayName);
+            for (String region3 : entry.regions) {
+                if (mRegionName.containsKey(region3)
+                        && !mAssociatedRegions.containsEntry(entry.iso3, region3)) {
+                    mAssociatedRegions.put(entry.iso3, region3);
+                }
+            }
+            for (String script : entry.scripts) {
+                registerScript(entry.iso3, script);
+            }
+        }
+    }
+
+    private void importScriptsFromIcu4j() {
+        for (ULocale locale : ULocale.getAvailableLocales()) {
+            String language3 = resolveIso3Language(locale, true);
+            if (language3 == null || !mLanguageName.containsKey(language3)) {
+                continue;
+            }
+
+            String explicitScript = locale.getScript();
+            if (!isExcludedScript(explicitScript)) {
+                registerScript(language3, explicitScript);
+            }
+
+            ULocale maximized = ULocale.addLikelySubtags(locale);
+            String likelyScript = maximized.getScript();
+            if (!isExcludedScript(likelyScript)) {
+                registerScript(language3, likelyScript);
+            }
+        }
+
+        // Populate full catalog of valid ISO 15924 scripts from ICU UScript.
+        for (int scriptCode = 0; scriptCode < UScript.CODE_LIMIT; scriptCode++) {
+            String shortName = UScript.getShortName(scriptCode);
+            if (!isExcludedScript(shortName)) {
+                registerScriptName(shortName);
+            }
+        }
+    }
+
+    private void registerScript(String language3, String script) {
+        if (registerScriptName(script) && !mAssociatedScripts.containsEntry(language3, script)) {
+            mAssociatedScripts.put(language3, script);
+        }
+    }
+
+    static String resolveScriptDisplayName(String script) {
+        if (isExcludedScript(script)) {
+            return null;
+        }
+        if (UScript.getCodeFromName(script) == UScript.INVALID_CODE) {
+            return null;
+        }
+        String displayName = ENGLISH_DISPLAY_NAMES.scriptDisplayName(script);
+        if (displayName == null
+                || displayName.length() < 2
+                || !Character.isUpperCase(displayName.charAt(0))) {
+            return null;
+        }
+        return displayName;
+    }
+
+    private boolean registerScriptName(String script) {
+        if (mScriptName.containsKey(script)) {
+            return true;
+        }
+        String displayName = resolveScriptDisplayName(script);
+        if (displayName == null) {
+            return false;
+        }
+        mScriptName.put(script, displayName);
+        return true;
+    }
+
+    private Set<String> loadBaselineSnapshot() {
+        if (mRepoRoot == null) {
+            throw new IllegalArgumentException("--seed-existing requires --repo-root <path>");
+        }
+        File file = new File(mRepoRoot, LOCALE_MANAGER_REL_PATH);
+        if (!file.exists()) {
+            throw new IllegalArgumentException("Did not find " + file + " for --seed-existing");
+        }
+        try {
+            String content = Files.asCharSource(file, Charsets.UTF_8).read();
+            ExistingLocaleManagerReader.BaselineSnapshot snapshot =
+                    ExistingLocaleManagerReader.read(content);
+            mLanguageName.putAll(snapshot.languageName);
+            mLanguage2to3.putAll(snapshot.language2to3);
+            mLanguage3to2.putAll(snapshot.language3to2);
+            mRegionName.putAll(snapshot.regionName);
+            mRegion2to3.putAll(snapshot.region2to3);
+            mRegion3to2.putAll(snapshot.region3to2);
+            mAssociatedRegions.putAll(snapshot.associatedRegions);
+            mSeededDefaultRegions.putAll(snapshot.seededDefaultRegions);
+            return snapshot.seededLanguages;
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Isolated reader for seeding baseline language/region tables from an existing checked-in
+     * {@code LocaleManager.java} when offline ISO/UNSD spec downloads are unavailable. Uses a
+     * comment- and escape-aware Java array-element lexer so google-java-format wrapped strings
+     * (e.g., {@code "a" + "b"}) and line-wrapped declarations parse reliably.
+     */
+    static final class ExistingLocaleManagerReader {
+        private static final Pattern REGIONS_ARRAY_HEADER =
+                Pattern.compile(
+                        "private\\s+static\\s+final\\s+int\\[\\]\\s+REGIONS_([A-Z]{3})\\s*=\\s*new\\s+int\\[\\]\\s*\\{");
+
+        static final class BaselineSnapshot {
+            final Set<String> seededLanguages = new HashSet<>();
+            final Map<String, String> languageName = Maps.newHashMap();
+            final Map<String, String> language2to3 = Maps.newHashMap();
+            final Map<String, String> language3to2 = Maps.newHashMap();
+            final Map<String, String> regionName = Maps.newHashMap();
+            final Map<String, String> region2to3 = Maps.newHashMap();
+            final Map<String, String> region3to2 = Maps.newHashMap();
+            final Multimap<String, String> associatedRegions = ArrayListMultimap.create();
+            final Map<String, String> seededDefaultRegions = Maps.newHashMap();
+        }
+
+        private final String withoutComments;
+        private final String codeOnly;
+
+        ExistingLocaleManagerReader(String content) {
+            char[] noComments = content.toCharArray();
+            char[] noCommentsOrLiterals = content.toCharArray();
+            boolean inString = false;
+            boolean inChar = false;
+            boolean inLineComment = false;
+            boolean inBlockComment = false;
+            for (int i = 0; i < noComments.length; i++) {
+                char c = noComments[i];
+                char next = i + 1 < noComments.length ? noComments[i + 1] : 0;
+                if (inLineComment) {
+                    if (c == '\n') {
+                        inLineComment = false;
+                    } else {
+                        noComments[i] = ' ';
+                        noCommentsOrLiterals[i] = ' ';
+                    }
+                } else if (inBlockComment) {
+                    if (c == '*' && next == '/') {
+                        noComments[i] = ' ';
+                        noCommentsOrLiterals[i] = ' ';
+                        noComments[++i] = ' ';
+                        noCommentsOrLiterals[i] = ' ';
+                        inBlockComment = false;
+                    } else if (c != '\n') {
+                        noComments[i] = ' ';
+                        noCommentsOrLiterals[i] = ' ';
+                    }
+                } else if (inString) {
+                    if (c == '\\' && i + 1 < noComments.length) {
+                        noCommentsOrLiterals[i] = ' ';
+                        noCommentsOrLiterals[++i] = ' ';
+                    } else if (c == '"') {
+                        noCommentsOrLiterals[i] = ' ';
+                        inString = false;
+                    } else if (c != '\n') {
+                        noCommentsOrLiterals[i] = ' ';
+                    }
+                } else if (inChar) {
+                    if (c == '\\' && i + 1 < noComments.length) {
+                        noCommentsOrLiterals[i] = ' ';
+                        noCommentsOrLiterals[++i] = ' ';
+                    } else if (c == '\'') {
+                        noCommentsOrLiterals[i] = ' ';
+                        inChar = false;
+                    } else if (c != '\n') {
+                        noCommentsOrLiterals[i] = ' ';
+                    }
+                } else if (c == '/' && next == '/') {
+                    noComments[i] = ' ';
+                    noCommentsOrLiterals[i] = ' ';
+                    noComments[++i] = ' ';
+                    noCommentsOrLiterals[i] = ' ';
+                    inLineComment = true;
+                } else if (c == '/' && next == '*') {
+                    noComments[i] = ' ';
+                    noCommentsOrLiterals[i] = ' ';
+                    noComments[++i] = ' ';
+                    noCommentsOrLiterals[i] = ' ';
+                    inBlockComment = true;
+                } else if (c == '"') {
+                    noCommentsOrLiterals[i] = ' ';
+                    inString = true;
+                } else if (c == '\'') {
+                    noCommentsOrLiterals[i] = ' ';
+                    inChar = true;
+                }
+            }
+            this.withoutComments = new String(noComments);
+            this.codeOnly = new String(noCommentsOrLiterals);
+        }
+
+        static BaselineSnapshot read(String content) {
+            return new ExistingLocaleManagerReader(content).readSnapshot();
+        }
+
+        BaselineSnapshot readSnapshot() {
+            BaselineSnapshot snapshot = new BaselineSnapshot();
+            List<String> lang3Codes = parseStringArray("ISO_639_2_CODES");
+            List<String> lang3Names = parseStringArray("ISO_639_2_NAMES");
+            List<String> lang2Codes = parseStringArray("ISO_639_1_CODES");
+            List<Integer> lang2To3 = parseIntArray("ISO_639_1_TO_2");
+            List<Integer> lang3To2 = parseIntArray("ISO_639_2_TO_1");
+
+            List<String> reg3Codes = parseStringArray("ISO_3166_2_CODES");
+            List<String> reg3Names = parseStringArray("ISO_3166_2_NAMES");
+            List<String> reg2Codes = parseStringArray("ISO_3166_1_CODES");
+            List<Integer> reg2To3 = parseIntArray("ISO_3166_1_TO_2");
+            List<Integer> reg3To2 = parseIntArray("ISO_3166_2_TO_1");
+            List<Integer> langRegion = parseIntArray("LANGUAGE_REGION");
+
+            requireSameSize("ISO_639_2_CODES", lang3Codes, "ISO_639_2_NAMES", lang3Names);
+            requireSameSize("ISO_639_1_CODES", lang2Codes, "ISO_639_1_TO_2", lang2To3);
+            requireSameSize("ISO_639_2_CODES", lang3Codes, "ISO_639_2_TO_1", lang3To2);
+            requireSameSize("ISO_3166_2_CODES", reg3Codes, "ISO_3166_2_NAMES", reg3Names);
+            requireSameSize("ISO_3166_1_CODES", reg2Codes, "ISO_3166_1_TO_2", reg2To3);
+            requireSameSize("ISO_3166_2_CODES", reg3Codes, "ISO_3166_2_TO_1", reg3To2);
+            requireSameSize("ISO_639_2_CODES", lang3Codes, "LANGUAGE_REGION", langRegion);
+
+            for (int i = 0; i < lang3Codes.size(); i++) {
+                String iso3 = lang3Codes.get(i);
+                if (isExcludedLanguage(iso3)) {
+                    continue;
+                }
+                snapshot.seededLanguages.add(iso3);
+                snapshot.languageName.put(iso3, lang3Names.get(i));
+                int iso2Idx = lang3To2.get(i);
+                if (iso2Idx != -1) {
+                    snapshot.language3to2.put(
+                            iso3, getIndexed(lang2Codes, iso2Idx, "ISO_639_2_TO_1"));
+                }
+            }
+            for (int i = 0; i < lang2Codes.size(); i++) {
+                String iso3 = getIndexed(lang3Codes, lang2To3.get(i), "ISO_639_1_TO_2");
+                if (!isExcludedLanguage(iso3)) {
+                    snapshot.language2to3.put(lang2Codes.get(i), iso3);
+                }
+            }
+            for (int i = 0; i < reg3Codes.size(); i++) {
+                snapshot.regionName.put(reg3Codes.get(i), reg3Names.get(i));
+                int iso2Idx = reg3To2.get(i);
+                if (iso2Idx != -1) {
+                    snapshot.region3to2.put(
+                            reg3Codes.get(i), getIndexed(reg2Codes, iso2Idx, "ISO_3166_2_TO_1"));
+                }
+            }
+            for (int i = 0; i < reg2Codes.size(); i++) {
+                snapshot.region2to3.put(
+                        reg2Codes.get(i), getIndexed(reg3Codes, reg2To3.get(i), "ISO_3166_1_TO_2"));
+            }
+
+            Map<String, List<String>> existingMultiRegions =
+                    parsePerLanguageRegionArrays(reg3Codes);
+            for (int i = 0; i < lang3Codes.size(); i++) {
+                String iso3 = lang3Codes.get(i);
+                if (isExcludedLanguage(iso3)) {
+                    continue;
+                }
+                List<String> multi = existingMultiRegions.get(iso3);
+                if (multi != null && !multi.isEmpty()) {
+                    for (String r : multi) {
+                        snapshot.associatedRegions.put(iso3, r);
+                    }
+                    snapshot.seededDefaultRegions.put(iso3, multi.get(0));
+                } else if (langRegion.get(i) != -1) {
+                    String reg3 = getIndexed(reg3Codes, langRegion.get(i), "LANGUAGE_REGION");
+                    snapshot.associatedRegions.put(iso3, reg3);
+                    snapshot.seededDefaultRegions.put(iso3, reg3);
+                }
+            }
+            return snapshot;
+        }
+
+        static Map<String, List<String>> parsePerLanguageRegionArrays(
+                String content, List<String> reg3Codes) {
+            return new ExistingLocaleManagerReader(content).parsePerLanguageRegionArrays(reg3Codes);
+        }
+
+        Map<String, List<String>> parsePerLanguageRegionArrays(List<String> reg3Codes) {
+            Map<String, List<String>> existingMultiRegions = Maps.newHashMap();
+            Matcher headerMatcher = REGIONS_ARRAY_HEADER.matcher(codeOnly);
+            while (headerMatcher.find()) {
+                String iso3 = headerMatcher.group(1).toLowerCase(Locale.US);
+                int openBrace = headerMatcher.end() - 1;
+                String body = extractBracedBody(openBrace);
+                List<String> regs = new ArrayList<>();
+                Matcher numMatcher = Pattern.compile("-?\\d+").matcher(body);
+                while (numMatcher.find()) {
+                    regs.add(
+                            getIndexed(
+                                    reg3Codes,
+                                    Integer.parseInt(numMatcher.group()),
+                                    "REGIONS_" + headerMatcher.group(1)));
+                }
+                existingMultiRegions.put(iso3, regs);
+            }
+            return existingMultiRegions;
+        }
+
+        static List<String> parseStringArray(String content, String fieldName) {
+            return new ExistingLocaleManagerReader(content).parseStringArray(fieldName);
+        }
+
+        List<String> parseStringArray(String fieldName) {
+            String body = extractArrayBody(fieldName);
+            List<String> result = new ArrayList<>();
+            StringBuilder current = null;
+            for (int i = 0; i < body.length(); i++) {
+                char c = body.charAt(i);
+                if (c == '"') {
+                    if (current == null) {
+                        current = new StringBuilder();
+                    }
+                    int end = findClosingQuote(body, i + 1);
+                    current.append(unescapeJavaString(body.substring(i + 1, end)));
+                    i = end;
+                } else if (c == ',' && current != null) {
+                    result.add(current.toString());
+                    current = null;
+                }
+            }
+            if (current != null) {
+                result.add(current.toString());
+            }
+            return result;
+        }
+
+        static List<Integer> parseIntArray(String content, String fieldName) {
+            return new ExistingLocaleManagerReader(content).parseIntArray(fieldName);
+        }
+
+        List<Integer> parseIntArray(String fieldName) {
+            String body = extractArrayBody(fieldName);
+            List<Integer> result = new ArrayList<>();
+            Matcher m = Pattern.compile("-?\\d+").matcher(body);
+            while (m.find()) {
+                result.add(Integer.parseInt(m.group()));
+            }
+            return result;
+        }
+
+        private static void requireSameSize(
+                String firstName, List<?> first, String secondName, List<?> second) {
+            if (first.size() != second.size()) {
+                throw new IllegalArgumentException(
+                        firstName
+                                + " ("
+                                + first.size()
+                                + ") != "
+                                + secondName
+                                + " ("
+                                + second.size()
+                                + ")");
+            }
+        }
+
+        private static <T> T getIndexed(List<T> list, int index, String context) {
+            if (index < 0 || index >= list.size()) {
+                throw new IllegalArgumentException(
+                        "Index out of bounds in "
+                                + context
+                                + ": "
+                                + index
+                                + " (size "
+                                + list.size()
+                                + ")");
+            }
+            return list.get(index);
+        }
+
+        private String extractArrayBody(String fieldName) {
+            Matcher matcher =
+                    Pattern.compile("\\b" + Pattern.quote(fieldName) + "\\s*=(?!=)")
+                            .matcher(codeOnly);
+            if (!matcher.find()) {
+                throw new IllegalArgumentException("Could not find " + fieldName);
+            }
+            int open = codeOnly.indexOf('{', matcher.end());
+            int semi = codeOnly.indexOf(';', matcher.end());
+            if (open == -1 || (semi != -1 && semi < open)) {
+                throw new IllegalArgumentException("Malformed array " + fieldName);
+            }
+            return extractBracedBody(open);
+        }
+
+        private String extractBracedBody(int openBraceIndex) {
+            int depth = 0;
+            for (int i = openBraceIndex; i < codeOnly.length(); i++) {
+                char c = codeOnly.charAt(i);
+                if (c == '{') {
+                    depth++;
+                } else if (c == '}' && --depth == 0) {
+                    return withoutComments.substring(openBraceIndex + 1, i);
+                }
+            }
+            throw new IllegalArgumentException(
+                    "Unclosed brace starting at offset " + openBraceIndex);
+        }
+
+        private static int findClosingQuote(String src, int start) {
+            for (int i = start; i < src.length(); i++) {
+                char c = src.charAt(i);
+                if (c == '\\') {
+                    i++;
+                } else if (c == '"') {
+                    return i;
+                }
+            }
+            throw new IllegalArgumentException("Unterminated string literal at offset " + start);
+        }
+
+        private static String unescapeJavaString(String s) {
+            StringBuilder sb = new StringBuilder(s.length());
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == '\\' && i + 1 < s.length()) {
+                    char next = s.charAt(++i);
+                    switch (next) {
+                        case 'u':
+                            if (i + 4 < s.length()) {
+                                sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
+                                i += 4;
+                            } else {
+                                sb.append("\\u");
+                            }
+                            break;
+                        case '"':
+                        case '\\':
+                            sb.append(next);
+                            break;
+                        case 'n':
+                            sb.append('\n');
+                            break;
+                        case 'r':
+                            sb.append('\r');
+                            break;
+                        case 't':
+                            sb.append('\t');
+                            break;
+                        default:
+                            sb.append('\\').append(next);
+                            break;
+                    }
                 } else {
-                    // suspicious; skip this one. Misconfigured ICU?
-                    continue; // THIS IS TRUE FOR ALL ISO3-only languages
-                }
-            } else {
-                mLanguage2to3.put(language2, language3);
-            }
-            mLanguageName.put(language3, locale.getDisplayLanguage());
-
-            String region3 = locale.getISO3Country();
-            if (region3 != null && !region3.isEmpty()) {
-                mRegionName.put(region3, locale.getDisplayCountry());
-                String region2 = locale.getCountry();
-                if (!region3.equals(region2)) {
-                    mRegion2to3.put(region2, region3);
-                }
-
-                if (!mAssociatedRegions.containsEntry(language3, region3)) {
-                    mAssociatedRegions.put(language3, region3);
+                    sb.append(c);
                 }
             }
-
-            if (locale.getFallback() != null && !locale.getFallback().toString().isEmpty() &&
-                     !locale.toString().startsWith(locale.getFallback().toString())) {
-                System.out.println("Fallback for " + locale + " is " + locale.getFallback());
-            }
+            return sb.toString();
         }
     }
 
@@ -544,11 +1238,14 @@ public class LocaleTableGenerator {
             InputStream stream = LocaleTableGenerator.class.getResourceAsStream("/UNSD.csv");
             if (stream == null) {
                 System.err.println(
-                        "Visit https://unstats.un.org/unsd/methodology/m49/overview/ to see the full set of M49 codes,");
+                        "Visit https://unstats.un.org/unsd/methodology/m49/overview/ to see the"
+                                + " full set of M49 codes,");
                 System.err.println(
                         "and click the \"CSV\" button to download the data in CSV form.");
                 System.err.println(
-                        "Then save the .csv file at sdk-common/generate-locale-data/src/main/resources/UNSD.csv and rerun.");
+                        "Then save the .csv file at"
+                                + " sdk-common/generate-locale-data/src/main/resources/UNSD.csv and"
+                                + " rerun.");
                 System.exit(-1);
             }
 
@@ -567,7 +1264,11 @@ public class LocaleTableGenerator {
         for (String line : Splitter.on('\n').trimResults().omitEmptyStrings().split(fileContent)) {
             if (firstLine) {
                 assert line.equals(
-                        "Global Code;Global Name;Region Code;Region Name;Sub-region Code;Sub-region Name;Intermediate Region Code;Intermediate Region Name;Country or Area;M49 Code;ISO-alpha2 Code;ISO-alpha3 Code;Least Developed Countries (LDC);Land Locked Developing Countries (LLDC);Small Island Developing States (SIDS)");
+                        "Global Code;Global Name;Region Code;Region Name;Sub-region Code;Sub-region"
+                            + " Name;Intermediate Region Code;Intermediate Region Name;Country or"
+                            + " Area;M49 Code;ISO-alpha2 Code;ISO-alpha3 Code;Least Developed"
+                            + " Countries (LDC);Land Locked Developing Countries (LLDC);Small"
+                            + " Island Developing States (SIDS)");
                 firstLine = false;
                 continue;
             }
@@ -635,8 +1336,8 @@ public class LocaleTableGenerator {
             Files.asCharSink(tempFile, Charsets.UTF_8).write(code);
             System.out.println("Wrote updated locale data code fragment to " + tempFile);
 
-            if (UPDATE_REPO.getPath().length() > 0) {
-                File file = new File(UPDATE_REPO, "tools/base/sdk-common/src/main/java/com/android/ide/common/resources/LocaleManager.java");
+            if (mRepoRoot != null && mRepoRoot.getPath().length() > 0) {
+                File file = new File(mRepoRoot, LOCALE_MANAGER_REL_PATH);
                 if (!file.exists()) {
                     System.out.println("Did not find " + file + ": cannot update in place");
                     System.exit(-1);
@@ -651,9 +1352,9 @@ public class LocaleTableGenerator {
                 Files.asCharSink(file, Charsets.UTF_8).write(updated);
                 System.out.println("Updated " + file + " in place!");
             } else {
-                System.out.println("FYI: You can update the UPDATE_REPO property in " +
-                        LocaleTableGenerator.class.getSimpleName() +
-                        " to have the generator update LocaleManager in place!");
+                System.out.println(
+                        "FYI: Pass --repo-root <path> (or -Dlocale.generator.repoRoot=<path>) to"
+                                + " update LocaleManager.java in place.");
             }
 
         } catch (IOException ioe) {
@@ -669,62 +1370,140 @@ public class LocaleTableGenerator {
         generateLanguageTables(sb, level);
         generateRegionTables(sb, level);
         generateRegionMappingTables(sb, level);
+        generateScriptTables(sb, level);
+        generateScriptMappingTables(sb, level);
         generateAssertions(sb, level);
 
         if (DEBUG) {
             System.out.println("Number of languages=" + mLanguageName.size());
             System.out.println("Number of regions=" + mRegionName.size());
+            System.out.println("Number of scripts=" + mScriptName.size());
         }
 
         return sb.toString();
     }
 
+    private void generateScriptTables(StringBuilder sb, int level) {
+        indent(sb, level);
+        sb.append("private static final String[] ISO_15924_CODES = new String[] {\n");
+        int column = 0;
+        int tableIndent = level + 2;
+        indent(sb, tableIndent);
+        for (int i = 0, n = mScriptCodes.size(); i < n; i++) {
+            String code = mScriptCodes.get(i);
+            sb.append('"').append(code).append('"');
+            if (i < n - 1) {
+                sb.append(", ");
+            }
+            column++;
+            if (column == 8) {
+                column = 0;
+                sb.append("\n");
+                if (i < n - 1) {
+                    indent(sb, tableIndent);
+                }
+            }
+        }
+        sb.append("\n");
+        indent(sb, level);
+        sb.append("};\n\n");
+
+        indent(sb, level);
+        sb.append("private static final String[] ISO_15924_NAMES = new String[] {\n");
+        for (int i = 0, n = mScriptCodes.size(); i < n; i++) {
+            String code = mScriptCodes.get(i);
+            String name = mScriptName.get(code);
+            assert name != null : code;
+            indent(sb, tableIndent);
+            String literal = '"' + escape(name) + '"' + (i < n - 1 ? "," : "");
+            append(sb, literal, 40, false);
+            sb.append("// Code ").append(code).append("\n");
+        }
+        indent(sb, level);
+        sb.append("};\n\n");
+    }
+
+    private void generateScriptMappingTables(StringBuilder sb, int level) {
+        generatePerLanguageMappingTables(
+                sb,
+                level,
+                " scripts: ",
+                "SCRIPTS_",
+                "LANGUAGE_SCRIPTS",
+                "LANGUAGE_SCRIPT",
+                mScriptLists,
+                mScriptIndex);
+    }
+
     private void generateRegionMappingTables(StringBuilder sb, int level) {
+        generatePerLanguageMappingTables(
+                sb,
+                level,
+                ": ",
+                "REGIONS_",
+                "LANGUAGE_REGIONS",
+                "LANGUAGE_REGION",
+                mRegionLists,
+                mRegion3Index);
+    }
+
+    private void generatePerLanguageMappingTables(
+            StringBuilder sb,
+            int level,
+            String commentSeparator,
+            String fieldPrefix,
+            String multiTableName,
+            String singleTableName,
+            Map<String, List<String>> perLangItems,
+            Map<String, Integer> itemIndex) {
         for (String code : mLanguage3Codes) {
-            List<String> sorted = mRegionLists.get(code);
+            List<String> sorted = perLangItems.get(code);
             if (sorted != null && sorted.size() > 1) {
                 indent(sb, level);
-                sb.append("// Language ").append(code).append(": ")
-                        .append(Joiner.on(",").join(sorted)).append("\n");
+                sb.append("// Language ")
+                        .append(code)
+                        .append(commentSeparator)
+                        .append(Joiner.on(",").join(sorted))
+                        .append("\n");
 
                 indent(sb, level);
-                sb.append("private static final int[] ").append(getLanguageRegionFieldName(code))
+                sb.append("private static final int[] ")
+                        .append(getPerLanguageFieldName(fieldPrefix, code))
                         .append(" = new int[] { ");
                 boolean first = true;
-                for (String region : sorted) {
-                    Integer integer = mRegion3Index.get(region);
-                    assert integer != null : region;
+                for (String item : sorted) {
+                    Integer index = itemIndex.get(item);
+                    assert index != null : item;
                     if (first) {
                         first = false;
                     } else {
                         sb.append(",");
                     }
-                    sb.append(integer);
+                    sb.append(index);
                 }
                 sb.append(" };\n");
             }
         }
 
-        // Format preferred regions (multiple)
         sb.append("\n");
         indent(sb, level);
-        sb.append("private static final int[][] LANGUAGE_REGIONS = new int[][] {\n");
-        int column = 0;
+        sb.append("private static final int[][] ")
+                .append(multiTableName)
+                .append(" = new int[][] {\n");
         int tableIndent = level + 2;
         indent(sb, tableIndent);
         int lineBegin = sb.length();
         for (int i = 0, n = mLanguage3Codes.size(); i < n; i++) {
             String code = mLanguage3Codes.get(i);
-            List<String> sorted = mRegionLists.get(code);
+            List<String> sorted = perLangItems.get(code);
             if (sorted != null && sorted.size() > 1) {
-                sb.append(getLanguageRegionFieldName(code));
+                sb.append(getPerLanguageFieldName(fieldPrefix, code));
             } else {
                 sb.append("null");
             }
             if (i < n - 1) {
                 sb.append(", ");
             }
-            column++;
             if (sb.length() - lineBegin > 60) {
                 sb.append("\n");
                 lineBegin = sb.length();
@@ -735,21 +1514,18 @@ public class LocaleTableGenerator {
         }
         sb.append("\n");
         indent(sb, level);
-        sb.append("};\n");
+        sb.append("};\n\n");
 
-        sb.append("\n");
-
-        // Format preferred region (just one)
         indent(sb, level);
-        sb.append("private static final int[] LANGUAGE_REGION = new int[] {\n");
-        column = 0;
+        sb.append("private static final int[] ").append(singleTableName).append(" = new int[] {\n");
+        int column = 0;
         indent(sb, tableIndent);
         for (int i = 0, n = mLanguage3Codes.size(); i < n; i++) {
             String iso3 = mLanguage3Codes.get(i);
-            List<String> sorted = mRegionLists.get(iso3);
-            Integer index = -1;
+            List<String> sorted = perLangItems.get(iso3);
+            int index = -1;
             if (sorted != null && !sorted.isEmpty()) {
-                index = mRegion3Index.get(sorted.get(0));
+                index = itemIndex.get(sorted.get(0));
             }
             append(sb, String.valueOf(index), 3, true);
             if (i < n - 1) {
@@ -766,19 +1542,35 @@ public class LocaleTableGenerator {
         }
         sb.append("\n");
         indent(sb, level);
-        sb.append("};\n");
-        sb.append("\n");
+        sb.append("};\n\n");
     }
 
-    private static String getLanguageRegionFieldName(String languageCode) {
+    private static String getPerLanguageFieldName(String prefix, String languageCode) {
         assert languageCode.length() == 3 : languageCode;
-        return "REGIONS_" + languageCode.toUpperCase(Locale.US);
+        return prefix + languageCode.toUpperCase(Locale.US);
     }
 
     private String getDefaultRegionFor(String languageCode) {
+        return resolveDefaultRegion(
+                languageCode,
+                mAssociatedRegions.get(languageCode),
+                mSeededDefaultRegions,
+                mLanguage3to2,
+                mRegion2to3);
+    }
+
+    static String resolveDefaultRegion(
+            String languageCode,
+            Collection<String> regions,
+            Map<String, String> seededDefaultRegions,
+            Map<String, String> language3to2,
+            Map<String, String> region2to3) {
         assert languageCode.length() == 3 : languageCode;
 
-        Collection<String> regions = mAssociatedRegions.get(languageCode);
+        if (regions.isEmpty()) {
+            return null;
+        }
+
         String preferred = languageCode.toUpperCase(Locale.US);
         if (regions.contains(preferred)) {
             // Often the region and language code match when there's a close association
@@ -786,10 +1578,25 @@ public class LocaleTableGenerator {
             return preferred;
         }
 
-        if (!regions.isEmpty()) {
-            // Violated for example for gsw (Swiss German, with regions CHE, FRA, LIE)
-            if (regions.size() == 1) {
-                return regions.iterator().next();
+        // Violated for example for gsw (Swiss German, with regions CHE, FRA, LIE)
+        if (regions.size() == 1) {
+            return regions.iterator().next();
+        }
+
+        if (seededDefaultRegions.containsKey(languageCode)) {
+            // Preserve existing baseline defaults so --seed-existing leaves prior tables untouched
+            // and remains idempotent across repeat runs.
+            String seeded = seededDefaultRegions.get(languageCode);
+            return regions.contains(seeded) ? seeded : null;
+        }
+
+        String lookupCode = language3to2.getOrDefault(languageCode, languageCode);
+        String likelyCountry = ULocale.addLikelySubtags(new ULocale(lookupCode)).getCountry();
+        if (likelyCountry != null && !likelyCountry.isEmpty()) {
+            String likelyRegion3 =
+                    likelyCountry.length() == 2 ? region2to3.get(likelyCountry) : likelyCountry;
+            if (likelyRegion3 != null && regions.contains(likelyRegion3)) {
+                return likelyRegion3;
             }
         }
 
@@ -804,7 +1611,8 @@ public class LocaleTableGenerator {
 
         indent(sb, level);
         sb.append(
-                "// These maps should have been generated programmatically; look for accidental edits\n");
+                "// These maps should have been generated programmatically; look for accidental"
+                        + " edits\n");
         indent(sb, level);
         sb.append("//noinspection ConstantConditions\n");
         indent(sb, level);
@@ -854,7 +1662,28 @@ public class LocaleTableGenerator {
         indent(sb, level);
         sb.append("//noinspection ConstantConditions\n");
         indent(sb, level);
-        sb.append("assert LANGUAGE_REGIONS.length == ").append(mLanguage3Codes.size()).append(";\n");
+        sb.append("assert LANGUAGE_REGIONS.length == ")
+                .append(mLanguage3Codes.size())
+                .append(";\n");
+        sb.append("\n");
+        indent(sb, level);
+        sb.append("//noinspection ConstantConditions\n");
+        indent(sb, level);
+        sb.append("assert ISO_15924_CODES.length == ").append(mScriptCodes.size()).append(";\n");
+        indent(sb, level);
+        sb.append("//noinspection ConstantConditions\n");
+        indent(sb, level);
+        sb.append("assert ISO_15924_NAMES.length == ").append(mScriptCodes.size()).append(";\n");
+        indent(sb, level);
+        sb.append("//noinspection ConstantConditions\n");
+        indent(sb, level);
+        sb.append("assert LANGUAGE_SCRIPT.length == ").append(mLanguage3Codes.size()).append(";\n");
+        indent(sb, level);
+        sb.append("//noinspection ConstantConditions\n");
+        indent(sb, level);
+        sb.append("assert LANGUAGE_SCRIPTS.length == ")
+                .append(mLanguage3Codes.size())
+                .append(";\n");
 
         level--;
         indent(sb, level);

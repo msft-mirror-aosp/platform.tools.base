@@ -66,31 +66,80 @@ public final class LocaleQualifier extends ResourceQualifier {
         mFull = language;
     }
 
-    public LocaleQualifier(@Nullable String full, @NonNull String language,
-                           @Nullable String region, @Nullable String script) {
+    /**
+     * Constructs a {@link LocaleQualifier} from its components.
+     *
+     * <p>Note the parameter order {@code (full, language, region, script)}: {@code region} precedes
+     * {@code script} for historical API compatibility, whereas generated BCP 47 folder segments
+     * always follow RFC 5646 order ({@code b+<language>[+<Script>][+<Region>]}).
+     *
+     * <p>When {@code full} is non-{@code null}, all four arguments are stored as provided (used by
+     * parsers that have already normalized {@code full} and extracted its subtags). When {@code
+     * full} is {@code null}, component subtags are canonicalized ({@code language} lowercase,
+     * {@code script} Title Case, 2-letter {@code region} uppercase and 3-character {@code region}
+     * lowercase to match {@link #normalizeCase(String)}), {@link #FAKE_VALUE} or an empty string in
+     * {@code language} yields a fake qualifier, {@link #FAKE_VALUE} or empty strings in {@code
+     * region} or {@code script} are treated as absent, and {@code full} is synthesized in canonical
+     * BCP 47 or legacy {@code <lang>-r<REGION>} syntax.
+     */
+    public LocaleQualifier(
+            @Nullable String full,
+            @NonNull String language,
+            @Nullable String region,
+            @Nullable String script) {
         if (full == null) {
-            if (region != null && region.length() == 3 || script != null) {
+            if (!hasValidSubtag(language)) {
+                mFull = FAKE_VALUE;
+                mLanguage = FAKE_VALUE;
+                mRegion = null;
+                mScript = null;
+                return;
+            }
+            String normalizedLanguage = language.toLowerCase(Locale.US);
+            String normalizedRegion = hasValidSubtag(region) ? normalizeRegionSubtag(region) : null;
+            String normalizedScript = hasValidSubtag(script) ? normalizeScriptSubtag(script) : null;
+            if ((normalizedRegion != null && normalizedRegion.length() == 3)
+                    || normalizedScript != null) {
                 StringBuilder sb = new StringBuilder(BCP_47_PREFIX);
-                sb.append(language);
-                if (region != null) {
+                sb.append(normalizedLanguage);
+                if (normalizedScript != null) {
                     sb.append('+');
-                    sb.append(region);
+                    sb.append(normalizedScript);
                 }
-                if (script != null) {
+                if (normalizedRegion != null) {
                     sb.append('+');
-                    sb.append(script);
+                    sb.append(normalizedRegion);
                 }
                 full = sb.toString();
-            } else if (region != null) {
-                full = language + "-r" + region;
+            } else if (normalizedRegion != null) {
+                full = normalizedLanguage + "-r" + normalizedRegion;
             } else {
-                full = language;
+                full = normalizedLanguage;
             }
+            mFull = full;
+            mLanguage = normalizedLanguage;
+            mRegion = normalizedRegion;
+            mScript = normalizedScript;
+            return;
         }
         mFull = full;
         mLanguage = language;
         mRegion = region;
         mScript = script;
+    }
+
+    private static boolean hasValidSubtag(@Nullable String subtag) {
+        return subtag != null && !subtag.isEmpty() && !FAKE_VALUE.equals(subtag);
+    }
+
+    @NonNull
+    private static String normalizeRegionSubtag(@NonNull String region) {
+        return region.length() == 2 ? region.toUpperCase(Locale.US) : region.toLowerCase(Locale.US);
+    }
+
+    @NonNull
+    private static String normalizeScriptSubtag(@NonNull String script) {
+        return Character.toUpperCase(script.charAt(0)) + script.substring(1).toLowerCase(Locale.US);
     }
 
     public static boolean isRegionSegment(@NonNull String segment) {
@@ -396,8 +445,12 @@ public final class LocaleQualifier extends ResourceQualifier {
 
     @Override
     public int since() {
-        // This was added in Lollipop, but you can for example write b+en+US and aapt handles it
-        // compatibly so we don't want to normalize this in normalize() to append -v21 etc
+        // BCP 47 qualifiers (3-letter languages/regions) were added in API 21 and script-based
+        // resource matching in API 24, but simple BCP 47 forms (e.g., b+en+US) are handled
+        // compatibly by AAPT, so since() stays 1 to prevent FolderConfiguration.normalize() from
+        // automatically appending -v21. API 21 checks are enforced in Android Lint
+        // (LocaleFolderDetector), and API 21 / API 24 compatibility warnings (including script
+        // warnings) are shown in the New Resource dialogs.
         return 1;
     }
 
@@ -414,15 +467,15 @@ public final class LocaleQualifier extends ResourceQualifier {
     }
 
     public boolean hasLanguage() {
-        return mLanguage != null && !FAKE_VALUE.equals(mLanguage);
+        return hasValidSubtag(mLanguage);
     }
 
     public boolean hasRegion() {
-        return mRegion != null && !FAKE_VALUE.equals(mRegion);
+        return hasValidSubtag(mRegion);
     }
 
     public boolean hasScript() {
-        return mScript != null;
+        return hasValidSubtag(mScript);
     }
 
     @Override

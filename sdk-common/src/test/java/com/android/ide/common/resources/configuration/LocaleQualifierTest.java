@@ -22,8 +22,14 @@ import static com.android.ide.common.resources.configuration.LocaleQualifier.isN
 import static com.android.ide.common.resources.configuration.LocaleQualifier.normalizeCase;
 import static com.android.ide.common.resources.configuration.LocaleQualifier.parseBcp47;
 
+import com.android.ide.common.resources.LocaleManager;
+import com.android.resources.NightMode;
+import com.android.resources.ResourceFolderType;
+
 import junit.framework.TestCase;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 public class LocaleQualifierTest extends TestCase {
@@ -389,5 +395,213 @@ public class LocaleQualifierTest extends TestCase {
         assertFalse(lq.isMatchFor(getQualifier("ko")));
         assertFalse(getQualifier("fr").isMatchFor(lq));
         assertTrue(lq.isMatchFor(new LocaleQualifier()));
+    }
+
+    public void testHasScript() {
+        LocaleQualifier scripted = getQualifier("b+zh+Hant+HK");
+        assertNotNull(scripted);
+        assertTrue(scripted.hasScript());
+
+        LocaleQualifier unscripted = getQualifier("zh-rHK");
+        assertNotNull(unscripted);
+        assertFalse(unscripted.hasScript());
+
+        assertFalse(new LocaleQualifier(FAKE_VALUE).hasScript());
+        assertFalse(new LocaleQualifier("", "zh", null, FAKE_VALUE).hasScript());
+        assertFalse(new LocaleQualifier(null, "zh", null, FAKE_VALUE).hasScript());
+        assertFalse(new LocaleQualifier("", "zh", null, "").hasScript());
+        assertFalse(new LocaleQualifier("", "zh", "", null).hasRegion());
+        assertFalse(new LocaleQualifier("", "", null, null).hasLanguage());
+    }
+
+    public void testFourArgConstructorBcp47OrderingAndCanonicalization() {
+        assertFourArgRoundTrip("zh", "HK", "Hant", "b+zh+Hant+HK", "zh", "HK", "Hant");
+        assertFourArgRoundTrip("zh", "SG", "Hans", "b+zh+Hans+SG", "zh", "SG", "Hans");
+        assertFourArgRoundTrip("zh", null, "Hant", "b+zh+Hant", "zh", null, "Hant");
+        assertFourArgRoundTrip("zh", null, "Hans", "b+zh+Hans", "zh", null, "Hans");
+        assertFourArgRoundTrip("yue", "HK", "Hant", "b+yue+Hant+HK", "yue", "HK", "Hant");
+        assertFourArgRoundTrip("es", "419", null, "b+es+419", "es", "419", null);
+        assertFourArgRoundTrip("zh", "HK", null, "zh-rHK", "zh", "HK", null);
+        assertFourArgRoundTrip("yue", "HK", null, "yue-rHK", "yue", "HK", null);
+        assertFourArgRoundTrip("cmn", "CN", null, "cmn-rCN", "cmn", "CN", null);
+        assertFourArgRoundTrip("nan", "TW", null, "nan-rTW", "nan", "TW", null);
+    }
+
+    public void testFourArgConstructorNonCanonicalCasingAndFakeValues() {
+        // Non-canonical casing must normalize both mFull and component getters
+        assertFourArgRoundTrip("ZH", "hk", "hant", "b+zh+Hant+HK", "zh", "HK", "Hant");
+        assertFourArgRoundTrip("YUE", "hk", "HANT", "b+yue+Hant+HK", "yue", "HK", "Hant");
+        assertFourArgRoundTrip("ZH", "sg", "hAnS", "b+zh+Hans+SG", "zh", "SG", "Hans");
+        assertFourArgRoundTrip("ZH", "hk", null, "zh-rHK", "zh", "HK", null);
+
+        // FAKE_VALUE ("__") in script or region must be treated as absent (never b+zh+__ or zh-r__)
+        LocaleQualifier fakeScript = new LocaleQualifier(null, "zh", null, FAKE_VALUE);
+        assertEquals("zh", fakeScript.getFolderSegment());
+        assertEquals("zh", fakeScript.getLanguage());
+        assertNull(fakeScript.getRegion());
+        assertNull(fakeScript.getScript());
+        assertFalse(fakeScript.hasScript());
+        assertFalse(fakeScript.hasRegion());
+        assertEquals(fakeScript, getQualifier(fakeScript.getFolderSegment()));
+
+        LocaleQualifier fakeRegion = new LocaleQualifier(null, "zh", FAKE_VALUE, null);
+        assertEquals("zh", fakeRegion.getFolderSegment());
+        assertNull(fakeRegion.getRegion());
+        assertFalse(fakeRegion.hasRegion());
+        assertEquals(fakeRegion, getQualifier(fakeRegion.getFolderSegment()));
+
+        LocaleQualifier fakeRegionWithScript = new LocaleQualifier(null, "zh", FAKE_VALUE, "Hant");
+        assertEquals("b+zh+Hant", fakeRegionWithScript.getFolderSegment());
+        assertNull(fakeRegionWithScript.getRegion());
+        assertEquals("Hant", fakeRegionWithScript.getScript());
+        assertTrue(fakeRegionWithScript.hasScript());
+        assertFalse(fakeRegionWithScript.hasRegion());
+        assertEquals(fakeRegionWithScript, getQualifier(fakeRegionWithScript.getFolderSegment()));
+
+        // 3-character alphabetic regions align with BCP 47 normalizeCase() (lowercase) while
+        // remaining compatible with LocaleManager.getRegionName()
+        assertFourArgRoundTrip("nl", "ABW", null, "b+nl+abw", "nl", "abw", null);
+        assertFourArgRoundTrip("nl", "abw", null, "b+nl+abw", "nl", "abw", null);
+        assertFourArgRoundTrip("en", "USA", "Latn", "b+en+Latn+usa", "en", "usa", "Latn");
+        LocaleQualifier threeLetterRegion = new LocaleQualifier(null, "nl", "ABW", null);
+        LocaleQualifier parsedThreeLetter = getQualifier(threeLetterRegion.getFolderSegment());
+        assertNotNull(parsedThreeLetter);
+        assertEquals("Aruba", LocaleManager.getRegionName(threeLetterRegion.getRegion()));
+        assertEquals("Aruba", LocaleManager.getRegionName(parsedThreeLetter.getRegion()));
+        assertTrue(threeLetterRegion.isMatchFor(parsedThreeLetter));
+        assertTrue(parsedThreeLetter.isMatchFor(threeLetterRegion));
+
+        // FAKE_VALUE or empty string in language slot (including non-interned strings or with
+        // non-null script/region) must always yield a fake, invalid qualifier with null
+        // region/script.
+        for (LocaleQualifier fakeLang :
+                new LocaleQualifier[] {
+                    new LocaleQualifier(null, new String(FAKE_VALUE), FAKE_VALUE, FAKE_VALUE),
+                    new LocaleQualifier(null, FAKE_VALUE, null, "Hant"),
+                    new LocaleQualifier(null, FAKE_VALUE, "HK", null),
+                    new LocaleQualifier(null, FAKE_VALUE, "HK", "Hant"),
+                    new LocaleQualifier(null, "", null, null),
+                    new LocaleQualifier(null, "", "US", null),
+                    new LocaleQualifier(null, "", null, "Hant"),
+                    new LocaleQualifier(null, "", "HK", "Hant"),
+                }) {
+            assertTrue(fakeLang.hasFakeValue());
+            assertFalse(fakeLang.isValid());
+            assertFalse(fakeLang.hasLanguage());
+            assertFalse(fakeLang.hasRegion());
+            assertFalse(fakeLang.hasScript());
+            assertNull(fakeLang.getRegion());
+            assertNull(fakeLang.getScript());
+            assertEquals(FAKE_VALUE, fakeLang.getFolderSegment());
+        }
+    }
+
+    public void testFolderConfigurationWithScriptedBcp47AndMultiQualifiers() {
+        FolderConfiguration multi =
+                FolderConfiguration.getConfigForFolder("values-b+zh+Hant+HK-night-v24");
+        assertNotNull(multi);
+        LocaleQualifier locale = multi.getLocaleQualifier();
+        assertNotNull(locale);
+        assertEquals("b+zh+Hant+HK", locale.getFolderSegment());
+        assertEquals("zh", locale.getLanguage());
+        assertEquals("Hant", locale.getScript());
+        assertEquals("HK", locale.getRegion());
+        assertEquals(NightMode.NIGHT, multi.getNightModeQualifier().getValue());
+        assertEquals(24, multi.getVersionQualifier().getVersion());
+        assertEquals(
+                "values-b+zh+Hant+HK-night-v24", multi.getFolderName(ResourceFolderType.VALUES));
+
+        // since() == 1 ensures FolderConfiguration.normalize() does not auto-append -v21
+        FolderConfiguration scripted =
+                FolderConfiguration.getConfigForFolder("values-b+zh+Hant+HK");
+        assertNotNull(scripted);
+        assertEquals(1, scripted.getLocaleQualifier().since());
+        scripted.normalizeByAddingImpliedVersionQualifier();
+        assertEquals("values-b+zh+Hant+HK", scripted.getFolderName(ResourceFolderType.VALUES));
+
+        // 3-letter ISO 639-3 folders round-trip cleanly through FolderConfiguration
+        for (String folder :
+                new String[] {
+                    "values-b+zh+Hant",
+                    "values-b+zh+Hans",
+                    "values-b+zh+Hans+SG",
+                    "values-b+yue+Hant+HK",
+                    "values-yue-rHK",
+                    "values-cmn-rCN",
+                    "values-nan-rTW",
+                }) {
+            FolderConfiguration fc = FolderConfiguration.getConfigForFolder(folder);
+            assertNotNull("Expected valid FolderConfiguration for " + folder, fc);
+            assertEquals(folder, fc.getFolderName(ResourceFolderType.VALUES));
+        }
+    }
+
+    public void testExhaustiveLocaleManagerRoundTrip() {
+        int combinationsTested = 0;
+        for (String language : LocaleManager.getLanguageCodes(true)) {
+            List<String> scripts = new ArrayList<>();
+            scripts.add(null);
+            scripts.addAll(LocaleManager.getRelevantScripts(language));
+
+            List<String> regions = new ArrayList<>();
+            regions.add(null);
+            regions.addAll(LocaleManager.getRelevantRegions(language));
+
+            for (String script : scripts) {
+                for (String region : regions) {
+                    LocaleQualifier qualifier = new LocaleQualifier(null, language, region, script);
+                    String segment = qualifier.getFolderSegment();
+                    assertTrue("Not normalized case: " + segment, isNormalizedCase(segment));
+
+                    LocaleQualifier parsed = getQualifier(segment);
+                    assertNotNull("getQualifier returned null for " + segment, parsed);
+                    assertEquals("Round-trip equality failed for " + segment, qualifier, parsed);
+                    assertEquals(
+                            "Round-trip hashCode failed for " + segment,
+                            qualifier.hashCode(),
+                            parsed.hashCode());
+                    assertEquals(segment, qualifier.getLanguage(), parsed.getLanguage());
+                    assertEquals(segment, qualifier.getScript(), parsed.getScript());
+                    assertEquals(segment, qualifier.getRegion(), parsed.getRegion());
+                    assertEquals(segment, qualifier.hasLanguage(), parsed.hasLanguage());
+                    assertEquals(segment, qualifier.hasScript(), parsed.hasScript());
+                    assertEquals(segment, qualifier.hasRegion(), parsed.hasRegion());
+                    combinationsTested++;
+                }
+            }
+        }
+        assertTrue(
+                "Expected > 1000 round-trip combinations, tested " + combinationsTested,
+                combinationsTested > 1000);
+    }
+
+    private static void assertFourArgRoundTrip(
+            String inputLanguage,
+            String inputRegion,
+            String inputScript,
+            String expectedSegment,
+            String expectedLanguage,
+            String expectedRegion,
+            String expectedScript) {
+        LocaleQualifier qualifier =
+                new LocaleQualifier(null, inputLanguage, inputRegion, inputScript);
+        assertEquals(expectedSegment, qualifier.getFolderSegment());
+        assertEquals(expectedSegment, qualifier.getValue());
+        assertEquals(expectedLanguage, qualifier.getLanguage());
+        assertEquals(expectedRegion, qualifier.getRegion());
+        assertEquals(expectedScript, qualifier.getScript());
+        assertEquals(expectedScript != null, qualifier.hasScript());
+        assertEquals(expectedRegion != null, qualifier.hasRegion());
+        assertTrue(
+                "Expected normalized case for " + expectedSegment,
+                isNormalizedCase(expectedSegment));
+
+        LocaleQualifier parsed = getQualifier(qualifier.getFolderSegment());
+        assertNotNull("Expected getQualifier to parse " + expectedSegment, parsed);
+        assertEquals(qualifier, parsed);
+        assertEquals(qualifier.hashCode(), parsed.hashCode());
+        assertEquals(qualifier.getLanguage(), parsed.getLanguage());
+        assertEquals(qualifier.getRegion(), parsed.getRegion());
+        assertEquals(qualifier.getScript(), parsed.getScript());
     }
 }
