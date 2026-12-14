@@ -18,9 +18,9 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.utils.XmlUtils
 
 /** Scrollable axis(es) along which a container intentionally allows content to extend beyond its viewport. */
@@ -274,7 +274,7 @@ object BoundsCheck : ComponentTreeCheck {
     return buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.BOUNDS,
+      errorType = UiCheckErrorType.BOUNDS,
       message = "${node.nameWithId()} is partially hidden in layout",
       description =
         "$escapedViewName is partially hidden in layout because it is not contained within the bounds of its parent in a preview configuration.<br/>" +

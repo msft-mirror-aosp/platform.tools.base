@@ -19,10 +19,10 @@ package com.android.tools.uicheck.config
 import com.android.tools.render.common.InvalidResourceScreenshot
 import com.android.tools.render.common.PreviewScreenshot
 import com.android.tools.render.compose.ComposeScreenshot
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import com.android.tools.uicheck.config.UiCheckPreset.DEFAULT
 import com.android.tools.uicheck.config.UiCheckPreset.FULL
 import com.android.tools.uicheck.config.UiCheckPreset.NONE
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

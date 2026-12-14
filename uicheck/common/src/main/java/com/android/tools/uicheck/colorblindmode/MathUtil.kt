@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.colorblindmode
+package com.android.tools.uicheck.colorblindmode
 
 import kotlin.math.roundToInt
 

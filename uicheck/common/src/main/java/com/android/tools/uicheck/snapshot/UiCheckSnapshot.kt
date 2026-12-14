@@ -16,7 +16,7 @@
 
 package com.android.tools.uicheck.snapshot
 
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import kotlin.math.max
 import kotlin.math.min
 
@@ -63,7 +63,7 @@ data class UiCheckSourceLocation(
 /**
  * A finding from a Visual Lint or accessibility check.
  *
- * @property errorType The [VisualLintErrorType] category of the check that produced this finding.
+ * @property errorType The [UiCheckErrorType] category of the check that produced this finding.
  * @property message Short human-readable summary of the issue.
  * @property description Detailed explanation or recommendation for resolving the issue, which may contain HTML formatting, or `null` if
  *   omitted.
@@ -72,7 +72,7 @@ data class UiCheckSourceLocation(
  * @property viewClassName Simple class or Composable name of the UI component associated with this finding, or `null` if unknown.
  */
 data class UiCheckIssue(
-  val errorType: VisualLintErrorType,
+  val errorType: UiCheckErrorType,
   val message: String,
   val description: String? = null,
   val sourceLocation: UiCheckSourceLocation? = null,

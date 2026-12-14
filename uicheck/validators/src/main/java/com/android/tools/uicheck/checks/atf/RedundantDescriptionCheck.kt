@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.childViewportClip
@@ -28,7 +29,6 @@ import com.android.tools.uicheck.checks.isImageOrIconComponent
 import com.android.tools.uicheck.checks.isViewNode
 import com.android.tools.uicheck.checks.isVisible
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Iterative pre-order traversal frame carrying the active viewport clip and enclosing clickable Compose control. */
 private data class TraversalNode(
@@ -183,7 +183,7 @@ internal object RedundantDescriptionCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Item labelled with type or state",
       description = learnMore(plainDescription, HELP_URL),
     )

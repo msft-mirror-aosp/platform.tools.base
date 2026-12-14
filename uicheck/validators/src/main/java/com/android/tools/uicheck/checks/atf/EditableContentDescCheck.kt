@@ -17,13 +17,13 @@
 package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.VIEW_EDIT_TEXT_ACCESSIBILITY_CLASS_NAMES
 import com.android.tools.uicheck.checks.isViewNode
 import com.android.tools.uicheck.checks.visibleNodes
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /**
  * Finds editable text fields with a `contentDescription`, which screen readers announce instead of the entered text, mirroring ATF's
@@ -126,7 +126,7 @@ internal object EditableContentDescCheck : ComponentTreeCheck {
     return buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Editable text view with contentDescription",
       description =
         learnMore(

@@ -18,9 +18,9 @@ package com.android.tools.visuallint.analyzers
 import android.widget.Button
 import android.widget.TextView
 import com.android.ide.common.rendering.api.ViewInfo
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.visuallint.VisualLintAnalyzer
 import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.tools.visuallint.VisualLintRenderResult
 import com.android.utils.HtmlBuilder
 import java.awt.Rectangle
@@ -35,8 +35,8 @@ object SystemUiAnalyzer : VisualLintAnalyzer() {
   private const val DISPLAY_CUTOUT_CLASS = "com.android.layoutlib.bridge.bars.DisplayCutout"
   private const val EDGE_TO_EDGE_LINK = "https://developer.android.com/design/ui/mobile/guides/layout-and-content/edge-to-edge"
 
-  override val type: VisualLintErrorType
-    get() = VisualLintErrorType.SYSTEM_UI
+  override val type: UiCheckErrorType
+    get() = UiCheckErrorType.SYSTEM_UI
 
   override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
     val issues = mutableListOf<VisualLintIssueContent>()

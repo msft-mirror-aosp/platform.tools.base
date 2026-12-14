@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
-import com.android.tools.visuallint.VisualLintErrorType
 import java.awt.image.BufferedImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,7 +54,7 @@ class BoundsCheckTest {
     val issues = BoundsCheck.check(context(parent))
 
     assertEquals(4, issues.size)
-    assertEquals(VisualLintErrorType.BOUNDS, issues[0].errorType)
+    assertEquals(UiCheckErrorType.BOUNDS, issues[0].errorType)
     assertEquals(msg("Text"), issues[0].message)
     assertEquals(UiCheckBounds(900, 100, 1200, 150), issues[0].viewBounds)
   }
@@ -125,7 +125,7 @@ class BoundsCheckTest {
     val root = item("android.widget.AbsoluteLayout", 0, 0, 1080, 2340, item("android.widget.AbsoluteLayout", 0, 262, 1080, 1050, img))
     val issue = BoundsCheck.check(context(root)).single()
 
-    assertEquals(VisualLintErrorType.BOUNDS, issue.errorType)
+    assertEquals(UiCheckErrorType.BOUNDS, issue.errorType)
     assertEquals(msg("AppCompatImageView"), issue.message)
   }
 

@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Finds bottom app bars on screens that aren't compact, where Material Design recommends other navigation. */
 object BottomAppBarCheck : ComponentTreeCheck {
@@ -44,7 +44,7 @@ object BottomAppBarCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.BOTTOM_APP_BAR,
+      errorType = UiCheckErrorType.BOTTOM_APP_BAR,
       message = "Bottom app bars are only recommended for compact screens",
       description =
         "Bottom app bars are only recommended for compact screens, which affects a preview configuration.<br/>" +

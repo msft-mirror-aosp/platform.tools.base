@@ -18,7 +18,7 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ class OverlapCheckTest {
     val exactHalfBox = node("Box", bounds(0, 0, 400, 100), children = listOf(label, node("Card", bounds(0, 0, 100, 40))))
     val issue = OverlapCheck.check(context(exactHalfBox)).single()
 
-    assertEquals(VisualLintErrorType.OVERLAP, issue.errorType)
+    assertEquals(UiCheckErrorType.OVERLAP, issue.errorType)
     assertEquals("Text is covered by Card", issue.message)
 
     val underHalfBox = node("Box", bounds(0, 0, 400, 100), children = listOf(label, node("Card", bounds(0, 0, 99, 40))))

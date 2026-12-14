@@ -16,7 +16,7 @@
 
 package com.android.tools.uicheck.checks
 
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,7 +30,7 @@ class BottomNavCheckTest {
     val nav = node("NavigationBar", bounds(0, 1000, 1920, 1120))
     val issue = BottomNavCheck.check(context(nav, screenWidthPx = 1920, screenHeightPx = 1200, densityDpi = 240)).single()
 
-    assertEquals(VisualLintErrorType.BOTTOM_NAV, issue.errorType)
+    assertEquals(UiCheckErrorType.BOTTOM_NAV, issue.errorType)
     assertEquals("Bottom navigation bar is not recommended for breakpoints over 600dp", issue.message)
   }
 

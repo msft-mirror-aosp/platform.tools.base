@@ -16,7 +16,7 @@
 
 package com.android.tools.uicheck.checks
 
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,7 +42,7 @@ class TextFieldSizeCheckTest {
       )
     val issue = TextFieldSizeCheck.check(context(field, densityDpi = 240)).single()
 
-    assertEquals(VisualLintErrorType.TEXT_FIELD_SIZE, issue.errorType)
+    assertEquals(UiCheckErrorType.TEXT_FIELD_SIZE, issue.errorType)
     assertEquals("The text field OutlinedTextField is too wide", issue.message)
   }
 

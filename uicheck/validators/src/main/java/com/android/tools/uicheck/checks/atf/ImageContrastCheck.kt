@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.VIEW_BUTTON_NAMES
@@ -26,7 +27,6 @@ import com.android.tools.uicheck.checks.isImageOrIconComponent
 import com.android.tools.uicheck.checks.isViewNode
 import com.android.tools.uicheck.checks.simpleComponentName
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /**
  * Finds images and icons whose rendered contrast with their background is below 3:1, mirroring ATF's `ImageContrastCheck`. Disabled
@@ -79,7 +79,7 @@ internal object ImageContrastCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Insufficient image color contrast ratio",
       description =
         learnMore(

@@ -23,10 +23,10 @@ import com.android.tools.idea.validator.ValidatorData
 import com.android.tools.idea.validator.ValidatorHierarchy
 import com.android.tools.idea.validator.ValidatorResult
 import com.android.tools.idea.validator.ValidatorUtil
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.visuallint.VisualLintAnalyzer
 import com.android.tools.visuallint.VisualLintAnalyzer.VisualLintIssueContent
 import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.tools.visuallint.VisualLintRenderResult
 import com.android.utils.HtmlBuilder
 import com.android.utils.XmlUtils
@@ -34,8 +34,8 @@ import java.util.EnumSet
 
 /** [VisualLintAnalyzer] for issues coming from the Accessibility Testing Framework. */
 object AtfAnalyzer : VisualLintAnalyzer() {
-  override val type: VisualLintErrorType
-    get() = VisualLintErrorType.ATF
+  override val type: UiCheckErrorType
+    get() = UiCheckErrorType.ATF
 
   init {
     // Enable retrieving text character locations from TextView to improve the

@@ -18,10 +18,10 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,7 +69,7 @@ class SpeakableTextPresentCheckTest {
   fun reportsClickableItemWithoutLabel() {
     val issue = check(clickable("IconButton", bounds(100, 100, 300, 300))).single()
 
-    assertEquals(VisualLintErrorType.ATF, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF, issue.errorType)
     assertEquals("No speakable text present", issue.message)
     assertEquals(
       "This item may not have a label readable by screen readers.<br><br>Learn more at " +

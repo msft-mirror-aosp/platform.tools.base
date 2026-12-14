@@ -26,10 +26,10 @@ import com.android.tools.uicheck.checks.atf.RedundantDescriptionCheck
 import com.android.tools.uicheck.checks.atf.SpeakableTextPresentCheck
 import com.android.tools.uicheck.checks.atf.TextContrastCheck
 import com.android.tools.uicheck.checks.atf.TouchTargetSizeCheck
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import java.awt.image.BufferedImage
 import java.util.Locale
 

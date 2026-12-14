@@ -17,7 +17,7 @@
 package com.android.tools.uicheck.config
 
 import com.android.tools.render.common.PreviewScreenshot
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 
 /** A preview configuration to render, its [label] in reports, and the color-blind modes to simulate on its rendered image. */
 data class PlannedPreview(

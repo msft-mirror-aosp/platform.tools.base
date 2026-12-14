@@ -16,7 +16,7 @@
 
 package com.android.tools.uicheck.checks
 
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,7 +29,7 @@ class ButtonSizeCheckTest {
     // 600px at 240dpi is 400dp.
     val issue = ButtonSizeCheck.check(context(node("Button", bounds(20, 40, 620, 120)), densityDpi = 240)).single()
 
-    assertEquals(VisualLintErrorType.BUTTON_SIZE, issue.errorType)
+    assertEquals(UiCheckErrorType.BUTTON_SIZE, issue.errorType)
     assertEquals("The button Button is too wide", issue.message)
   }
 

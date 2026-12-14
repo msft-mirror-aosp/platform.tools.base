@@ -16,7 +16,7 @@
 
 package com.android.tools.uicheck.checks
 
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,7 +31,7 @@ class BottomAppBarCheckTest {
     // 1920x1200px at 240dpi is 1280x800dp.
     val issue = BottomAppBarCheck.check(context(bottomAppBar, screenWidthPx = 1920, screenHeightPx = 1200, densityDpi = 240)).single()
 
-    assertEquals(VisualLintErrorType.BOTTOM_APP_BAR, issue.errorType)
+    assertEquals(UiCheckErrorType.BOTTOM_APP_BAR, issue.errorType)
     assertEquals("Bottom app bars are only recommended for compact screens", issue.message)
   }
 
@@ -43,7 +43,7 @@ class BottomAppBarCheckTest {
     val root = node("FrameLayout", bounds(0, 0, 1920, 1200), children = listOf(xmlBar, customView))
 
     val issue = BottomAppBarCheck.check(context(root, screenWidthPx = 1920, screenHeightPx = 1200, densityDpi = 240)).single()
-    assertEquals(VisualLintErrorType.BOTTOM_APP_BAR, issue.errorType)
+    assertEquals(UiCheckErrorType.BOTTOM_APP_BAR, issue.errorType)
   }
 
   /** Verifies that compact-width phones and wide-but-short landscape phones (<= 360dp tall) are ignored. */
@@ -64,6 +64,6 @@ class BottomAppBarCheckTest {
       node("HorizontalPager", bounds(0, 0, 1920, 1200), semantics = mapOf("scrollAxis" to "horizontal"), children = listOf(bottomAppBar))
     val issue = BottomAppBarCheck.check(context(pager, screenWidthPx = 1920, screenHeightPx = 1200, densityDpi = 240)).single()
 
-    assertEquals(VisualLintErrorType.BOTTOM_APP_BAR, issue.errorType)
+    assertEquals(UiCheckErrorType.BOTTOM_APP_BAR, issue.errorType)
   }
 }

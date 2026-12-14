@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.checks.atf.solidImage
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import java.io.File
 import javax.imageio.ImageIO
 import org.junit.Assert.assertEquals

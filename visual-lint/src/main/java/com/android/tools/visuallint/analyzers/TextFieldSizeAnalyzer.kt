@@ -17,9 +17,9 @@ package com.android.tools.visuallint.analyzers
 
 import android.widget.EditText
 import com.android.ide.common.rendering.api.ViewInfo
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.visuallint.VisualLintAnalyzer
 import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.tools.visuallint.VisualLintRenderResult
 import com.android.utils.HtmlBuilder
 
@@ -27,8 +27,8 @@ private const val TEXT_FIELD_MAX_DP_WIDTH = 488
 
 /** [VisualLintAnalyzer] for issues where a text field is wider than the recommended 488dp. */
 object TextFieldSizeAnalyzer : VisualLintAnalyzer() {
-  override val type: VisualLintErrorType
-    get() = VisualLintErrorType.TEXT_FIELD_SIZE
+  override val type: UiCheckErrorType
+    get() = UiCheckErrorType.TEXT_FIELD_SIZE
 
   override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
     val issues = mutableListOf<VisualLintIssueContent>()

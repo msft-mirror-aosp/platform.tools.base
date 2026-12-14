@@ -19,9 +19,9 @@ package com.android.tools.uicheck.checks
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
 import com.android.tools.uicheck.ProjectSourceFile
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,7 +80,7 @@ class SystemUiCheckTest {
       )
     val issue = SystemUiCheck.check(ctx).single()
 
-    assertEquals(VisualLintErrorType.SYSTEM_UI, issue.errorType)
+    assertEquals(UiCheckErrorType.SYSTEM_UI, issue.errorType)
     assertEquals("Button is covered by System UI", issue.message)
     assertEquals(UiCheckBounds(320, 4, 600, 80), issue.viewBounds)
     assertEquals("Button", issue.viewClassName)

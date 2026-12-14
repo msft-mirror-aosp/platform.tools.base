@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentTreeNode
 import com.android.tools.uicheck.ProjectSourceFile
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.SourceLocations
 import com.android.tools.uicheck.checks.UserCodeFilter
@@ -25,8 +26,7 @@ import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
 import com.android.tools.uicheck.checks.sourceLoc
-import com.android.tools.visuallint.VisualLintErrorType
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import java.awt.image.BufferedImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -74,7 +74,7 @@ class ColorBlindContrastCheckTest {
   /** Returns the source lines of the `ATF_COLORBLIND` findings for [mode] on [ctx]. */
   private fun colorBlindLines(mode: ColorBlindMode, ctx: CheckContext): List<Int?> =
     ColorBlindContrastCheck(mode).check(ctx).map {
-      assertEquals(VisualLintErrorType.ATF_COLORBLIND, it.errorType)
+      assertEquals(UiCheckErrorType.ATF_COLORBLIND, it.errorType)
       it.sourceLocation?.lineNumber
     }
 
@@ -92,7 +92,7 @@ class ColorBlindContrastCheckTest {
     assertTrue(TextContrastCheck.check(ctx).isEmpty())
     assertTrue(ColorBlindContrastCheck(ColorBlindMode.NONE).check(ctx).isEmpty())
     val issue = ColorBlindContrastCheck(ColorBlindMode.TRITANOPES).check(ctx).single()
-    assertEquals(VisualLintErrorType.ATF_COLORBLIND, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF_COLORBLIND, issue.errorType)
     assertEquals("Insufficient color contrast for color blind users", issue.message)
     assertEquals("Text", issue.viewClassName)
     assertEquals(14, issue.sourceLocation?.lineNumber)
@@ -110,7 +110,7 @@ class ColorBlindContrastCheckTest {
 
     assertTrue(ImageContrastCheck.check(ctx).isEmpty())
     val issue = ColorBlindContrastCheck(ColorBlindMode.PROTANOPES).check(ctx).single()
-    assertEquals(VisualLintErrorType.ATF_COLORBLIND, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF_COLORBLIND, issue.errorType)
     assertEquals("Box", issue.viewClassName)
     assertEquals(20, issue.sourceLocation?.lineNumber)
     assertTrue(issue.description!!, issue.description!!.contains("image's contrast ratio"))
@@ -126,7 +126,7 @@ class ColorBlindContrastCheckTest {
         semantics = mapOf("accessibilityClassName" to "android.widget.TextView", "text" to "Alert"),
       )
     val issue = ColorBlindContrastCheck(ColorBlindMode.TRITANOPES).check(contrastCtx(textView, renderedImage = tritanImage())).single()
-    assertEquals(VisualLintErrorType.ATF_COLORBLIND, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF_COLORBLIND, issue.errorType)
     assertEquals("TextView", issue.viewClassName)
   }
 

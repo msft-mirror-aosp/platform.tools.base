@@ -17,9 +17,9 @@ package com.android.tools.visuallint.analyzers
 
 import android.widget.ScrollView
 import com.android.ide.common.rendering.api.ViewInfo
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.visuallint.VisualLintAnalyzer
 import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.tools.visuallint.VisualLintRenderResult
 import com.android.utils.HtmlBuilder
 
@@ -34,8 +34,8 @@ private val scrollViewInterfaces =
 
 /** [VisualLintAnalyzer] for issues where a child view is not fully contained within the bounds of its parent. */
 object BoundsAnalyzer : VisualLintAnalyzer() {
-  override val type: VisualLintErrorType
-    get() = VisualLintErrorType.BOUNDS
+  override val type: UiCheckErrorType
+    get() = UiCheckErrorType.BOUNDS
 
   override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
     val issues = mutableListOf<VisualLintIssueContent>()

@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.VIEW_SWITCH_NAMES
@@ -33,7 +34,6 @@ import com.android.tools.uicheck.checks.isViewTextOrButton
 import com.android.tools.uicheck.checks.isVisible
 import com.android.tools.uicheck.checks.simpleComponentName
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Dedup key for Compose text contrast checks sharing visible bounds and WCAG threshold. */
 private data class ComposeContrastKey(val bounds: ComponentBounds, val requiredRatio: Double)
@@ -308,7 +308,7 @@ internal object TextContrastCheck : ComponentTreeCheck {
     return buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Insufficient text color contrast ratio",
       description =
         learnMore(

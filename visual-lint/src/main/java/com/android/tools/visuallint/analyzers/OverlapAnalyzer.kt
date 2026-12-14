@@ -21,9 +21,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
 import com.android.ide.common.rendering.api.ViewInfo
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.visuallint.VisualLintAnalyzer
 import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.tools.visuallint.VisualLintRenderResult
 import com.android.utils.HtmlBuilder
 import java.awt.Rectangle
@@ -39,8 +39,8 @@ private const val OVERLAP_RATIO_THRESHOLD = 0.5
  * to be wrongly covered by another view.
  */
 object OverlapAnalyzer : VisualLintAnalyzer() {
-  override val type: VisualLintErrorType
-    get() = VisualLintErrorType.OVERLAP
+  override val type: UiCheckErrorType
+    get() = UiCheckErrorType.OVERLAP
 
   override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
     val issues = mutableListOf<VisualLintIssueContent>()

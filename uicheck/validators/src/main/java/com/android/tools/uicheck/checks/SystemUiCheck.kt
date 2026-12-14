@@ -18,9 +18,9 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.utils.XmlUtils
 
 /**
@@ -184,7 +184,7 @@ object SystemUiCheck : ComponentTreeCheck {
     return buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.SYSTEM_UI,
+      errorType = UiCheckErrorType.SYSTEM_UI,
       message = "$viewName is covered by System UI",
       description =
         "Content of $viewHtml is partially covered by System UI in a preview configuration.<br/>" +

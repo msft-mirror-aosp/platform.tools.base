@@ -17,10 +17,10 @@
 package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,7 +59,7 @@ class ImageContrastCheckTest {
   fun reportsLowContrastIcon() {
     val issue = checkTarget(icon).single()
 
-    assertEquals(VisualLintErrorType.ATF, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF, issue.errorType)
     assertEquals("Insufficient image color contrast ratio", issue.message)
     assertTrue(issue.description!!, issue.description!!.contains("Consider using a contrast ratio greater than 3.00."))
   }

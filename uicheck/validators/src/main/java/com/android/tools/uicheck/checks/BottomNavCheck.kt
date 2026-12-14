@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Finds bottom navigation bars wider than 600dp, where Material Design recommends a navigation rail or drawer instead. */
 object BottomNavCheck : ComponentTreeCheck {
@@ -42,7 +42,7 @@ object BottomNavCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.BOTTOM_NAV,
+      errorType = UiCheckErrorType.BOTTOM_NAV,
       message = "Bottom navigation bar is not recommended for breakpoints over 600dp",
       description =
         "Bottom navigation bar is not recommended for breakpoints >= 600dp, which affects a preview configuration.<br/>" +

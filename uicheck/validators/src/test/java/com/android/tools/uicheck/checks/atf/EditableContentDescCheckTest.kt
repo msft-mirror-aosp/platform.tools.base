@@ -16,10 +16,10 @@
 
 package com.android.tools.uicheck.checks.atf
 
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,7 +54,7 @@ class EditableContentDescCheckTest {
       )
     val issue = EditableContentDescCheck.check(context(field)).single()
 
-    assertEquals(VisualLintErrorType.ATF, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF, issue.errorType)
     assertEquals("Editable text view with contentDescription", issue.message)
     assertTrue(issue.description!!, issue.description!!.contains("has a contentDescription (\"Query field\")"))
     assertTrue(issue.description!!, issue.description!!.contains("https://support.google.com/accessibility/android/answer/6378120"))

@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /**
  * Finds Wear OS content closer to the screen edge than the recommended margin (5.2% on round devices, 2.5% on rectangular ones), mirroring
@@ -91,7 +91,7 @@ object WearMarginCheck : ComponentTreeCheck {
     return buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.WEAR_MARGIN,
+      errorType = UiCheckErrorType.WEAR_MARGIN,
       message = "The view ${node.nameWithId()} is too close to the side of the device",
       description =
         "In a preview configuration, the view $simpleName is closer to the side of the device than the recommended amount.<br/>" +

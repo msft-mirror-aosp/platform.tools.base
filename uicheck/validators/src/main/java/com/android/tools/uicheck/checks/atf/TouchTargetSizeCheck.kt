@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.childViewportClip
@@ -31,7 +32,6 @@ import com.android.tools.uicheck.checks.layoutDelegate
 import com.android.tools.uicheck.checks.pxToDp
 import com.android.tools.uicheck.checks.toRectData
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 import java.awt.Rectangle
 import java.awt.geom.Area
 import java.util.IdentityHashMap
@@ -289,7 +289,7 @@ internal object TouchTargetSizeCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Touch target size too small",
       description = learnMore(describe(size, required), HELP_URL),
       bounds = clipped.toRectData(),

@@ -19,12 +19,13 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.resources.Density.DEFAULT_DENSITY
 import com.android.tools.idea.validator.ValidatorData
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.utils.HtmlBuilder
 import kotlin.collections.emptyList
 
 /** Base class for all Visual Linting analyzers. */
 abstract class VisualLintAnalyzer {
-  abstract val type: VisualLintErrorType
+  abstract val type: UiCheckErrorType
 
   /** Analyze the given [VisualLintRenderResult] for visual lint issues and return found [VisualLintIssueContent]s */
   fun analyze(renderResult: VisualLintRenderResult): List<VisualLintIssueContent> {

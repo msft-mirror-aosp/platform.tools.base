@@ -17,9 +17,9 @@ package com.android.tools.visuallint.analyzers
 
 import android.view.ViewGroup
 import com.android.ide.common.rendering.api.ViewInfo
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.visuallint.VisualLintAnalyzer
 import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.tools.visuallint.VisualLintRenderResult
 import com.android.utils.HtmlBuilder
 
@@ -31,8 +31,8 @@ private const val COMPOSE_VIEW_CLASS_NAME = "androidx.compose.ui.platform.Compos
 
 /** [VisualLintAnalyzer] for issues where a view is too close to the side of a Wear OS device. */
 object WearMarginAnalyzer : VisualLintAnalyzer() {
-  override val type: VisualLintErrorType
-    get() = VisualLintErrorType.WEAR_MARGIN
+  override val type: UiCheckErrorType
+    get() = UiCheckErrorType.WEAR_MARGIN
 
   override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
     val issues = mutableListOf<VisualLintIssueContent>()

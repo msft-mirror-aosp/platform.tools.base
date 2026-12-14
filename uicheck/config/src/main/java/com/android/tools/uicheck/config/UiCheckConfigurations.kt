@@ -18,8 +18,8 @@ package com.android.tools.uicheck.config
 
 import com.android.tools.render.common.PreviewScreenshot
 import com.android.tools.render.compose.ComposeScreenshot
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import kotlin.math.roundToInt
 
 /**

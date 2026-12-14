@@ -17,10 +17,10 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ProjectSourceFile
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
-import com.android.tools.visuallint.VisualLintErrorType
 import java.awt.image.BufferedImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,14 +83,14 @@ class ComponentTreeCheckTest {
             buildIssueData(
               node = innerSurface,
               context = context,
-              errorType = VisualLintErrorType.BUTTON_SIZE,
+              errorType = UiCheckErrorType.BUTTON_SIZE,
               message = "Too wide",
               description = "Details",
             ),
             buildIssueData(
               node = userButton,
               context = context,
-              errorType = VisualLintErrorType.BOUNDS,
+              errorType = UiCheckErrorType.BOUNDS,
               message = "Clipped",
               bounds = customBounds,
             ),
@@ -101,7 +101,7 @@ class ComponentTreeCheckTest {
     assertEquals(2, issues.size)
 
     val issue = issues[0]
-    assertEquals(VisualLintErrorType.BUTTON_SIZE, issue.errorType)
+    assertEquals(UiCheckErrorType.BUTTON_SIZE, issue.errorType)
     assertEquals("Too wide", issue.message)
     assertEquals("Details", issue.description)
     assertEquals(expectedLoc, issue.sourceLocation)
@@ -109,7 +109,7 @@ class ComponentTreeCheckTest {
     assertEquals("Surface", issue.viewClassName)
 
     val secondIssue = issues[1]
-    assertEquals(VisualLintErrorType.BOUNDS, secondIssue.errorType)
+    assertEquals(UiCheckErrorType.BOUNDS, secondIssue.errorType)
     assertNull(secondIssue.description)
     assertEquals(customBounds, secondIssue.viewBounds)
     assertEquals("MaterialButton", secondIssue.viewClassName)

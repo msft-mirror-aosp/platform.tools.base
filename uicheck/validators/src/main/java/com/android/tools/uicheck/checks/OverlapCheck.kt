@@ -18,9 +18,9 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 import com.android.utils.XmlUtils
 
 /**
@@ -120,7 +120,7 @@ object OverlapCheck : ComponentTreeCheck {
     return buildIssueData(
       node = first,
       context = context,
-      errorType = VisualLintErrorType.OVERLAP,
+      errorType = UiCheckErrorType.OVERLAP,
       message = "$firstName is covered by $secondName",
       description =
         "Content of $firstHtml is partially covered by $secondHtml in a preview configuration.<br/>" +

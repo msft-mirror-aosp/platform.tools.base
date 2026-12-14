@@ -18,13 +18,13 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.PreviewComponentTree
 import com.android.tools.uicheck.ProjectSourceFile
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.atf.fill
 import com.android.tools.uicheck.checks.atf.solidImage
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_DENSITY_DPI
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot.Companion.DEFAULT_FONT_SCALE
 import com.android.tools.uicheck.snapshot.UiCheckSourceLocation
-import com.android.tools.visuallint.VisualLintErrorType
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import java.awt.image.BufferedImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,19 +116,19 @@ class UiCheckAnalyzerTest {
         .snapshot
     val errorTypes = snapshot.issues.map { it.errorType }
 
-    assertTrue("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
-    assertTrue("$errorTypes", VisualLintErrorType.TEXT_FIELD_SIZE in errorTypes)
-    assertTrue("$errorTypes", VisualLintErrorType.BOTTOM_NAV in errorTypes)
-    assertTrue("$errorTypes", VisualLintErrorType.BOTTOM_APP_BAR in errorTypes)
-    assertTrue("$errorTypes", VisualLintErrorType.LONG_TEXT in errorTypes)
-    assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicated clickable Views" })
-    assertTrue("$errorTypes", VisualLintErrorType.SYSTEM_UI in errorTypes)
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" })
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.BOUNDS && it.message == "Text is partially hidden in layout" })
+    assertTrue("$errorTypes", UiCheckErrorType.BUTTON_SIZE in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.TEXT_FIELD_SIZE in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.BOTTOM_NAV in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.BOTTOM_APP_BAR in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.LONG_TEXT in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.OVERLAP in errorTypes)
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Duplicated clickable Views" })
+    assertTrue("$errorTypes", UiCheckErrorType.SYSTEM_UI in errorTypes)
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Touch target size too small" })
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.BOUNDS && it.message == "Text is partially hidden in layout" })
     assertEquals(
       UiCheckSourceLocation(DASHBOARD_FILE, 25, "Button"),
-      snapshot.issues.first { it.errorType == VisualLintErrorType.BUTTON_SIZE }.sourceLocation,
+      snapshot.issues.first { it.errorType == UiCheckErrorType.BUTTON_SIZE }.sourceLocation,
     )
   }
 
@@ -140,7 +140,7 @@ class UiCheckAnalyzerTest {
   fun skipsSystemUiCheckWithoutSystemUi() {
     val image = BufferedImage(1920, 1200, BufferedImage.TYPE_INT_ARGB)
     val withoutFlag = UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet (fontScale=1.0)", dashboard, image, userCode).snapshot
-    assertFalse(withoutFlag.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+    assertFalse(withoutFlag.issues.any { it.errorType == UiCheckErrorType.SYSTEM_UI })
 
     // Real exported DecorView-inset phone shape: tree height is 2066px while screen-space root spans 210..2276px on a 2339px screen.
     val insetPhone =
@@ -161,8 +161,8 @@ class UiCheckAnalyzerTest {
         .copy(showSystemUi = true)
     val withoutImage =
       UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Phone", insetPhone, renderedImage = null, userCode = userCode).snapshot
-    assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
-    assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == VisualLintErrorType.BOUNDS })
+    assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == UiCheckErrorType.SYSTEM_UI })
+    assertFalse("${withoutImage.issues}", withoutImage.issues.any { it.errorType == UiCheckErrorType.BOUNDS })
 
     val downscaledWidth =
       UiCheckAnalyzer.analyze(
@@ -173,7 +173,7 @@ class UiCheckAnalyzerTest {
           userCode = userCode,
         )
         .snapshot
-    assertFalse("${downscaledWidth.issues}", downscaledWidth.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+    assertFalse("${downscaledWidth.issues}", downscaledWidth.issues.any { it.errorType == UiCheckErrorType.SYSTEM_UI })
     assertEquals(1920, downscaledWidth.screenWidthPx)
 
     val downscaledHeight =
@@ -185,7 +185,7 @@ class UiCheckAnalyzerTest {
           userCode = userCode,
         )
         .snapshot
-    assertFalse("${downscaledHeight.issues}", downscaledHeight.issues.any { it.errorType == VisualLintErrorType.SYSTEM_UI })
+    assertFalse("${downscaledHeight.issues}", downscaledHeight.issues.any { it.errorType == UiCheckErrorType.SYSTEM_UI })
     assertEquals(1200, downscaledHeight.screenHeightPx)
   }
 
@@ -204,7 +204,7 @@ class UiCheckAnalyzerTest {
         )
         .snapshot
 
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.BUTTON_SIZE })
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.BUTTON_SIZE })
   }
 
   /** Verifies that a finding on a library component points at the closest enclosing user call site. */
@@ -297,7 +297,7 @@ class UiCheckAnalyzerTest {
       UiCheckAnalyzer.analyze(DASHBOARD_PREVIEW, "Medium Tablet", dashboard, renderedImage = downscaled, userCode = userCode).snapshot
     assertEquals(1920, downscaledSnapshot.screenWidthPx)
     assertEquals(1200, downscaledSnapshot.screenHeightPx)
-    assertTrue(downscaledSnapshot.issues.any { it.errorType == VisualLintErrorType.BUTTON_SIZE })
+    assertTrue(downscaledSnapshot.issues.any { it.errorType == UiCheckErrorType.BUTTON_SIZE })
   }
 
   /** Verifies that the snapshot carries the preview name, configuration, preview ID, and rendering metadata. */
@@ -391,8 +391,8 @@ class UiCheckAnalyzerTest {
         .snapshot
         .issues
         .map { it.errorType }
-    assertTrue("$nonWearTypes", VisualLintErrorType.BUTTON_SIZE in nonWearTypes)
-    assertFalse("$nonWearTypes", VisualLintErrorType.WEAR_MARGIN in nonWearTypes)
+    assertTrue("$nonWearTypes", UiCheckErrorType.BUTTON_SIZE in nonWearTypes)
+    assertFalse("$nonWearTypes", UiCheckErrorType.WEAR_MARGIN in nonWearTypes)
     val wearImage = BufferedImage(400, 400, BufferedImage.TYPE_INT_ARGB)
     val wearIssues =
       UiCheckAnalyzer.analyze(
@@ -405,11 +405,11 @@ class UiCheckAnalyzerTest {
         .snapshot
         .issues
     val wearTypes = wearIssues.map { it.errorType }
-    assertFalse("$wearTypes", VisualLintErrorType.BUTTON_SIZE in wearTypes)
-    assertFalse("$wearTypes", VisualLintErrorType.SYSTEM_UI in wearTypes)
-    assertTrue("$wearTypes", VisualLintErrorType.WEAR_MARGIN in wearTypes)
-    assertTrue("$wearTypes", VisualLintErrorType.ATF in wearTypes)
-    assertTrue("$wearIssues", wearIssues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" })
+    assertFalse("$wearTypes", UiCheckErrorType.BUTTON_SIZE in wearTypes)
+    assertFalse("$wearTypes", UiCheckErrorType.SYSTEM_UI in wearTypes)
+    assertTrue("$wearTypes", UiCheckErrorType.WEAR_MARGIN in wearTypes)
+    assertTrue("$wearTypes", UiCheckErrorType.ATF in wearTypes)
+    assertTrue("$wearIssues", wearIssues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Touch target size too small" })
 
     val customWearIssues =
       UiCheckAnalyzer.analyze(
@@ -422,12 +422,12 @@ class UiCheckAnalyzerTest {
         .snapshot
         .issues
     val customWearTypes = customWearIssues.map { it.errorType }
-    assertFalse("$customWearTypes", VisualLintErrorType.BUTTON_SIZE in customWearTypes)
-    assertTrue("$customWearTypes", VisualLintErrorType.WEAR_MARGIN in customWearTypes)
-    assertTrue("$customWearTypes", VisualLintErrorType.ATF in customWearTypes)
+    assertFalse("$customWearTypes", UiCheckErrorType.BUTTON_SIZE in customWearTypes)
+    assertTrue("$customWearTypes", UiCheckErrorType.WEAR_MARGIN in customWearTypes)
+    assertTrue("$customWearTypes", UiCheckErrorType.ATF in customWearTypes)
     assertTrue(
       "$customWearIssues",
-      customWearIssues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Touch target size too small" },
+      customWearIssues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Touch target size too small" },
     )
   }
 
@@ -466,7 +466,7 @@ class UiCheckAnalyzerTest {
         .snapshot
         .issues
         .map { it.errorType }
-    assertTrue("$roundTypes", VisualLintErrorType.WEAR_MARGIN in roundTypes)
+    assertTrue("$roundTypes", UiCheckErrorType.WEAR_MARGIN in roundTypes)
 
     val squareTypes =
       UiCheckAnalyzer.analyze(
@@ -479,7 +479,7 @@ class UiCheckAnalyzerTest {
         .snapshot
         .issues
         .map { it.errorType }
-    assertFalse("$squareTypes", VisualLintErrorType.WEAR_MARGIN in squareTypes)
+    assertFalse("$squareTypes", UiCheckErrorType.WEAR_MARGIN in squareTypes)
   }
 
   /** Verifies that checks for every device, such as `OverlapCheck`, also run on Wear OS while the adaptive checks are skipped. */
@@ -497,9 +497,9 @@ class UiCheckAnalyzerTest {
         .issues
         .map { it.errorType }
 
-    assertTrue("$errorTypes", VisualLintErrorType.BOUNDS in errorTypes)
-    assertTrue("$errorTypes", VisualLintErrorType.OVERLAP in errorTypes)
-    assertFalse("$errorTypes", VisualLintErrorType.BUTTON_SIZE in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.BOUNDS in errorTypes)
+    assertTrue("$errorTypes", UiCheckErrorType.OVERLAP in errorTypes)
+    assertFalse("$errorTypes", UiCheckErrorType.BUTTON_SIZE in errorTypes)
   }
 
   /** Verifies that `EditableContentDescCheck` reports editable fields setting `contentDescription` via `UiCheckAnalyzer`. */
@@ -527,11 +527,9 @@ class UiCheckAnalyzerTest {
         )
         .snapshot
 
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Editable text view with contentDescription" })
     assertTrue(
-      snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Editable text view with contentDescription" }
-    )
-    assertTrue(
-      wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Editable text view with contentDescription" }
+      wearSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Editable text view with contentDescription" }
     )
   }
 
@@ -566,8 +564,8 @@ class UiCheckAnalyzerTest {
         )
         .snapshot
 
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Item labelled with type or state" })
-    assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Item labelled with type or state" })
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Item labelled with type or state" })
+    assertTrue(wearSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Item labelled with type or state" })
   }
 
   /** Verifies that `DuplicateSpeakableTextCheck` reports duplicate speakable labels via `UiCheckAnalyzer`. */
@@ -597,8 +595,8 @@ class UiCheckAnalyzerTest {
         )
         .snapshot
 
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicate speakable text present" })
-    assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "Duplicate speakable text present" })
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Duplicate speakable text present" })
+    assertTrue(wearSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "Duplicate speakable text present" })
   }
 
   /** Verifies that `SpeakableTextPresentCheck` reports unlabeled touch targets on both phone and Wear OS via `UiCheckAnalyzer`. */
@@ -625,8 +623,8 @@ class UiCheckAnalyzerTest {
         )
         .snapshot
 
-    assertTrue(snapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
-    assertTrue(wearSnapshot.issues.any { it.errorType == VisualLintErrorType.ATF && it.message == "No speakable text present" })
+    assertTrue(snapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "No speakable text present" })
+    assertTrue(wearSnapshot.issues.any { it.errorType == UiCheckErrorType.ATF && it.message == "No speakable text present" })
   }
 
   /** A 200x200 preview with faint text and a low-contrast non-decorative icon. */
@@ -704,7 +702,7 @@ class UiCheckAnalyzerTest {
 
       assertEquals(200, snapshot.screenWidthPx)
       val lineByMessage =
-        snapshot.issues.filter { it.errorType == VisualLintErrorType.ATF }.associate { it.message to it.sourceLocation?.lineNumber }
+        snapshot.issues.filter { it.errorType == UiCheckErrorType.ATF }.associate { it.message to it.sourceLocation?.lineNumber }
       assertEquals("size=$size isWear=$isWear", expected, lineByMessage)
     }
   }
@@ -780,7 +778,7 @@ class UiCheckAnalyzerTest {
         "Insufficient image color contrast ratio" to 20,
       ),
       fullSnapshot.issues
-        .filter { it.errorType == VisualLintErrorType.ATF }
+        .filter { it.errorType == UiCheckErrorType.ATF }
         .map { it.message to it.sourceLocation?.lineNumber }
         .sortedBy { it.second },
     )
@@ -821,7 +819,7 @@ class UiCheckAnalyzerTest {
     )
     assertTrue(neutralResult.colorBlindSnapshots[0].simulatedImage !== neutralResult.colorBlindSnapshots[1].simulatedImage)
     val neutralTritan = neutralResult.colorBlindSnapshots[1]
-    assertEquals(setOf(VisualLintErrorType.ATF_COLORBLIND), neutralTritan.snapshot.issues.map { it.errorType }.toSet())
+    assertEquals(setOf(UiCheckErrorType.ATF_COLORBLIND), neutralTritan.snapshot.issues.map { it.errorType }.toSet())
     assertEquals(listOf(14, 20), neutralTritan.snapshot.issues.map { it.sourceLocation?.lineNumber })
 
     // Yellow (#FDE300) on brown (#833901) passes base and Protanopes contrast, failing only Tritanopes simulation.
@@ -838,7 +836,7 @@ class UiCheckAnalyzerTest {
     assertEquals(200, colorBlind.snapshot.screenWidthPx)
     assertEquals(200, colorBlind.snapshot.screenHeightPx)
     val issue = colorBlind.snapshot.issues.single()
-    assertEquals(VisualLintErrorType.ATF_COLORBLIND, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF_COLORBLIND, issue.errorType)
     assertEquals(14, issue.sourceLocation?.lineNumber)
     assertEquals(200, colorBlind.simulatedImage.width)
 

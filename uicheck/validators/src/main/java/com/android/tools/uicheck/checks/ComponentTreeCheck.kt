@@ -18,9 +18,9 @@ package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /**
  * A Visual Lint check that runs on the component tree of a rendered preview (`standalone-render`'s `includeComponentTree = true` output),
@@ -34,7 +34,7 @@ interface ComponentTreeCheck {
   fun buildIssueData(
     node: ComponentTreeNode,
     context: CheckContext,
-    errorType: VisualLintErrorType,
+    errorType: UiCheckErrorType,
     message: String,
     description: String? = null,
     bounds: UiCheckBounds = node.bounds.toRectData(),

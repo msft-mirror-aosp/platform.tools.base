@@ -16,12 +16,12 @@
 
 package com.android.tools.uicheck.checks.atf
 
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
+import com.android.tools.uicheck.colorblindmode.ColorConverter
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
-import com.android.tools.visuallint.colorblindmode.ColorConverter
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
 
@@ -54,7 +54,7 @@ internal class ColorBlindContrastCheck(private val mode: ColorBlindMode) : Compo
   /** Converts [issue] into an `ATF_COLORBLIND` finding prefixed with [mode]'s display name. */
   private fun createIssueData(issue: UiCheckIssue): UiCheckIssue =
     issue.copy(
-      errorType = VisualLintErrorType.ATF_COLORBLIND,
+      errorType = UiCheckErrorType.ATF_COLORBLIND,
       message = ISSUE_SUMMARY,
       description = "Color contrast check fails for ${mode.displayName} colorblind configuration.<br>${issue.description.orEmpty()}",
     )

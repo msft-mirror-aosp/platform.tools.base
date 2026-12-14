@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Finds buttons (Compose `Role.Button` nodes and View button widgets) wider than Material Design's recommended 320dp. */
 object ButtonSizeCheck : ComponentTreeCheck {
@@ -41,7 +41,7 @@ object ButtonSizeCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.BUTTON_SIZE,
+      errorType = UiCheckErrorType.BUTTON_SIZE,
       message = "The button ${node.nameWithId()} is too wide",
       description =
         "The button ${node.simpleComponentName()} is wider than ${MAX_BUTTON_WIDTH_DP}dp in a preview configuration.<br/>" +

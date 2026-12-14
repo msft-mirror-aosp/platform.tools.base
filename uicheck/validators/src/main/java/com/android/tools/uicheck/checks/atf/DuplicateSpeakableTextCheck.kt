@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.childViewportClip
@@ -32,7 +33,6 @@ import com.android.tools.uicheck.checks.isVisible
 import com.android.tools.uicheck.checks.toRectData
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /**
  * Finds clickable items whose speakable text duplicates another visible item on the screen, mirroring ATF's `DuplicateSpeakableTextCheck`.
@@ -276,7 +276,7 @@ internal object DuplicateSpeakableTextCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Duplicate speakable text present",
       description =
         learnMore(

@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 import kotlin.math.floor
 import kotlin.math.max
 
@@ -53,7 +53,7 @@ object LongTextCheck : ComponentTreeCheck {
     return buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.LONG_TEXT,
+      errorType = UiCheckErrorType.LONG_TEXT,
       message = "${node.nameWithId()} has lines containing more than $MAX_TEXT_LINE_LENGTH characters",
       description =
         "$simpleName has lines containing more than $MAX_TEXT_LINE_LENGTH characters in a preview configuration.<br/>" +

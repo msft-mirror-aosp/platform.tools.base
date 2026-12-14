@@ -16,8 +16,8 @@
 
 package com.android.tools.uicheck.checks
 
+import com.android.tools.uicheck.colorblindmode.ColorBlindMode
 import com.android.tools.uicheck.snapshot.UiCheckSnapshot
-import com.android.tools.visuallint.colorblindmode.ColorBlindMode
 import java.awt.image.BufferedImage
 import java.io.File
 import java.io.IOException

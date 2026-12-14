@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.COMPOSE_BUTTON_NAMES
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
@@ -35,7 +36,6 @@ import com.android.tools.uicheck.checks.isViewNode
 import com.android.tools.uicheck.checks.isVisible
 import com.android.tools.uicheck.checks.simpleComponentName
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Traversal frame carrying the active viewport clip, Compose scope, and enclosing touch/merging state. */
 private data class SpeakableTargetFrame(
@@ -230,7 +230,7 @@ internal object SpeakableTextPresentCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "No speakable text present",
       description = learnMore("This item may not have a label readable by screen readers.", HELP_URL),
     )

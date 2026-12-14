@@ -18,10 +18,10 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -69,7 +69,7 @@ class RedundantDescriptionCheckTest {
   @Test
   fun reportsAllAtfKeywordCategoriesWithExactTemplatesAndWholeWordMatching() {
     val typeIssue = RedundantDescriptionCheck.check(context(composeButton("Save & Export button"))).single()
-    assertEquals(VisualLintErrorType.ATF, typeIssue.errorType)
+    assertEquals(UiCheckErrorType.ATF, typeIssue.errorType)
     assertEquals("Item labelled with type or state", typeIssue.message)
     assertTrue(
       typeIssue.description!!,

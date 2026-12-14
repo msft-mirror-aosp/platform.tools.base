@@ -17,7 +17,7 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,7 +42,7 @@ class WearMarginCheckTest {
     val rightIssue = WearMarginCheck.check(watch(node("Row", bounds(160, 90, 190, 120), semantics = mapOf("role" to "Button")))).single()
     val insideRoundMargin = node("Row", bounds(11, 90, 189, 120), semantics = mapOf("role" to "Button"))
 
-    assertEquals(VisualLintErrorType.WEAR_MARGIN, leftIssue.errorType)
+    assertEquals(UiCheckErrorType.WEAR_MARGIN, leftIssue.errorType)
     assertEquals("The view Row is too close to the side of the device", leftIssue.message)
     assertEquals("The view Row is too close to the side of the device", rightIssue.message)
     assertTrue(WearMarginCheck.check(watch(insideRoundMargin)).isEmpty())

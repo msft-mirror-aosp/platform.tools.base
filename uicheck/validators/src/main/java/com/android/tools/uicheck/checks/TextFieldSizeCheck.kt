@@ -17,8 +17,8 @@
 package com.android.tools.uicheck.checks
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /** Finds text fields (Compose text fields and View `EditText` widgets) wider than the recommended 488dp. */
 object TextFieldSizeCheck : ComponentTreeCheck {
@@ -41,7 +41,7 @@ object TextFieldSizeCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.TEXT_FIELD_SIZE,
+      errorType = UiCheckErrorType.TEXT_FIELD_SIZE,
       message = "The text field ${node.nameWithId()} is too wide",
       description =
         "The text field ${node.simpleComponentName()} is wider than ${MAX_TEXT_FIELD_WIDTH_DP}dp in a preview configuration.<br/>" +

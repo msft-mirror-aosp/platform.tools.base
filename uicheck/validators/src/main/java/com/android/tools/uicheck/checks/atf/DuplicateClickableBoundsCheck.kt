@@ -18,6 +18,7 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.CheckContext
 import com.android.tools.uicheck.checks.ComponentTreeCheck
 import com.android.tools.uicheck.checks.childViewportClip
@@ -29,7 +30,6 @@ import com.android.tools.uicheck.checks.isVisible
 import com.android.tools.uicheck.checks.toRectData
 import com.android.tools.uicheck.snapshot.UiCheckBounds
 import com.android.tools.uicheck.snapshot.UiCheckIssue
-import com.android.tools.visuallint.VisualLintErrorType
 
 /**
  * Ports ATF's `DuplicateClickableBoundsCheck`: flags clickable items that share exact on-screen bounds with another distinct clickable
@@ -126,7 +126,7 @@ internal object DuplicateClickableBoundsCheck : ComponentTreeCheck {
     buildIssueData(
       node = node,
       context = context,
-      errorType = VisualLintErrorType.ATF,
+      errorType = UiCheckErrorType.ATF,
       message = "Duplicated clickable Views",
       description = learnMore("Multiple clickable items share the same on-screen location.", HELP_URL),
       bounds = rect,

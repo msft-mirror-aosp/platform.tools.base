@@ -19,11 +19,11 @@ package com.android.tools.uicheck.checks.atf
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentSourceLocation
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
 import com.android.tools.uicheck.snapshot.UiCheckBounds
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,7 +41,7 @@ class DuplicateClickableBoundsCheckTest {
     val twoNested = node("Box", shared, semantics = mapOf("actions" to "OnClick"), children = listOf(button("Inner", shared)))
     val issue = DuplicateClickableBoundsCheck.check(context(twoNested)).single()
 
-    assertEquals(VisualLintErrorType.ATF, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF, issue.errorType)
     assertEquals("Duplicated clickable Views", issue.message)
     assertEquals("Box", issue.viewClassName)
     assertTrue(issue.description!!, issue.description!!.contains("same on-screen location"))

@@ -16,7 +16,7 @@
 
 package com.android.tools.uicheck.checks
 
-import com.android.tools.visuallint.VisualLintErrorType
+import com.android.tools.uicheck.UiCheckErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,7 +32,7 @@ class LongTextCheckTest {
   fun reportsSingleLineLongerThan120Characters() {
     val issue = LongTextCheck.check(context(text("A".repeat(145)), densityDpi = 240)).single()
 
-    assertEquals(VisualLintErrorType.LONG_TEXT, issue.errorType)
+    assertEquals(UiCheckErrorType.LONG_TEXT, issue.errorType)
     assertEquals("Text has lines containing more than 120 characters", issue.message)
   }
 

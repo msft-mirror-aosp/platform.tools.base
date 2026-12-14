@@ -13,9 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint
+package com.android.tools.uicheck
 
-enum class VisualLintErrorType(val shortName: String) {
+enum class UiCheckErrorType(val shortName: String) {
   TEXT_FIELD_SIZE("TextFieldSize"),
   BUTTON_SIZE("ButtonSize"),
   BOUNDS("Bounds"),
@@ -42,8 +42,8 @@ enum class VisualLintErrorType(val shortName: String) {
   companion object {
     private const val ATTRIBUTE_PREFIX = "VisualLint"
 
-    fun getTypeByIgnoredAttribute(value: String): VisualLintErrorType? {
-      return VisualLintErrorType.entries.firstOrNull { it.ignoredAttributeValue == value }
+    fun getTypeByIgnoredAttribute(value: String): UiCheckErrorType? {
+      return UiCheckErrorType.entries.firstOrNull { it.ignoredAttributeValue == value }
     }
   }
 }

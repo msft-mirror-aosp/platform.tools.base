@@ -17,10 +17,10 @@
 package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,7 +65,7 @@ class TextContrastCheckTest {
   fun reportsLowContrastText() {
     val issue = checkGlyphs(label, LIGHT_GRAY).single()
 
-    assertEquals(VisualLintErrorType.ATF, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF, issue.errorType)
     assertEquals("Insufficient text color contrast ratio", issue.message)
     val description = issue.description!!
     assertTrue(description, description.startsWith("The item's text contrast ratio is 1.61."))

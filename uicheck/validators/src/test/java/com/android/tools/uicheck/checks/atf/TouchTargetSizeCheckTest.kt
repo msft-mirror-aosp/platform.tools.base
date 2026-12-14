@@ -18,12 +18,12 @@ package com.android.tools.uicheck.checks.atf
 
 import com.android.tools.uicheck.ComponentBounds
 import com.android.tools.uicheck.ComponentTreeNode
+import com.android.tools.uicheck.UiCheckErrorType
 import com.android.tools.uicheck.checks.bounds
 import com.android.tools.uicheck.checks.context
 import com.android.tools.uicheck.checks.node
 import com.android.tools.uicheck.checks.sourceLoc
 import com.android.tools.uicheck.snapshot.UiCheckBounds
-import com.android.tools.visuallint.VisualLintErrorType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,7 +44,7 @@ class TouchTargetSizeCheckTest {
     // 79px at 420dpi is 30dp.
     val issue = TouchTargetSizeCheck.check(context(clickable(bounds(100, 100, 179, 179)))).single()
 
-    assertEquals(VisualLintErrorType.ATF, issue.errorType)
+    assertEquals(UiCheckErrorType.ATF, issue.errorType)
     assertEquals("Touch target size too small", issue.message)
     assertTrue(issue.description!!, issue.description!!.startsWith("This item's size is 30dp x 30dp."))
   }
