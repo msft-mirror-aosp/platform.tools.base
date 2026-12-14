@@ -22,6 +22,7 @@ import com.android.build.gradle.internal.fixtures.FakeProviderFactory
 import com.android.build.gradle.internal.fixtures.FakeSyncIssueReporter
 import com.android.build.gradle.internal.utils.ConsoleProgressIndicatorFactory
 import com.android.builder.core.ToolsRevisionUtils
+import com.android.builder.errors.IssueReporter
 import com.android.builder.internal.compiler.RenderScriptProcessor
 import com.android.builder.packaging.JarFlinger
 import com.android.prefs.AndroidLocationsSingleton
@@ -431,6 +432,7 @@ class SdkLoadingStrategyTest {
 
   @After
   fun tearDown() {
+    sdkHandler.unload()
     SdkDirectLoadingStrategy.clearCaches()
     SdkLocator.sdkTestDirectory = null
     SdkLocator.resetCache()
@@ -560,11 +562,59 @@ class SdkLoadingStrategyTest {
 
   @Test
   fun directLoad_missingPlatformTools() {
+    // platform-tools is not needed to build, so it must not force the full loading strategy
+    // (which would try to download it on every build).
     configureSdkDirectory(configurePlatformTools = false)
     val directLoader = getDirectLoader()
 
-    assertThat(directLoader.loadedSuccessfully()).isFalse()
-    assertAllComponentsAreNull(directLoader)
+    assertThat(directLoader.loadedSuccessfully()).isTrue()
+    assertAllComponentsArePresent(directLoader, expectPlatformTools = false)
+  }
+
+  @Test
+  fun fullLoad_missingPlatformTools_onlyCheckedWhenAdbRequested() {
+    configureSdkDirectory(configurePlatformTools = false)
+    val fullLoader =
+      SdkFullLoadingStrategy(sdkHandler, "android-28", Revision.parseRevision(SdkConstants.CURRENT_BUILD_TOOLS_VERSION), useAndroidX = true)
+
+    // Loading build components should not look for (or try to install) platform-tools.
+    assertThat(fullLoader.getAndroidJar()).isNotNull()
+    assertThat(fullLoader.getBuildToolsInfo()).isNotNull()
+    assertThat(issueReporter.hasIssue(IssueReporter.Type.MISSING_SDK_PACKAGE)).isFalse()
+
+    // Requesting adb is what triggers the platform-tools check. Downloads are disabled by
+    // default in SdkHandler, so this only reports a warning.
+    val expectedAdb = testFolder.root.resolve("sdk/platform-tools/${SdkConstants.FN_ADB}")
+    assertThat(fullLoader.getAdbExecutable()).isEqualTo(expectedAdb)
+    assertThat(issueReporter.hasIssue(IssueReporter.Type.MISSING_SDK_PACKAGE)).isTrue()
+    assertThat(issueReporter.warnings).hasSize(1)
+
+    // Subsequent calls should not re-run the check until reset().
+    assertThat(fullLoader.getAdbExecutable()).isEqualTo(expectedAdb)
+    assertThat(issueReporter.warnings).hasSize(1)
+
+    fullLoader.reset()
+    assertThat(fullLoader.getAdbExecutable()).isEqualTo(expectedAdb)
+    assertThat(issueReporter.warnings).hasSize(2)
+  }
+
+  @Test
+  fun loadingStrategy_missingPlatformTools_fallsBackOnlyForAdb() {
+    configureSdkDirectory(configurePlatformTools = false)
+    val directLoader = getDirectLoader()
+    val fullLoader =
+      SdkFullLoadingStrategy(sdkHandler, "android-28", Revision.parseRevision(SdkConstants.CURRENT_BUILD_TOOLS_VERSION), useAndroidX = true)
+    val strategy = SdkLoadingStrategy(directLoader, fullLoader)
+
+    // Regular build components are served by directLoad without checking platform-tools.
+    assertThat(strategy.getAndroidJar()).isNotNull()
+    assertThat(directLoader.loadedSuccessfully()).isTrue()
+    assertThat(issueReporter.hasIssue(IssueReporter.Type.MISSING_SDK_PACKAGE)).isFalse()
+
+    // Requesting adb falls back to fullLoad, which checks for platform-tools.
+    val expectedAdb = testFolder.root.resolve("sdk/platform-tools/${SdkConstants.FN_ADB}")
+    assertThat(strategy.getAdbExecutable()).isEqualTo(expectedAdb)
+    assertThat(issueReporter.hasIssue(IssueReporter.Type.MISSING_SDK_PACKAGE)).isTrue()
   }
 
   @Test
@@ -859,10 +909,15 @@ class SdkLoadingStrategyTest {
     sdkDirectLoadingStrategy: SdkDirectLoadingStrategy,
     platformHash: String = "android-28",
     expectedAndroidVersion: AndroidVersion = AndroidTargetHash.getVersionFromHash(platformHash),
+    expectPlatformTools: Boolean = true,
   ) {
     val sdkRoot = testFolder.root.resolve("sdk")
 
-    assertThat(sdkDirectLoadingStrategy.getAdbExecutable()).isEqualTo(sdkRoot.resolve("platform-tools/${SdkConstants.FN_ADB}"))
+    if (expectPlatformTools) {
+      assertThat(sdkDirectLoadingStrategy.getAdbExecutable()).isEqualTo(sdkRoot.resolve("platform-tools/${SdkConstants.FN_ADB}"))
+    } else {
+      assertThat(sdkDirectLoadingStrategy.getAdbExecutable()).isNull()
+    }
 
     assertThat(sdkDirectLoadingStrategy.getAnnotationsJar()).isEqualTo(sdkRoot.resolve("tools/support/${SdkConstants.FN_ANNOTATIONS_JAR}"))
 

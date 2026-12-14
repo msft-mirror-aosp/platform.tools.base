@@ -26,7 +26,9 @@ class SdkLoadingStrategy(private val directLoad: SdkDirectLoadingStrategy, priva
 
   fun getAidlFramework() = if (directLoad.loadedSuccessfully()) directLoad.getAidlFramework() else fullLoad.getAidlFramework()
 
-  fun getAdbExecutable() = if (directLoad.loadedSuccessfully()) directLoad.getAdbExecutable() else fullLoad.getAdbExecutable()
+  // Direct loading succeeds without platform-tools, so fall back to the full loader (which may
+  // download platform-tools) only when adb is actually requested and not found locally.
+  fun getAdbExecutable() = directLoad.getAdbExecutable() ?: fullLoad.getAdbExecutable()
 
   fun getAndroidJar() = if (directLoad.loadedSuccessfully()) directLoad.getAndroidJar() else fullLoad.getAndroidJar()
 

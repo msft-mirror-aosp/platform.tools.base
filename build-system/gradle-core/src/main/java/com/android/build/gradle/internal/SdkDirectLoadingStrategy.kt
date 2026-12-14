@@ -74,10 +74,16 @@ class SdkDirectLoadingStrategy(
 
   private val components: DirectLoadComponents? by lazy { init(providerFactory) }
 
+  // platform-tools is not needed to build, only to interact with devices (adb). Resolve it lazily
+  // so that missing platform-tools does not force the full SDK loader and builds that never use
+  // adb do not register platform-tools/package.xml as a configuration-cache input.
+  private val platformTools: PlatformToolsComponents? by lazy {
+    components?.sdkDirectory?.let { PlatformToolsComponents.build(it, providerFactory) }
+  }
+
   /** Holder of all components loaded * */
   private class DirectLoadComponents(
     internal val sdkDirectory: File,
-    internal val platformTools: PlatformToolsComponents,
     internal val supportTools: SupportToolsComponents,
     internal val buildToolInfo: BuildToolInfo,
     internal val platform: PlatformComponents,
@@ -103,7 +109,6 @@ class SdkDirectLoadingStrategy(
 
     val sdkDirectory = sdkLocation.directory!!
 
-    val platformTools = PlatformToolsComponents.build(sdkDirectory, providerFactory)
     val supportTools = SupportToolsComponents.build(sdkDirectory, targetHash, providerFactory)
 
     val buildTools =
@@ -117,13 +122,13 @@ class SdkDirectLoadingStrategy(
 
     val emulator = EmulatorComponents.build(sdkDirectory, providerFactory)
 
-    if (platformTools == null || supportTools == null || buildTools == null || platform == null) {
+    if (supportTools == null || buildTools == null || platform == null) {
       return null
     }
 
     warnIfCompileSdkTooNew(platform.targetPlatformVersion, issueReporter, suppressWarningIfTooNewForVersions)
 
-    return DirectLoadComponents(sdkDirectory, platformTools, supportTools, buildTools, platform, emulator)
+    return DirectLoadComponents(sdkDirectory, supportTools, buildTools, platform, emulator)
   }
 
   private fun checkBuildToolsRevision(revision: Revision): Revision {
@@ -156,7 +161,7 @@ class SdkDirectLoadingStrategy(
   fun loadedSuccessfully() = components != null
 
   // From "SdkInfo".
-  fun getAdbExecutable() = components?.platformTools?.adbExecutable
+  fun getAdbExecutable() = platformTools?.adbExecutable
 
   fun getAnnotationsJar() = components?.supportTools?.annotationsJar
 

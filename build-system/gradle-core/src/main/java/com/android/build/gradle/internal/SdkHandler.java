@@ -162,6 +162,23 @@ public class SdkHandler {
     }
 
     /**
+     * Returns the adb executable, attempting to install platform-tools first if it is missing.
+     *
+     * <p>Reports a warning if the platform-tools package is not present and could not be
+     * automatically downloaded and installed.
+     */
+    @Nullable
+    public File getAdbExecutable() {
+        SdkLoader loader = getSdkLoader();
+        if (loader == null) {
+            return null;
+        }
+        SdkInfo sdkInfo = loader.getSdkInfo(logger);
+        ensurePlatformToolsIsInstalledWarnOnFailure(loader);
+        return sdkInfo.getAdb();
+    }
+
+    /**
      * Try and make sure the platform tools are present.
      *
      * <p>Reports an evaluation warning if the platform tools package is not present and could not
@@ -169,9 +186,8 @@ public class SdkHandler {
      *
      * @return true if some download operation was attempted.
      */
-    public boolean ensurePlatformToolsIsInstalledWarnOnFailure() {
-        // Check if platform-tools are installed. We check here because realistically, all projects
-        // should have platform-tools in order to build.
+    private boolean ensurePlatformToolsIsInstalledWarnOnFailure(@NonNull SdkLoader loader) {
+        // Check if platform-tools are installed on demand when adb is requested.
         ProgressIndicator progress = consoleProgressIndicatorFactory.create();
         File sdkDir = SdkLocator.getSdkLocation(sdkLocationSourceSet, issueReporter).getDirectory();
         AndroidSdkHandler sdk =
@@ -180,19 +196,47 @@ public class SdkHandler {
         LocalPackage platformToolsPackage =
                 sdk.getLatestLocalPackageForPrefix(
                         SdkConstants.FD_PLATFORM_TOOLS, null, true, progress);
-        if (platformToolsPackage == null && sdkLoader != null) {
+        if (platformToolsPackage == null) {
             if (sdkLibData.useSdkDownload()) {
                 try {
-                    sdkLoader.installSdkTool(sdkLibData, SdkConstants.FD_PLATFORM_TOOLS);
+                    loader.getSdkInfo(logger);
+                    SynchronizedFile.getInstanceWithMultiProcessLocking(
+                                    androidLocationsProvider
+                                            .getPrefsLocation()
+                                            .resolve(SdkConstants.FD_PLATFORM_TOOLS)
+                                            .toFile())
+                            .write(
+                                    (file) ->
+                                            loader.installSdkTool(
+                                                    sdkLibData, SdkConstants.FD_PLATFORM_TOOLS));
                     return true;
-                } catch (LicenceNotAcceptedException e) {
-                    issueReporter.reportWarning(
-                            IssueReporter.Type.MISSING_SDK_PACKAGE,
-                            SdkConstants.FD_PLATFORM_TOOLS
-                                    + " package is not installed. Please accept the installation"
-                                    + " licence to continue",
-                            SdkConstants.FD_PLATFORM_TOOLS);
-                } catch (InstallFailedException e) {
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause();
+                    if (cause instanceof LicenceNotAcceptedException) {
+                        issueReporter.reportWarning(
+                                IssueReporter.Type.MISSING_SDK_PACKAGE,
+                                SdkConstants.FD_PLATFORM_TOOLS
+                                        + " package is not installed. Please accept the"
+                                        + " installation licence to continue",
+                                SdkConstants.FD_PLATFORM_TOOLS);
+                    } else if (cause instanceof InstallFailedException) {
+                        issueReporter.reportWarning(
+                                IssueReporter.Type.MISSING_SDK_PACKAGE,
+                                SdkConstants.FD_PLATFORM_TOOLS
+                                        + " package is not installed, and automatic installation"
+                                        + " failed.",
+                                SdkConstants.FD_PLATFORM_TOOLS);
+                    } else if (cause instanceof RuntimeException) {
+                        throw (RuntimeException) cause;
+                    } else {
+                        issueReporter.reportWarning(
+                                IssueReporter.Type.MISSING_SDK_PACKAGE,
+                                SdkConstants.FD_PLATFORM_TOOLS
+                                        + " package is not installed, and automatic installation"
+                                        + " failed.",
+                                SdkConstants.FD_PLATFORM_TOOLS);
+                    }
+                } catch (AndroidLocationsException e) {
                     issueReporter.reportWarning(
                             IssueReporter.Type.MISSING_SDK_PACKAGE,
                             SdkConstants.FD_PLATFORM_TOOLS

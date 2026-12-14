@@ -48,14 +48,29 @@ class SdkFullLoadingStrategy(
       sdkInitResult = false
       return false
     }
-    sdkHandler.ensurePlatformToolsIsInstalledWarnOnFailure()
     sdkInitResult = true
     sdkInfo = result.first
     targetInfo = result.second
     return true
   }
 
-  fun getAdbExecutable() = if (init()) sdkInfo.adb else null
+  private var platformToolsChecked = false
+  private var adbExecutable: File? = null
+
+  /**
+   * Returns the adb executable, trying to install platform-tools first if it is missing.
+   *
+   * platform-tools is only needed to interact with devices, so this is done lazily here rather than in [init]. Otherwise every build with
+   * an SDK that has no platform-tools would hit the network (and log warnings when offline) even when adb is never used.
+   */
+  @Synchronized
+  fun getAdbExecutable(): File? {
+    if (!platformToolsChecked) {
+      adbExecutable = sdkHandler.adbExecutable
+      platformToolsChecked = true
+    }
+    return adbExecutable
+  }
 
   fun getAnnotationsJar() = if (init()) sdkInfo.annotationsJar else null
 
@@ -103,5 +118,7 @@ class SdkFullLoadingStrategy(
   @Synchronized
   fun reset() {
     sdkInitResult = null
+    platformToolsChecked = false
+    adbExecutable = null
   }
 }

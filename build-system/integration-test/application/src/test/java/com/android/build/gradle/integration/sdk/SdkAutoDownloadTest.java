@@ -18,6 +18,7 @@ package com.android.build.gradle.integration.sdk;
 
 import static com.android.build.gradle.integration.common.truth.TruthHelper.assertThat;
 import static com.android.testutils.truth.PathSubject.assertThat;
+
 import static org.junit.Assert.assertNotNull;
 
 import com.android.SdkConstants;
@@ -40,9 +41,16 @@ import com.android.testutils.TestUtils;
 import com.android.testutils.apk.Apk;
 import com.android.utils.FileUtils;
 import com.android.utils.PathUtils;
+
 import com.google.common.base.Splitter;
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableSet;
+
+import org.junit.Assume;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,10 +61,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.junit.Assume;
-import org.junit.Before;
-import org.junit.Rule;
-import org.junit.Test;
 
 /** Tests for automatic SDK download from Gradle. */
 public class SdkAutoDownloadTest {
@@ -145,12 +149,15 @@ public class SdkAutoDownloadTest {
         Files.write(
                 addOnsListFile,
                 ("<?xml version=\"1.0\" ?>\n"
-                                + "<common:site-list xmlns:common=\"http://schemas.android.com/repository/android/sites-common/1\" xmlns:sdk=\"http://schemas.android.com/sdk/android/addons-list/5\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n"
-                                + "\t<site xsi:type=\"sdk:addonSiteType\">\n"
-                                + "\t\t<displayName>Google Inc.</displayName>\n"
-                                + "\t\t<url>addon2-4.xml</url>\n"
-                                + "\t</site>\n"
-                                + "</common:site-list>")
+                     + "<common:site-list"
+                     + " xmlns:common=\"http://schemas.android.com/repository/android/sites-common/1\""
+                     + " xmlns:sdk=\"http://schemas.android.com/sdk/android/addons-list/5\""
+                     + " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n"
+                     + "\t<site xsi:type=\"sdk:addonSiteType\">\n"
+                     + "\t\t<displayName>Google Inc.</displayName>\n"
+                     + "\t\t<url>addon2-4.xml</url>\n"
+                     + "\t</site>\n"
+                     + "</common:site-list>")
                         .getBytes(StandardCharsets.UTF_8));
 
         TestFileUtils.appendToFile(
@@ -263,8 +270,8 @@ public class SdkAutoDownloadTest {
     }
 
     /**
-     * Tests that missing platform tools don't break the build, and that the platform tools were
-     * automatically downloaded, when they weren't already installed.
+     * Tests that missing platform tools don't break the build and are not downloaded when they are
+     * not needed, but are automatically downloaded once adb is actually requested.
      */
     @Test
     public void checkPlatformToolsDownloading() throws Exception {
@@ -276,17 +283,25 @@ public class SdkAutoDownloadTest {
                         + System.lineSeparator()
                         + "android.buildToolsVersion \""
                         + BUILD_TOOLS_VERSION
-                        + "\"");
+                        + "\""
+                        + System.lineSeparator()
+                        + "def adb = androidComponents.sdkComponents.adb"
+                        + System.lineSeparator()
+                        + "tasks.register('printAdb') { doLast { println adb.get().asFile } }");
 
         File platformTools = FileUtils.join(mSdkHome, SdkConstants.FD_PLATFORM_TOOLS);
 
-        // Run one build to setup the SDK with it auto-downloaded
+        // Building does not need adb, so platform-tools must not be downloaded.
         getExecutor().run("assembleDebug");
+        assertThat(platformTools).doesNotExist();
+
+        // Requesting adb triggers the download.
+        getExecutor().run("printAdb");
         assertThat(platformTools).isDirectory();
 
         PathUtils.deleteRecursivelyIfExists(platformTools.toPath());
 
-        getOfflineExecutor().run("assembleDebug");
+        getOfflineExecutor().run("printAdb");
         assertThat(platformTools).doesNotExist();
     }
 
@@ -403,7 +418,8 @@ public class SdkAutoDownloadTest {
 
         assertThat(Throwables.getRootCause(result.getException()).getMessage())
                 .contains(
-                        "Failed to install the following Android SDK packages as some licences have not been accepted");
+                        "Failed to install the following Android SDK packages as some licences have"
+                                + " not been accepted");
         assertThat(Throwables.getRootCause(result.getException()).getMessage()).contains("ndk");
     }
     @NonNull
