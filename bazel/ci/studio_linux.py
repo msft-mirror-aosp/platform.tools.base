@@ -1,7 +1,6 @@
 """Implements studio-linux CI scripts."""
 
 import pathlib
-import shutil
 from typing import List
 
 from tools.base.bazel.ci import bazel
@@ -66,6 +65,7 @@ _EXTRA_TARGETS = [
     '//tools/base/ddmlib:incfs',
     '//tools/base/lint/libs/lint-tests:lint-tests',
     '//tools/base/bazel:local_maven_repository_generator_deploy.jar',
+    '//tools/base/build-system:agp_supported_versions',
     '//tools/base/build-system:documentation.zip',
     '//tools/vendor/google/adrt:android-studio-cros-skeleton.zip',
     '//tools/vendor/google/adrt:android-studio-nsis-prebuilt.zip',
@@ -177,6 +177,7 @@ _AGP_ARTIFACTS = [
     ('tools/base/preview/screenshot/preview_screenshot_maven_repo.zip', 'artifacts'),
     ('tools/base/studio-leakcanary/studio_leakcanary_gmaven_repo.zip', 'artifacts'),
     ('tools/base/build-system/android_gradle_plugin_9.zip', 'artifacts'),
+    ('tools/base/build-system/supported-versions.properties', 'agp-supported-versions.properties'),
 ]
 
 def studio_linux(build_env: bazel.BuildEnv) -> None:
@@ -216,7 +217,6 @@ def studio_linux(build_env: bazel.BuildEnv) -> None:
   result = studio.run_tests(build_env, flags, targets)
   if build_type == studio.BuildType.PRESUBMIT:
     failure_retry.validate_and_upload(build_env)
-  copy_agp_supported_versions(build_env)
   if studio.is_build_successful(result):
     copy_artifacts(
         build_env,
@@ -286,16 +286,6 @@ def build_flags(
 
       '--jobs=500',
   ]
-
-
-def copy_agp_supported_versions(build_env: bazel.BuildEnv) -> None:
-  """Copies the agp-supported-versions file to the dist directory."""
-  workspace_path = pathlib.Path(build_env.workspace_dir)
-  dist_path = pathlib.Path(build_env.dist_dir)
-  shutil.copy2(
-      workspace_path / 'tools/base/build-system/supported-versions.properties',
-      dist_path / 'agp-supported-versions.properties',
-  )
 
 
 def reset_artifacts(build_env: bazel.BuildEnv) -> None:

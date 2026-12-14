@@ -52,17 +52,6 @@ with open("../common/release_version.bzl", "r+") as f:
     f.seek(0)
     f.write(file)
     f.truncate()
-with open("../build-system/supported-versions.properties", "r+") as f:
-    file = f.read()
-    oldVersion = r'gradle_minimum=.*'
-    newVersion = 'gradle_minimum=' + gradleVersion
-    file = re.sub(oldVersion, newVersion, file)
-    oldDefault = r'gradle_default=.*'
-    newDefault = 'gradle_default=' + gradleVersion
-    file = re.sub(oldDefault, newDefault, file)
-    f.seek(0)
-    f.write(file)
-    f.truncate()
 with open("../common/src/main/java/com/android/SdkConstants.java", "r+") as f:
     file = f.read()
     oldVersion = r'GRADLE_LATEST_VERSION = ".*?(?=")'

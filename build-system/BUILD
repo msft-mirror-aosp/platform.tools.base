@@ -1,9 +1,12 @@
 load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
 load("@rules_java//java:defs.bzl", "java_import", "java_library")
 load("@rules_python//python:defs.bzl", "py_binary")
+load("//tools/base/bazel:expand_template.bzl", "expand_template")
 load("//tools/base/bazel:gradle.bzl", "gradle_build", "gradle_test")
+load("//tools/base/bazel:maven/r8-version.bzl", "R8_VERSION")
 load("//tools/base/bazel:maven.bzl", "maven_library", "maven_repository")
 load("//tools/base/build-system/integration-test:common-dependencies.bzl", "KGP_FOR_TESTS", "KGP_VERSION_FOR_TESTS")
+load("//tools/base/common:kotlin_version.bzl", "KOTLIN_VERSION_AGP_COMPILES_AGAINST", "KOTLIN_VERSION_AGP_DEFAULTS_TO")
 load("//tools/base/common:version.bzl", "BUILD_VERSION", "GRADLE_LATEST_VERSION", "IS_AGP_RELEASE_BRANCH")
 load("hybrid_build.bzl", "GRADLE_PROPERTIES")
 
@@ -408,9 +411,25 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# Generates supported-versions.properties for Studio's rapid release workflows
+# (https://rapid.corp.google.com/#/release/android_studio) to update
+# developers.android.com release notes.
+expand_template(
+    name = "agp_supported_versions",
+    out = "supported-versions.properties",
+    substitutions = {
+        "{GRADLE_DEFAULT_VERSION}": GRADLE_LATEST_VERSION,
+        "{GRADLE_MINIMUM_VERSION}": GRADLE_LATEST_VERSION,
+        "{KGP_DEFAULT_VERSION}": KOTLIN_VERSION_AGP_DEFAULTS_TO,
+        "{KGP_MINIMUM_VERSION}": KOTLIN_VERSION_AGP_COMPILES_AGAINST,
+        "{R8_DEFAULT_VERSION}": R8_VERSION,
+    },
+    template = "supported-versions.properties.template",
+)
+
 filegroup(
     name = "supported_versions_properties_file",
-    srcs = ["supported-versions.properties"],
+    srcs = [":agp_supported_versions"],
     visibility = ["//tools/base/common:__pkg__"],
 )
 

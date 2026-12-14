@@ -18,8 +18,8 @@
 # Used as a data source by developers.android.com
 
 # Versions
-gradle_minimum=9.9.3
-gradle_default=9.9.3
+gradle_minimum={GRADLE_MINIMUM_VERSION}
+gradle_default={GRADLE_DEFAULT_VERSION}
 build_tools_minimum=37.0.0
 build_tools_default=37.0.0
 max_supported_android_version=37
@@ -27,9 +27,9 @@ ndk_minimum=N/A
 ndk_default=28.2.13676358
 jdk_minimum=17
 jdk_default=17
-kgp_minimum=2.2.10
-kgp_default=2.5.0
-r8_default=9.6.0
+kgp_minimum={KGP_MINIMUM_VERSION}
+kgp_default={KGP_DEFAULT_VERSION}
+r8_default={R8_DEFAULT_VERSION}
 
 # Additional Metadata
 gradle_name=Gradle

@@ -15,8 +15,8 @@ LAST_STABLE_BUILD_VERSION = "9.5.3"
 
 # The default/minimum Gradle version supported by the in-development
 # AGP version (BUILD_VERSION). Keep in sync with
-# SdkConstants.GRADLE_LATEST_VERSION and
-# tools/base/build-system/supported-versions.properties.
+# SdkConstants.GRADLE_LATEST_VERSION;
+# tools/base/build-system/supported-versions.properties is generated from this.
 GRADLE_LATEST_VERSION = "9.9.3"
 
 # Mapping of AGP major.minor versions to their minimum required
