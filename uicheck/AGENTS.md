@@ -1,6 +1,6 @@
 # UI Check Agent Guide
 
-Standalone headless UI Check analyzers and config adapters for rendered previews (`tools/base/uicheck`). Keep `uicheck/common` (`tools.uicheck.common`) and `uicheck/validators` (`tools.uicheck.validators`) strictly LayoutLib-free and `intellij-core`-free (do not depend on `uicheck/config` or `standalone-render/lib`); only `uicheck/config` (`tools.uicheck.config`) bridges to `standalone-render/lib`.
+Standalone headless UI Check analyzers and config adapters for rendered previews (`tools/base/uicheck`). Keep `uicheck/common` (`tools.uicheck.common`) and `uicheck/validators` (`tools.uicheck.validators`) strictly LayoutLib-free and `intellij-core`-free (do not depend on `uicheck/config`, `uicheck/studio-validators`, or `standalone-render/lib`); only `uicheck/config` (`tools.uicheck.config`) bridges to `standalone-render/lib`, and `uicheck/studio-validators` (`tools.uicheck.studio-validators`) houses Studio's LayoutLib-backed `StudioUiCheckAnalyzer` checks.
 
 ## Code Review Invariants
 

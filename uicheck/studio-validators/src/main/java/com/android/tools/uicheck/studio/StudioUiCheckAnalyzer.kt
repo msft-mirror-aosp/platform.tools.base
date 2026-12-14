@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint
+package com.android.tools.uicheck.studio
 
 import android.view.accessibility.AccessibilityNodeInfo
 import com.android.ide.common.rendering.api.ViewInfo
@@ -24,18 +24,18 @@ import com.android.utils.HtmlBuilder
 import kotlin.collections.emptyList
 
 /** Base class for all Visual Linting analyzers. */
-abstract class VisualLintAnalyzer {
+abstract class StudioUiCheckAnalyzer {
   abstract val type: UiCheckErrorType
 
-  /** Analyze the given [VisualLintRenderResult] for visual lint issues and return found [VisualLintIssueContent]s */
-  fun analyze(renderResult: VisualLintRenderResult): List<VisualLintIssueContent> {
+  /** Analyze the given [UiCheckRenderResult] for visual lint issues and return found [UiCheckIssueContent]s */
+  fun analyze(renderResult: UiCheckRenderResult): List<UiCheckIssueContent> {
     val configuration = renderResult.configuration ?: return emptyList()
     return findIssues(renderResult, configuration)
   }
 
-  abstract fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent>
+  abstract fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent>
 
-  data class VisualLintIssueContent(
+  data class UiCheckIssueContent(
     val view: ViewInfo?,
     val message: String,
     val atfIssue: ValidatorData.Issue? = null,
@@ -55,21 +55,21 @@ abstract class VisualLintAnalyzer {
       return clazz.isInstance(viewInfo.viewObject) || clazz.canonicalName == viewInfo.className
     }
 
-    fun pxToDp(config: VisualLintConfiguration, androidPx: Int): Int {
+    fun pxToDp(config: UiCheckConfiguration, androidPx: Int): Int {
       val dpiValue = config.density.dpiValue
       return androidPx * DEFAULT_DENSITY / dpiValue
     }
   }
 }
 
-/** [VisualLintViewInfoProvider] used by [VisualLintAnalyzer]. */
-object ViewInfoProvider : VisualLintViewInfoProvider {
-  /** Custom [VisualLintViewInfoProvider] that can be used to override the default behavior. */
-  private var customProvider: VisualLintViewInfoProvider? = null
+/** [UiCheckViewInfoProvider] used by [StudioUiCheckAnalyzer]. */
+object ViewInfoProvider : UiCheckViewInfoProvider {
+  /** Custom [UiCheckViewInfoProvider] that can be used to override the default behavior. */
+  private var customProvider: UiCheckViewInfoProvider? = null
 
-  /** Sets a custom [VisualLintViewInfoProvider]. */
+  /** Sets a custom [UiCheckViewInfoProvider]. */
   @JvmStatic
-  fun setCustomProvider(provider: VisualLintViewInfoProvider?) {
+  fun setCustomProvider(provider: UiCheckViewInfoProvider?) {
     customProvider = provider
   }
 

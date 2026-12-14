@@ -13,13 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 
 private const val BOTTOM_APP_BAR_CLASS_NAME = "com.google.android.material.bottomappbar.BottomAppBar"
@@ -27,13 +27,13 @@ private const val NAVIGATION_RAIL_URL = "https://d.android.com/r/studio-ui/desig
 private const val NAVIGATION_DRAWER_URL = "https://d.android.com/r/studio-ui/designer/material/navigation-drawer"
 private const val TOP_APP_BAR_URL = "https://d.android.com/r/studio-ui/designer/material/top-app-bar"
 
-/** [VisualLintAnalyzer] for issues where a BottomAppBar is used on non-compact screens. */
-object BottomAppBarAnalyzer : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues where a BottomAppBar is used on non-compact screens. */
+object BottomAppBarAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.BOTTOM_APP_BAR
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val orientation = configuration.deviceState?.orientation ?: return issues
     val dimension = configuration.device?.getScreenSize(orientation) ?: return issues
     val width = pxToDp(configuration, dimension.width)
@@ -51,7 +51,7 @@ object BottomAppBarAnalyzer : VisualLintAnalyzer() {
     return issues
   }
 
-  private fun createIssueContent(view: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(view: ViewInfo): UiCheckIssueContent {
     val content = { count: Int ->
       HtmlBuilder()
         .add("Bottom app bars are only recommended for compact screens, ")
@@ -65,7 +65,7 @@ object BottomAppBarAnalyzer : VisualLintAnalyzer() {
         .addLink("top app bar", TOP_APP_BAR_URL)
         .add(" for breakpoints over 600dp.")
     }
-    return VisualLintIssueContent(
+    return UiCheckIssueContent(
       view = view,
       message = "Bottom app bars are only recommended for compact screens",
       descriptionProvider = content,

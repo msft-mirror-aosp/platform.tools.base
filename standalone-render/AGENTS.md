@@ -18,7 +18,7 @@ tools/base/bazel/bazel test --test_tag_filters=-ci:perfgate-linux //tools/base/s
 
 Enforce these diff-scoped invariants on added or modified (`+`) lines across UI
 Tools `tools/base` modules (`standalone-render`, `multipreview-asm`, `uicheck`,
-`visual-lint`, `preview`, `layoutlib-api`, `layoutlib-extensions`,
+`preview`, `layoutlib-api`, `layoutlib-extensions`,
 `dynamic-layout-inspector`, `ui-inspector`, `aspects_agent`, `draw9patch`,
 `ninepatch`, and `vector-drawable-tool`), applying each rule to the modules in
 its documented scope:
@@ -32,7 +32,7 @@ its documented scope:
     `draw9patch`, `dynamic-layout-inspector`, `layoutlib-api`,
     `layoutlib-extensions`, `multipreview-asm`, `ninepatch`, `preview`,
     `ui-inspector`, `uicheck/common`, `uicheck/validators`,
-    `vector-drawable-tool`, `visual-lint`) must
+    `vector-drawable-tool`) must
     **never** import IntelliJ SDK (`com.intellij.*`) or Android Studio IDE
     plugin (`com.android.tools.idea.*`) classes, or add new
     `@intellij//:intellij-sdk` / IDE-plugin target dependencies outside the
@@ -54,7 +54,7 @@ its documented scope:
     `com.android.tools.idea.layoutinspector.*`).
   - Existing `iml_module` IDE wrapper targets in `BUILD` files (such as in
     `draw9patch`, `layoutlib-api`, `layoutlib-extensions`, `multipreview-asm`,
-    `ninepatch`, and `visual-lint`) may continue declaring
+    `ninepatch`, and `uicheck/studio-validators`) may continue declaring
     `@intellij//:intellij-sdk` alongside their standalone `tools.*` /
     `maven_library` targets, and `dynamic-layout-inspector/common/BUILD`
     defines only `iml_module(name = "studio.dynamic-layout-inspector.common")`
@@ -104,7 +104,7 @@ its documented scope:
 ### G3. `RenderTask`, `RenderResult` & `Graphics2D` Disposal, Cache Keys, and Multiplatform `@Preview`
 - **Scope:** `standalone-render`, `layoutlib-api`, `multipreview-asm`,
   `draw9patch`, `ninepatch` (plus `BufferedImage` buffer isolation only in
-  `uicheck` and `visual-lint`; see `../preview/AGENTS.md` for
+  `uicheck`; see `../preview/AGENTS.md` for
   `preview/screenshot`'s `Renderer.close()` and classloader invariants).
 - **Rule:** Dispose every `RenderTask` (`task.disposeAsync()`), every returned
   `RenderResult` via `Disposer.dispose(result)` (never raw `result.dispose()`,
@@ -149,14 +149,14 @@ its documented scope:
     `Disposer.dispose(result)` across error and teardown paths.
   - Android-only `PreviewDiscoveryEngine` in `standalone-render` (intentionally
     AndroidX-only), asset/bridge libraries (`layoutlib-api`, `draw9patch`,
-    `ninepatch`), and post-render analyzers (`uicheck`, `visual-lint`) do not
-    process KMP `@Composable` previews (and `uicheck` / `visual-lint` do not
+    `ninepatch`), and post-render analyzers (`uicheck`) do not
+    process KMP `@Composable` previews (and `uicheck` does not
     manage `RenderTask`, `RenderResult`, or `Graphics2D`).
 
 ### G4. Deterministic Guest, Bytecode & Inspector Regression Testing (All Covered Modules)
 - **Rule:** Accompany bug fixes (`Bug:` / `Fixes:`) and behavioral changes in
   standalone rendering, `multipreview-asm`, `aspects_agent`, `preview`,
-  `uicheck`, `visual-lint`, or inspector protocols with targeted, deterministic
+  `uicheck`, or inspector protocols with targeted, deterministic
   unit tests when a testable seam exists. Avoid fragile mocks of internal
   Compose runtime structures (`LayoutNode`, `CompositionData`, slot tables) and
   avoid `Thread.sleep` where virtual coroutine time (`runTest`,

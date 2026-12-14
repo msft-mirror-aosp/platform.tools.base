@@ -13,25 +13,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.graphics.Rect
 import android.widget.TextView
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintBaseConfigIssues
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckBaseConfigIssues
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 
-/** [VisualLintAnalyzer] for issues with texts in different locales. */
-class LocaleAnalyzer(private val baseConfigIssues: VisualLintBaseConfigIssues) : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues with texts in different locales. */
+class LocaleAnalyzer(private val baseConfigIssues: UiCheckBaseConfigIssues) : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.LOCALE_TEXT
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
 
     if (isBaseConfig(configuration)) {
       val viewsToAnalyze = ArrayDeque(renderResult.rootViews)
@@ -52,9 +52,9 @@ class LocaleAnalyzer(private val baseConfigIssues: VisualLintBaseConfigIssues) :
   }
 
   /** Builds map of base config issues. Map contains component as hash, and boolean on the types of issues as value */
-  private fun buildMap(view: ViewInfo, baseConfigIssues: VisualLintBaseConfigIssues) {
+  private fun buildMap(view: ViewInfo, baseConfigIssues: UiCheckBaseConfigIssues) {
     getKey(view)?.let { key ->
-      baseConfigIssues.componentState.getOrPut(key) { VisualLintBaseConfigIssues.BaseConfigComponentState() }.hasI18NEllipsis =
+      baseConfigIssues.componentState.getOrPut(key) { UiCheckBaseConfigIssues.BaseConfigComponentState() }.hasI18NEllipsis =
         isEllipsized(view)
       baseConfigIssues.componentState[key]!!.hasI18NTextTooBig = isTextTooBig(view)
     }
@@ -73,7 +73,7 @@ class LocaleAnalyzer(private val baseConfigIssues: VisualLintBaseConfigIssues) :
   }
 
   /** Returns true if the configuration is the base configuration. */
-  private fun isBaseConfig(config: VisualLintConfiguration?): Boolean {
+  private fun isBaseConfig(config: UiCheckConfiguration?): Boolean {
     // TODO: Follow up and investigate if there's better way to detect base config.
     return config?.locale?.toString() == "__"
   }
@@ -81,10 +81,10 @@ class LocaleAnalyzer(private val baseConfigIssues: VisualLintBaseConfigIssues) :
   /** Find issues related to locale texts */
   private fun findLocaleIssues(
     view: ViewInfo,
-    baseConfigIssues: VisualLintBaseConfigIssues,
-    configuration: VisualLintConfiguration,
-  ): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+    baseConfigIssues: UiCheckBaseConfigIssues,
+    configuration: UiCheckConfiguration,
+  ): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val key = getKey(view) ?: return issues
     val value = baseConfigIssues.componentState[key]
     val locale = configuration.locale.toString()
@@ -98,22 +98,22 @@ class LocaleAnalyzer(private val baseConfigIssues: VisualLintBaseConfigIssues) :
   }
 
   /** Create issues related to text ellipsized */
-  private fun createEllipsizedIssue(view: ViewInfo, locale: String): VisualLintIssueContent {
+  private fun createEllipsizedIssue(view: ViewInfo, locale: String): UiCheckIssueContent {
     val summary = "The text is ellipsized in locale \"$locale\"."
     val content =
       HtmlBuilder()
         .add("The text is ellipsized in locale \"$locale\" but not in default locale.")
         .newline()
         .add("This might not be the intended behaviour. Consider increasing the text view size.")
-    return VisualLintIssueContent(view, summary) { content }
+    return UiCheckIssueContent(view, summary) { content }
   }
 
   /** Create issues related to text being too big (so it doesn't fit in text view) */
   private fun createTextTooBigIssue(
-    value: VisualLintBaseConfigIssues.BaseConfigComponentState?,
+    value: UiCheckBaseConfigIssues.BaseConfigComponentState?,
     view: ViewInfo,
     locale: String,
-  ): VisualLintIssueContent {
+  ): UiCheckIssueContent {
     val summary = "The text might be cut off."
     val content =
       if (value == null) {
@@ -125,7 +125,7 @@ class LocaleAnalyzer(private val baseConfigIssues: VisualLintBaseConfigIssues) :
           .newline()
           .add("This behavior is different from default locale and might not be intended behavior.")
       }
-    return VisualLintIssueContent(view, summary) { content }
+    return UiCheckIssueContent(view, summary) { content }
     // TODO: As a follow up, create a render lint that captures base locale text being cut off.
   }
 

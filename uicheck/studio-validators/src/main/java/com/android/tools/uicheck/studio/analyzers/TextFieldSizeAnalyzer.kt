@@ -13,25 +13,25 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.widget.EditText
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 
 private const val TEXT_FIELD_MAX_DP_WIDTH = 488
 
-/** [VisualLintAnalyzer] for issues where a text field is wider than the recommended 488dp. */
-object TextFieldSizeAnalyzer : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues where a text field is wider than the recommended 488dp. */
+object TextFieldSizeAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.TEXT_FIELD_SIZE
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val viewsToAnalyze = ArrayDeque(renderResult.rootViews)
     while (viewsToAnalyze.isNotEmpty()) {
       val view = viewsToAnalyze.removeLast()
@@ -43,7 +43,7 @@ object TextFieldSizeAnalyzer : VisualLintAnalyzer() {
     return issues
   }
 
-  private fun isWideTextField(view: ViewInfo, configuration: VisualLintConfiguration): Boolean {
+  private fun isWideTextField(view: ViewInfo, configuration: UiCheckConfiguration): Boolean {
     if (!checkIsClass(view, EditText::class.java)) {
       return false
     }
@@ -51,7 +51,7 @@ object TextFieldSizeAnalyzer : VisualLintAnalyzer() {
     return widthInDp > TEXT_FIELD_MAX_DP_WIDTH
   }
 
-  private fun createIssueContent(view: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(view: ViewInfo): UiCheckIssueContent {
     val summary = "The text field ${nameWithId(view)} is too wide"
     val simpleName = simpleName(view)
     val provider = { count: Int ->
@@ -60,6 +60,6 @@ object TextFieldSizeAnalyzer : VisualLintAnalyzer() {
         .newline()
         .add("Material Design recommends text fields to be no wider than ${TEXT_FIELD_MAX_DP_WIDTH}dp")
     }
-    return VisualLintIssueContent(view = view, message = summary, descriptionProvider = provider)
+    return UiCheckIssueContent(view = view, message = summary, descriptionProvider = provider)
   }
 }

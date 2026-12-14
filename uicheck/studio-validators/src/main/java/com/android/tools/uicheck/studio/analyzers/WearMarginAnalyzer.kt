@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.view.ViewGroup
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 
 private const val MIN_ROUND_MARGIN_RATIO = 0.052
@@ -29,13 +29,13 @@ private const val MIN_RECT_MARGIN_RATIO = 0.025
 private const val VIEW_CLASS_NAME = "android.view.View"
 private const val COMPOSE_VIEW_CLASS_NAME = "androidx.compose.ui.platform.ComposeView"
 
-/** [VisualLintAnalyzer] for issues where a view is too close to the side of a Wear OS device. */
-object WearMarginAnalyzer : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues where a view is too close to the side of a Wear OS device. */
+object WearMarginAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.WEAR_MARGIN
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val viewsToAnalyze = ArrayDeque<ViewWithParentBounds>()
     val orientation = configuration.deviceState?.orientation ?: return issues
     val width = configuration.device?.getScreenSize(orientation)?.width ?: return issues
@@ -65,7 +65,7 @@ object WearMarginAnalyzer : VisualLintAnalyzer() {
     return issues
   }
 
-  private fun createIssueContent(view: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(view: ViewInfo): UiCheckIssueContent {
     val summary = "The view ${nameWithId(view)} is too close to the side of the device"
     val simpleName = simpleName(view)
     val provider = { count: Int ->
@@ -77,7 +77,7 @@ object WearMarginAnalyzer : VisualLintAnalyzer() {
             " and ${MIN_ROUND_MARGIN_RATIO * 100}% for round devices."
         )
     }
-    return VisualLintIssueContent(view = view, message = summary, descriptionProvider = provider)
+    return UiCheckIssueContent(view = view, message = summary, descriptionProvider = provider)
   }
 
   /**

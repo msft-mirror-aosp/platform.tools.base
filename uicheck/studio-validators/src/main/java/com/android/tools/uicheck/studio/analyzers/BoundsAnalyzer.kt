@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.widget.ScrollView
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 
 private val scrollViewInterfaces =
@@ -32,13 +32,13 @@ private val scrollViewInterfaces =
     "androidx.core.view.NestedScrollingParent3",
   )
 
-/** [VisualLintAnalyzer] for issues where a child view is not fully contained within the bounds of its parent. */
-object BoundsAnalyzer : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues where a child view is not fully contained within the bounds of its parent. */
+object BoundsAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.BOUNDS
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val viewsToAnalyze = ArrayDeque(renderResult.rootViews.filterNot { isScrollingView(it) })
     while (viewsToAnalyze.isNotEmpty()) {
       val view = viewsToAnalyze.removeLast()
@@ -62,7 +62,7 @@ object BoundsAnalyzer : VisualLintAnalyzer() {
     return (child.top < 0 || child.bottom > height || child.left < 0 || child.right > width)
   }
 
-  private fun createIssueContent(view: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(view: ViewInfo): UiCheckIssueContent {
     val viewName = simpleName(view)
     val summary = "${nameWithId(view)} is partially hidden in layout"
     val provider = { count: Int ->
@@ -75,7 +75,7 @@ object BoundsAnalyzer : VisualLintAnalyzer() {
         .newline()
         .add("Fix this issue by adjusting the size or position of $viewName.")
     }
-    return VisualLintIssueContent(view = view, message = summary, descriptionProvider = provider)
+    return UiCheckIssueContent(view = view, message = summary, descriptionProvider = provider)
   }
 
   private fun isScrollingView(view: ViewInfo): Boolean {

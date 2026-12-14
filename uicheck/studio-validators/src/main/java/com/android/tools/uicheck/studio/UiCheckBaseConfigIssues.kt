@@ -13,10 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint
+package com.android.tools.uicheck.studio
 
 /** Meta data for base config issues. */
-class VisualLintBaseConfigIssues {
+class UiCheckBaseConfigIssues {
 
   /** List of issues that current component has in base configuration. */
   data class BaseConfigComponentState(var hasI18NEllipsis: Boolean = false, var hasI18NTextTooBig: Boolean = false)

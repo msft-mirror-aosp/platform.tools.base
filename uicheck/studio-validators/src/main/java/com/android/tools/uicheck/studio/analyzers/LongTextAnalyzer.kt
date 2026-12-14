@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.graphics.RectF
 import android.view.accessibility.AccessibilityNodeInfo
@@ -21,21 +21,21 @@ import android.view.accessibility.AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTE
 import android.widget.TextView
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 
 /** Maximum length of a line of text, according to Material Design guidelines. */
 private const val MAX_LENGTH = 120
 
-/** [VisualLintAnalyzer] for issues where a line of text is longer than [MAX_LENGTH] characters. */
-object LongTextAnalyzer : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues where a line of text is longer than [MAX_LENGTH] characters. */
+object LongTextAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.LONG_TEXT
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val viewsToAnalyze = ArrayDeque(renderResult.rootViews)
     while (viewsToAnalyze.isNotEmpty()) {
       val view = viewsToAnalyze.removeLast()
@@ -85,7 +85,7 @@ object LongTextAnalyzer : VisualLintAnalyzer() {
     return false
   }
 
-  private fun createIssueContent(view: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(view: ViewInfo): UiCheckIssueContent {
     val summary = "${nameWithId(view)} has lines containing more than 120 characters"
     val simpleName = simpleName(view)
     val url = "https://m3.material.io/foundations/layout/applying-layout/window-size-classes#a9594611-a6d4-4dce-abcb-15e7dd431f8a"
@@ -97,6 +97,6 @@ object LongTextAnalyzer : VisualLintAnalyzer() {
         .addLink("multi-column layout", url)
         .add(" for breakpoints >= 600dp.")
     }
-    return VisualLintIssueContent(view = view, message = summary, descriptionProvider = provider)
+    return UiCheckIssueContent(view = view, message = summary, descriptionProvider = provider)
   }
 }

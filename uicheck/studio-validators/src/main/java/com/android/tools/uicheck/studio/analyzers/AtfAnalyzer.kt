@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -24,16 +24,16 @@ import com.android.tools.idea.validator.ValidatorHierarchy
 import com.android.tools.idea.validator.ValidatorResult
 import com.android.tools.idea.validator.ValidatorUtil
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintAnalyzer.VisualLintIssueContent
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer.UiCheckIssueContent
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 import com.android.utils.XmlUtils
 import java.util.EnumSet
 
-/** [VisualLintAnalyzer] for issues coming from the Accessibility Testing Framework. */
-object AtfAnalyzer : VisualLintAnalyzer() {
+/** [StudioUiCheckAnalyzer] for issues coming from the Accessibility Testing Framework. */
+object AtfAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.ATF
 
@@ -44,7 +44,7 @@ object AtfAnalyzer : VisualLintAnalyzer() {
   }
 
   /** Analyze the given [RenderResult] for issues related to ATF that overlaps with visual lint. */
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
     when (val validatorResult = renderResult.validatorResult) {
       is ValidatorHierarchy -> {
         if (!validatorResult.isHierarchyBuilt) {
@@ -69,10 +69,10 @@ object AtfAnalyzer : VisualLintAnalyzer() {
 }
 
 private fun validateAndUpdateLint(
-  renderResult: VisualLintRenderResult,
+  renderResult: UiCheckRenderResult,
   validatorResult: ValidatorResult,
-): MutableList<VisualLintIssueContent> {
-  val issues = ArrayList<VisualLintIssueContent>()
+): MutableList<UiCheckIssueContent> {
+  val issues = ArrayList<UiCheckIssueContent>()
   val accessibilityToViewInfo = mutableMapOf<AccessibilityNodeInfo, ViewInfo>()
   val viewToViewInfo = mutableMapOf<View, ViewInfo>()
   val viewsToAnalyze = ArrayDeque(renderResult.rootViews)
@@ -91,7 +91,7 @@ private fun validateAndUpdateLint(
     ) {
       val viewInfo = viewInfoFromSrcId(validatorResult, it.mSrcId, accessibilityToViewInfo, viewToViewInfo)
       val description = it.describe()
-      issues.add(VisualLintIssueContent(view = viewInfo, message = it.summarize(), atfIssue = it) { HtmlBuilder().addHtml(description) })
+      issues.add(UiCheckIssueContent(view = viewInfo, message = it.summarize(), atfIssue = it) { HtmlBuilder().addHtml(description) })
     }
   }
   return issues

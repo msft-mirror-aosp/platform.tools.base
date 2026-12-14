@@ -55,7 +55,7 @@ private val VIEW_IMAGE_ACCESSIBILITY_CLASS_NAMES =
 
 /**
  * Returns true if this classic Android `View` node is a `TextView` or `TextView` subclass (including `Button`, `CompoundButton`, and
- * `EditText`), matching `VisualLintAnalyzer.checkIsClass(view, TextView::class.java)` via the exported `accessibilityClassName`.
+ * `EditText`), matching `StudioUiCheckAnalyzer.checkIsClass(view, TextView::class.java)` via the exported `accessibilityClassName`.
  *
  * Known divergences: non-clickable/non-checkable Material `Chip`s report `android.view.View`, and custom `TextView` subclasses that
  * override `getAccessibilityClassName()` to a non-framework class name are not matched.

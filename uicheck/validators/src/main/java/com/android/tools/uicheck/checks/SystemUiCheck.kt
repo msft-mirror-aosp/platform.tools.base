@@ -116,10 +116,10 @@ object SystemUiCheck : ComponentTreeCheck {
   /**
    * Returns true if this node is subject to system UI inset overlap checks in either XML (`View`) or Compose.
    *
-   * Note: In `SystemUiAnalyzer`, `VisualLintAnalyzer.checkIsClass` checks `TextView.isInstance(viewObject)` on Views (matching `EditText`
-   * and `CompoundButton` subclasses) but checks exact `className` equality (`"android.widget.TextView"` or `"android.widget.Button"`) on
-   * Compose `AccessibilityNodeInfo`s, which matches `Text` and `Role.Button` controls while omitting `TextField`, `Tab`, `Checkbox`,
-   * `RadioButton`, and `Switch`.
+   * Note: In `SystemUiAnalyzer`, `StudioUiCheckAnalyzer.checkIsClass` checks `TextView.isInstance(viewObject)` on Views (matching
+   * `EditText` and `CompoundButton` subclasses) but checks exact `className` equality (`"android.widget.TextView"` or
+   * `"android.widget.Button"`) on Compose `AccessibilityNodeInfo`s, which matches `Text` and `Role.Button` controls while omitting
+   * `TextField`, `Tab`, `Checkbox`, `RadioButton`, and `Switch`.
    *
    * @param inComposeTextField true when this node sits inside a Compose text field subtree, where inner `Text` labels are skipped while
    *   `Role.Button` children (such as leading or trailing `IconButton`s) are still checked.

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint
+package com.android.tools.uicheck.studio
 
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.ide.common.resources.Locale
@@ -26,7 +26,7 @@ import com.android.sdklib.devices.State
  *
  * It contains the view hierarchy, configuration context, and optional results from the Layout Validator (Accessibility Test Framework).
  */
-data class VisualLintRenderResult(
+data class UiCheckRenderResult(
   /** The list of root [ViewInfo] objects representing the view hierarchy. */
   val rootViews: List<ViewInfo>,
 
@@ -34,7 +34,7 @@ data class VisualLintRenderResult(
   val systemRootViews: List<ViewInfo>,
 
   /** The configuration used for the rendering. */
-  val configuration: VisualLintConfiguration?,
+  val configuration: UiCheckConfiguration?,
 
   /**
    * The optional result from the validator (e.g., Accessibility Test Framework). This may be null if validation was not performed or not
@@ -52,4 +52,4 @@ data class VisualLintRenderResult(
  *
  * This configuration provides context about the environment in which the layout was rendered, such as screen density and locale.
  */
-data class VisualLintConfiguration(val device: Device?, val deviceState: State?, val density: Density, val locale: Locale)
+data class UiCheckConfiguration(val device: Device?, val deviceState: State?, val density: Density, val locale: Locale)

@@ -3,10 +3,9 @@ load("//tools/base/bazel:kotlin.bzl", "kotlin_library")
 
 # managed by go/iml_to_build
 iml_module(
-    name = "studio.android.sdktools.visual-lint",
+    name = "studio.android.sdktools.uicheck.studio-validators",
     srcs = ["src/main/java"],
-    iml_files = ["android.sdktools.visual-lint.iml"],
-    lint_baseline = "lint_baseline.xml",
+    iml_files = ["android.sdktools.uicheck.studio-validators.iml"],
     visibility = ["//visibility:public"],
     # do not sort: must match IML order
     deps = [
@@ -21,9 +20,8 @@ iml_module(
 )
 
 kotlin_library(
-    name = "tools.visual-lint",
+    name = "tools.uicheck.studio-validators",
     srcs = glob(["src/main/java/**/*.kt"]),
-    lint_baseline = "lint_baseline.xml",
     visibility = ["//visibility:public"],
     deps = [
         "//tools/adt/idea/.idea/libraries:layoutlib",

@@ -23,7 +23,7 @@ internal const val COMPACT_WIDTH_BREAKPOINT_DP = 600
 
 /**
  * Converts this pixel value to density-independent pixels at [densityDpi], rounded to the nearest integer dp to absorb 1px float-to-int
- * bounds quantization (unlike `VisualLintAnalyzer.pxToDp`, which truncates).
+ * bounds quantization (unlike `StudioUiCheckAnalyzer.pxToDp`, which truncates).
  */
 internal fun Int.pxToDp(densityDpi: Int): Int {
   val dpi = densityDpi.coerceAtLeast(1)

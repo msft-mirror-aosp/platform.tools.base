@@ -13,14 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint
+package com.android.tools.uicheck.studio
 
 import com.android.ide.common.rendering.api.ViewInfo
 
 /**
  * Provider for information about [ViewInfo] that might be specific to certain rendering environments (e.g. XML vs Compose, Android Studio).
  */
-interface VisualLintViewInfoProvider {
+interface UiCheckViewInfoProvider {
   /** Returns the simple name for the given [ViewInfo]. */
   fun simpleName(viewInfo: ViewInfo): String
 

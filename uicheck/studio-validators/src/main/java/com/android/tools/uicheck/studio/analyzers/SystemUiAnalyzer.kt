@@ -13,23 +13,23 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.widget.Button
 import android.widget.TextView
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 import java.awt.Rectangle
 
 /**
- * [VisualLintAnalyzer] for issues where a view is covered by System UI. Limit to covered [TextView] and [Button] as they are the most
+ * [StudioUiCheckAnalyzer] for issues where a view is covered by System UI. Limit to covered [TextView] and [Button] as they are the most
  * likely to be wrongly covered by another view.
  */
-object SystemUiAnalyzer : VisualLintAnalyzer() {
+object SystemUiAnalyzer : StudioUiCheckAnalyzer() {
   private const val STATUS_BAR_CLASS = "com.android.layoutlib.bridge.bars.StatusBar"
   private const val NAVIGATION_BAR_CLASS = "com.android.layoutlib.bridge.bars.NavigationBar"
   private const val DISPLAY_CUTOUT_CLASS = "com.android.layoutlib.bridge.bars.DisplayCutout"
@@ -38,8 +38,8 @@ object SystemUiAnalyzer : VisualLintAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.SYSTEM_UI
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
 
     val systemUiBounds = mutableListOf<Rectangle>()
     traverseViewHierarchy(renderResult.systemRootViews) { view, viewBounds ->
@@ -84,7 +84,7 @@ object SystemUiAnalyzer : VisualLintAnalyzer() {
     }
   }
 
-  private fun createIssueContent(view: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(view: ViewInfo): UiCheckIssueContent {
     val viewName = nameWithId(view)
     val summary = "$viewName is covered by System UI"
     val content = { count: Int ->
@@ -95,6 +95,6 @@ object SystemUiAnalyzer : VisualLintAnalyzer() {
         .addLink("edge-to-edge design", EDGE_TO_EDGE_LINK)
         .add(" recommendations.")
     }
-    return VisualLintIssueContent(view = view, message = summary, descriptionProvider = content)
+    return UiCheckIssueContent(view = view, message = summary, descriptionProvider = content)
   }
 }

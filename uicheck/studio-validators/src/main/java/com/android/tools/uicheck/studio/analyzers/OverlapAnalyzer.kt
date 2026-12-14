@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.android.tools.visuallint.analyzers
+package com.android.tools.uicheck.studio.analyzers
 
 import android.graphics.RectF
 import android.view.View
@@ -22,9 +22,9 @@ import android.widget.Button
 import android.widget.TextView
 import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.uicheck.UiCheckErrorType
-import com.android.tools.visuallint.VisualLintAnalyzer
-import com.android.tools.visuallint.VisualLintConfiguration
-import com.android.tools.visuallint.VisualLintRenderResult
+import com.android.tools.uicheck.studio.StudioUiCheckAnalyzer
+import com.android.tools.uicheck.studio.UiCheckConfiguration
+import com.android.tools.uicheck.studio.UiCheckRenderResult
 import com.android.utils.HtmlBuilder
 import java.awt.Rectangle
 import kotlin.math.ceil
@@ -35,15 +35,15 @@ import kotlin.math.min
 private const val OVERLAP_RATIO_THRESHOLD = 0.5
 
 /**
- * [VisualLintAnalyzer] for issues where a view is covered by another sibling view. Limit to covered [TextView] as they are the most likely
- * to be wrongly covered by another view.
+ * [StudioUiCheckAnalyzer] for issues where a view is covered by another sibling view. Limit to covered [TextView] as they are the most
+ * likely to be wrongly covered by another view.
  */
-object OverlapAnalyzer : VisualLintAnalyzer() {
+object OverlapAnalyzer : StudioUiCheckAnalyzer() {
   override val type: UiCheckErrorType
     get() = UiCheckErrorType.OVERLAP
 
-  override fun findIssues(renderResult: VisualLintRenderResult, configuration: VisualLintConfiguration): List<VisualLintIssueContent> {
-    val issues = mutableListOf<VisualLintIssueContent>()
+  override fun findIssues(renderResult: UiCheckRenderResult, configuration: UiCheckConfiguration): List<UiCheckIssueContent> {
+    val issues = mutableListOf<UiCheckIssueContent>()
     val viewsToAnalyze = ArrayDeque(renderResult.rootViews)
     val backgroundBounds = Rectangle(0, 0, 0, 0)
     val foregroundBounds = Rectangle(0, 0, 0, 0)
@@ -59,7 +59,7 @@ object OverlapAnalyzer : VisualLintAnalyzer() {
     view: ViewInfo,
     backgroundBounds: Rectangle,
     foregroundBounds: Rectangle,
-    issueList: MutableList<VisualLintIssueContent>,
+    issueList: MutableList<UiCheckIssueContent>,
   ) {
     val children =
       view.children.filter { it.accessibilityObject != null || (it.cookie != null && (it.viewObject as? View)?.visibility == View.VISIBLE) }
@@ -80,7 +80,7 @@ object OverlapAnalyzer : VisualLintAnalyzer() {
     }
   }
 
-  private fun createIssueContent(firstView: ViewInfo, secondView: ViewInfo): VisualLintIssueContent {
+  private fun createIssueContent(firstView: ViewInfo, secondView: ViewInfo): UiCheckIssueContent {
     val firstName = nameWithId(firstView)
     val secondName = nameWithId(secondView)
     val summary = "$firstName is covered by $secondName"
@@ -90,7 +90,7 @@ object OverlapAnalyzer : VisualLintAnalyzer() {
         .newline()
         .add("This may affect text readability. Fix this issue by adjusting widget positioning.")
     }
-    return VisualLintIssueContent(view = firstView, message = summary, descriptionProvider = content)
+    return UiCheckIssueContent(view = firstView, message = summary, descriptionProvider = content)
   }
 
   /**
