@@ -104,6 +104,7 @@ object ComponentTreeExtractor {
       fontScale = config.fontScale,
       uiMode = config.uiModeFlagValue,
       deviceId = config.device?.id,
+      locale = config.locale.takeIf { it.hasLanguage() }?.toLocaleId(),
       showSystemUi = showSystemUi,
       isWearDevice = isWearDevice(config),
       isScreenRound = config.device?.isScreenRound == true,
@@ -168,6 +169,7 @@ object ComponentTreeExtractor {
     var parameters: Map<String, String>? = null,
     var modifiers: Map<String, String>? = null,
     var touchBounds: ComponentBounds? = null,
+    var linkSpans: List<String>? = null,
     val isInferredFromLayoutNode: Boolean = false,
   ) {
     /** Returns true if this node is an unnamed or internal Compose primitive (e.g. `ReusableComposeNode`, `Layout`). */
@@ -274,6 +276,8 @@ object ComponentTreeExtractor {
 
     var semantics = ComposeSemanticsExtractor.extractSemantics(layoutNode)
     var modifiers = ComposeSemanticsExtractor.extractModifiers(layoutNode, cl)
+    // Only the node's own LayoutNode: findInternalLayoutNode can walk into a surviving or smaller child and duplicate linkSpans.
+    var linkSpans = LinkSpanExtractor.extractLinkSpans(directLayoutNode)
     // Only the node's own LayoutNode: a LayoutNode found in a smaller child must not give its touch area to a bigger wrapper.
     var touchBounds = directLayoutNode?.let { composeTouchBounds.findExpandedBounds(it, bounds) }
     val name =
@@ -298,6 +302,7 @@ object ComponentTreeExtractor {
         if (!c.isInternalPrimitive()) continue
         if (semantics == null && c.semantics != null) semantics = c.semantics
         if (modifiers == null && c.modifiers != null) modifiers = c.modifiers
+        if (linkSpans == null && c.linkSpans != null) linkSpans = c.linkSpans
         if (parameters == null && c.parameters != null && areCompatibleParamOwners(name, c.name)) {
           parameters = c.parameters
         }
@@ -314,6 +319,7 @@ object ComponentTreeExtractor {
       parameters = parameters,
       modifiers = modifiers,
       touchBounds = touchBounds,
+      linkSpans = linkSpans,
       isInferredFromLayoutNode = isInferredFromLayoutNode,
     )
   }
@@ -400,8 +406,8 @@ object ComponentTreeExtractor {
   /**
    * Bottom-up pruning of [RawComposeNode] hierarchies:
    * 1. Non-meaningful nodes (zero-bounds, nameless, `remember`, `<get-...>`, and [INTERNAL_COMPOSE_NODE_NAMES]) are unwrapped. Their direct
-   *    `layoutNode`/`semantics`/`modifiers`/`touchBounds` are only hoisted into `parent` when `parent` has identical bounds and is not a
-   *    `*Theme` composable.
+   *    `layoutNode`/`semantics`/`modifiers`/`touchBounds`/`linkSpans` are only hoisted into `parent` when `parent` has identical bounds and
+   *    is not a `*Theme` composable.
    * 2. Duplicate-bounds nodes (`node.bounds == parent.bounds`) with at most one child are collapsed only when they are:
    *     - Same-name overloads (`node.name == parent.name`),
    *     - `BasicText` inside `Text`,
@@ -421,6 +427,7 @@ object ComponentTreeExtractor {
         parent.semantics = mergeMaps(parent.semantics, node.semantics)
         parent.modifiers = mergeMaps(parent.modifiers, node.modifiers)
         parent.touchBounds = parent.touchBounds ?: node.touchBounds
+        parent.linkSpans = parent.linkSpans ?: node.linkSpans
         if (areCompatibleParamOwners(parent.name, node.name)) {
           parent.parameters = mergeMaps(parent.parameters, node.parameters)
         }
@@ -439,13 +446,15 @@ object ComponentTreeExtractor {
           node.semantics.isNullOrEmpty() &&
           node.parameters.isNullOrEmpty() &&
           node.modifiers.isNullOrEmpty() &&
-          node.touchBounds == null
+          node.touchBounds == null &&
+          node.linkSpans == null
       val isBarrenLeafPlaceholder =
         prunedChildren.isEmpty() &&
           node.semantics.isNullOrEmpty() &&
           node.parameters.isNullOrEmpty() &&
           node.modifiers.isNullOrEmpty() &&
           node.touchBounds == null &&
+          node.linkSpans == null &&
           (node.name == "Box" || (node.sourceLocation?.fileName != null && node.sourceLocation.fileName != parent.sourceLocation?.fileName))
       val isIntermediateThemeWrapper =
         parent.name.endsWith("Theme") &&
@@ -462,6 +471,7 @@ object ComponentTreeExtractor {
           parent.semantics = mergeMaps(parent.semantics, node.semantics)
           parent.modifiers = mergeMaps(parent.modifiers, node.modifiers)
           parent.touchBounds = parent.touchBounds ?: node.touchBounds
+          parent.linkSpans = parent.linkSpans ?: node.linkSpans
           if (areCompatibleParamOwners(parent.name, node.name)) {
             parent.parameters = mergeMaps(parent.parameters, node.parameters)
           }
@@ -475,6 +485,7 @@ object ComponentTreeExtractor {
           child.copy(
             semantics = mergeMaps(child.semantics, node.semantics),
             modifiers = mergeMaps(child.modifiers, node.modifiers),
+            linkSpans = child.linkSpans ?: node.linkSpans,
           )
         }
       }
@@ -490,6 +501,7 @@ object ComponentTreeExtractor {
         parameters = node.parameters?.ifEmpty { null },
         modifiers = node.modifiers?.ifEmpty { null },
         touchBounds = node.touchBounds,
+        linkSpans = node.linkSpans,
       )
     return listOf(componentNode)
   }
@@ -506,6 +518,7 @@ object ComponentTreeExtractor {
       parameters = parameters,
       modifiers = modifiers,
       touchBounds = touchBounds,
+      linkSpans = linkSpans,
     )
 
   internal fun mergeMaps(first: Map<String, String>?, second: Map<String, String>?): Map<String, String>? {
@@ -594,6 +607,7 @@ object ComponentTreeExtractor {
     val name = info.className ?: "android.view.View"
 
     val semantics = ComposeSemanticsExtractor.extractViewSemantics(info.viewObject)
+    val linkSpans = LinkSpanExtractor.extractViewLinkSpans(info.viewObject)
 
     return ComponentTreeNode(
       name = name,
@@ -601,6 +615,7 @@ object ComponentTreeExtractor {
       sourceLocation = null,
       children = children.ifEmpty { null },
       semantics = semantics,
+      linkSpans = linkSpans,
     )
   }
 

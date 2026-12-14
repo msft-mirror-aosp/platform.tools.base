@@ -41,6 +41,7 @@ class PreviewComponentTreeTest {
         "fontScale": 1.0,
         "uiMode": 0,
         "deviceId": "spec:width=411dp,height=891dp",
+        "locale": "es-MX",
         "components": [
           {
             "name": "Column",
@@ -54,7 +55,8 @@ class PreviewComponentTreeTest {
                 "touchBounds": { "left": 10, "top": 8, "right": 310, "bottom": 152 },
                 "sourceLocation": { "fileName": "App.kt", "lineNumber": 42 },
                 "semantics": { "role": "Button", "text": "Submit" },
-                "parameters": { "enabled": "true" }
+                "parameters": { "enabled": "true" },
+                "linkSpans": ["click here", "learn more"]
               }
             ]
           }
@@ -74,6 +76,7 @@ class PreviewComponentTreeTest {
     assertEquals(1.0f, deserialized.fontScale)
     assertEquals(0, deserialized.uiMode)
     assertEquals("spec:width=411dp,height=891dp", deserialized.deviceId)
+    assertEquals("es-MX", deserialized.locale)
     assertFalse(deserialized.showSystemUi)
     assertFalse(deserialized.isWearDevice)
     assertFalse(deserialized.isScreenRound)
@@ -87,6 +90,7 @@ class PreviewComponentTreeTest {
     assertEquals(12345, root.sourceLocation?.packageHash)
     assertEquals(mapOf("padding" to "16dp"), root.modifiers)
     assertNull(root.touchBounds)
+    assertNull(root.linkSpans)
 
     val child = root.children?.single()!!
     assertEquals("Button", child.name)
@@ -98,6 +102,7 @@ class PreviewComponentTreeTest {
     assertNull(child.sourceLocation?.packageHash)
     assertEquals(mapOf("role" to "Button", "text" to "Submit"), child.semantics)
     assertEquals(mapOf("enabled" to "true"), child.parameters)
+    assertEquals(listOf("click here", "learn more"), child.linkSpans)
   }
 
   /** Verifies that [ComponentBounds] computes width and height when omitted from the JSON payload. */
@@ -120,6 +125,7 @@ class PreviewComponentTreeTest {
       """
         .trimIndent()
     val parsed = PreviewComponentTreeParser.parse(StringReader(json))
+    assertNull(parsed.locale)
     val bounds = parsed.components.single().bounds
     assertEquals(50, bounds.width)
     assertEquals(100, bounds.height)

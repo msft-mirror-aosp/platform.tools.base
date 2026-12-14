@@ -20,9 +20,12 @@ import com.android.ide.common.rendering.api.ViewInfo
 import com.android.tools.rendering.compose.ComposeViewInfo
 import com.android.tools.rendering.compose.PxBounds
 import com.android.tools.rendering.compose.SourceLocationImpl
+import com.google.common.truth.Truth.assertThat
 import java.io.StringReader
 import java.io.StringWriter
 import java.lang.ref.WeakReference
+import java.lang.reflect.Proxy
+import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -443,10 +446,14 @@ class ComponentTreeExtractorTest {
   private class FakeLayoutNode(
     private val semantics: Any? = null,
     private val modifiers: List<Any> = emptyList(),
+    private val measurePolicy: Any? = null,
   ) {
     fun getSemanticsConfiguration(): Any? = semantics
 
     fun getModifierInfo(): List<Any> = modifiers
+
+    /** Fakes `LayoutNode.getMeasurePolicy()`. */
+    fun getMeasurePolicy(): Any? = measurePolicy
   }
 
   private class FakeModifierInfo(
@@ -524,8 +531,11 @@ class ComponentTreeExtractorTest {
   }
 
   /** Builds a `LayoutNode` fake whose semantics hold [entries], keyed by semantics property name. */
-  private fun layoutNodeWith(vararg entries: Pair<String, Any>, mergesDescendants: Boolean = false) =
-    FakeLayoutNode(FakeSemanticsConfiguration(entries.map { FakeSemanticsEntry(FakeSemanticsKey(it.first), it.second) }, mergesDescendants))
+  private fun layoutNodeWith(vararg entries: Pair<String, Any>, mergesDescendants: Boolean = false, measurePolicy: Any? = null) =
+    FakeLayoutNode(
+      FakeSemanticsConfiguration(entries.map { FakeSemanticsEntry(FakeSemanticsKey(it.first), it.second) }, mergesDescendants),
+      measurePolicy = measurePolicy,
+    )
 
   /** Reads the Compose accessibility flags: editable, scroll axis, hidden from accessibility, and merged descendants. */
   @Test
@@ -1640,6 +1650,336 @@ class ComponentTreeExtractorTest {
     assertEquals("true", editorSemantics?.get("editable"))
   }
 
+  private class FakeRange(val start: Int, val end: Int)
+
+  private class FakeAnnotatedString(
+    val text: String,
+    private val urlRanges: List<FakeRange> = emptyList(),
+    private val linkRanges: List<FakeRange> = emptyList(),
+  ) {
+    /** Mirrors Compose `AnnotatedString.getUrlAnnotations(int, int)`. */
+    fun getUrlAnnotations(start: Int, end: Int): List<FakeRange> {
+      assertEquals(0, start)
+      assertEquals(text.length, end)
+      return urlRanges
+    }
+
+    /** Mirrors Compose `AnnotatedString.getLinkAnnotations(int, int)`. */
+    fun getLinkAnnotations(start: Int, end: Int): List<FakeRange> {
+      assertEquals(0, start)
+      assertEquals(text.length, end)
+      return linkRanges
+    }
+  }
+
+  private class FakeLegacyAnnotatedString(val text: String, private val urlRanges: List<FakeRange>) {
+    /** Mirrors Compose 1.5–1.6 `AnnotatedString` which only exposes `getUrlAnnotations(int, int)`. */
+    fun getUrlAnnotations(start: Int, end: Int): List<FakeRange> {
+      assertEquals(0, start)
+      assertEquals(text.length, end)
+      return urlRanges
+    }
+  }
+
+  /** Isolated class loader used to define temporary bytecode stubs that must stay eligible for GC. */
+  private class ThrowawayClassLoader : ClassLoader(null) {
+    /** Defines a bytecode class inside this throwaway loader. */
+    fun define(name: String, b: ByteArray): Class<*> = defineClass(name, b, 0, b.size)
+  }
+
+  /** Builds a stub layout node whose `getSemanticsConfiguration()` invokes [config]. */
+  private fun composeSemanticsStub(config: () -> Iterable<*>): Any =
+    object {
+      @Suppress("unused") fun getSemanticsConfiguration(): Iterable<*> = config()
+    }
+
+  /** Extracts the sole surviving [ComponentTreeNode] from a single-root [FakeComposeViewAdapter]. */
+  private fun extractSingle(root: FakeComposeViewInfo): ComponentTreeNode =
+    ComponentTreeExtractor.extractFromComposeAdapter(FakeComposeViewAdapter(listOf(root))).single()
+
+  /** Extracts exact Compose `LinkAnnotation` and `UrlAnnotation` substrings, mirroring ATF's empty and `length - 1` boundaries. */
+  @Test
+  fun testExtractComposeLinkSpans() {
+    val annotated =
+      FakeAnnotatedString(
+        text = "Visit link or click here for more.",
+        urlRanges = listOf(FakeRange(6, 10)),
+        linkRanges = listOf(FakeRange(14, 24), FakeRange(25, 25), FakeRange(-1, 5), FakeRange(10, 5), FakeRange(29, 99), FakeRange(29, 33)),
+      )
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(annotated))))
+      .containsExactly("link", "click here", "more")
+      .inOrder()
+
+    // EditableText wins over Text when both are present, even when EditableText is empty; Text reads only firstOrNull().
+    val editable = FakeAnnotatedString(text = "Tap here", linkRanges = listOf(FakeRange(0, 8)))
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(annotated), "EditableText" to editable)))
+      .containsExactly("Tap here")
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(annotated), "EditableText" to FakeAnnotatedString(""))))
+      .isNull()
+    val plain = FakeAnnotatedString("No links")
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(plain, annotated)))).isNull()
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(plain)))).isNull()
+
+    // Compose 1.5–1.6 AnnotatedString without getLinkAnnotations still extracts UrlAnnotation spans (including empty ranges).
+    val legacy = FakeLegacyAnnotatedString(text = "See here", urlRanges = listOf(FakeRange(4, 8), FakeRange(0, 0)))
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(legacy)))).containsExactly("here", "").inOrder()
+
+    // Empty text returns null; ATF's length - 1 query drops [length - 1, length) when length >= 2 and [length, length), keeping [0, 1).
+    val emptyLegacy = FakeLegacyAnnotatedString("", listOf(FakeRange(0, 0)))
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(emptyLegacy)))).isNull()
+    val trailing = FakeAnnotatedString("Go ?", urlRanges = listOf(FakeRange(3, 4)), linkRanges = listOf(FakeRange(3, 4)))
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(trailing)))).isNull()
+    val singleChar = FakeAnnotatedString("?", linkRanges = listOf(FakeRange(0, 1)))
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(singleChar)))).containsExactly("?")
+    val endOffsets = FakeLegacyAnnotatedString("ab", urlRanges = listOf(FakeRange(1, 1), FakeRange(1, 2), FakeRange(2, 2)))
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(endOffsets)))).containsExactly("")
+  }
+
+  /** Wraps a nameless `NodeGroup` carrying [layoutNode] in `Layout` and `ReusableComposeNode`, matching `ComposeViewAdapter`. */
+  private fun wrapLinkNodeGroup(
+    bounds: FakeIntRect,
+    layoutNode: Any,
+    children: List<FakeComposeViewInfo> = emptyList(),
+  ): FakeComposeViewInfo {
+    val nodeGroup = FakeComposeViewInfo("", bounds, "BasicText.kt", 1, children = children, layoutInfo = layoutNode)
+    val reusable = FakeComposeViewInfo("ReusableComposeNode", bounds, "Layout.kt", 2, children = listOf(nodeGroup))
+    return FakeComposeViewInfo("Layout", bounds, "Layout.kt", 3, children = listOf(reusable))
+  }
+
+  /** Defines a stub `android.text.Spanned` interface in [loader] exposing `getSpans`, `getSpanStart`, and `getSpanEnd`. */
+  private fun defineSpannedInterface(loader: ThrowawayClassLoader): Class<*> =
+    loader.define(
+      "android.text.Spanned",
+      generateInterfaceBytes(
+        "android/text/Spanned",
+        listOf(
+          "getSpans" to "(IILjava/lang/Class;)[Ljava/lang/Object;",
+          "getSpanStart" to "(Ljava/lang/Object;)I",
+          "getSpanEnd" to "(Ljava/lang/Object;)I",
+        ),
+      ),
+    )
+
+  /** Creates a stub `View` whose `text` is a dynamic `Spanned` `Proxy` backed by [content], [spans], and optional injected throwables. */
+  private fun newSpannedView(
+    loader: ThrowawayClassLoader = ThrowawayClassLoader(),
+    content: String = "abcd",
+    spans: Array<Any> = emptyArray(),
+    ranges: Map<Any, FakeRange> = emptyMap(),
+    lengthError: Throwable? = null,
+    getSpansError: Throwable? = null,
+  ): Any {
+    val text =
+      Proxy.newProxyInstance(loader, arrayOf(CharSequence::class.java, defineSpannedInterface(loader))) { _, method, args ->
+        when (method.name) {
+          "length" -> lengthError?.let { throw it } ?: content.length
+          "subSequence" -> content.subSequence(args[0] as Int, args[1] as Int)
+          "getSpans" -> getSpansError?.let { throw it } ?: spans
+          "getSpanStart" -> ranges[args[0]]?.start ?: 0
+          "getSpanEnd" -> ranges[args[0]]?.end ?: content.length
+          else -> null
+        }
+      }
+    return object {
+      @Suppress("unused") fun getText(): Any = text
+    }
+  }
+
+  /** Verifies `extractViewLinkSpans` skips empty text, non-`Spanned` sequences, and out-of-bounds span ranges. */
+  @Test
+  fun testExtractViewLinkSpansBoundaries() {
+    val loader = ThrowawayClassLoader()
+    val clickableCls = loader.define("android.text.style.ClickableSpan", generateEmptyClassBytes("android/text/style/ClickableSpan"))
+    val badSpans =
+      listOf(FakeRange(-1, 2), FakeRange(3, 1), FakeRange(0, 99)).associateBy { clickableCls.getDeclaredConstructor().newInstance() }
+    val goodSpan = clickableCls.getDeclaredConstructor().newInstance()
+    val view = newSpannedView(loader, "abcd", (badSpans.keys + goodSpan).toTypedArray(), badSpans + (goodSpan to FakeRange(1, 3)))
+    assertThat(LinkSpanExtractor.extractViewLinkSpans(view)).containsExactly("bc")
+
+    assertThat(
+        LinkSpanExtractor.extractViewLinkSpans(
+          newSpannedView(content = "", spans = arrayOf(goodSpan), ranges = mapOf(goodSpan to FakeRange(0, 0)))
+        )
+      )
+      .isNull()
+    val nonSpanned =
+      object : CharSequence by "abcd" {
+        @Suppress("unused") fun getSpans(s: Int, e: Int, k: Class<*>): Array<Any> = arrayOf(goodSpan)
+
+        @Suppress("unused") fun getSpanStart(span: Any): Int = 0
+
+        @Suppress("unused") fun getSpanEnd(span: Any): Int = 4
+      }
+    val nonSpannedView =
+      object {
+        @Suppress("unused") fun getText(): Any = nonSpanned
+      }
+    assertThat(LinkSpanExtractor.extractViewLinkSpans(nonSpannedView)).isNull()
+  }
+
+  /** Keeps Compose `linkSpans` on a single node across `Layout` / `ReusableComposeNode` / nameless `NodeGroup` shapes and pruning. */
+  @Test
+  fun testComposeLinkSpansOwnedOnce() {
+    val layoutNode =
+      layoutNodeWith("Text" to listOf(FakeAnnotatedString("Read terms or click here", linkRanges = listOf(FakeRange(14, 24)))))
+    val bounds = FakeIntRect(0, 0, 400, 50)
+
+    // Inferred Text under BasicText survives pruning; only the inner node keeps linkSpans.
+    val basicText = FakeComposeViewInfo("BasicText", bounds, "BasicText.kt", 10, children = listOf(wrapLinkNodeGroup(bounds, layoutNode)))
+    val inferredRoot = extractSingle(FakeComposeViewInfo("Text", bounds, "Screen.kt", 20, children = listOf(basicText)))
+    assertThat(inferredRoot.linkSpans).isNull()
+    assertThat(inferredRoot.children!!.single().linkSpans).containsExactly("click here")
+
+    // Two surviving inline-content children prevent same-name collapse; only the NodeGroup keeps linkSpans.
+    val inline1 = FakeComposeViewInfo("Icon", FakeIntRect(0, 0, 20, 20), "Screen.kt", 21)
+    val inline2 = FakeComposeViewInfo("Icon", FakeIntRect(24, 0, 44, 20), "Screen.kt", 22)
+    val multiChildGroup = wrapLinkNodeGroup(bounds, layoutNode, listOf(inline1, inline2))
+    val multiChildRoot = extractSingle(FakeComposeViewInfo("Text", bounds, "Screen.kt", 20, children = listOf(multiChildGroup)))
+    assertThat(multiChildRoot.linkSpans).isNull()
+    val multiChildInner = multiChildRoot.children!!.single()
+    assertThat(multiChildInner.linkSpans).containsExactly("click here")
+    assertThat(multiChildInner.children).hasSize(2)
+
+    // Directly nested single NodeGroup inferred as Text collapses into outer Text and hoists linkSpans once.
+    val collapsedRoot =
+      extractSingle(FakeComposeViewInfo("Text", bounds, "Screen.kt", 20, children = listOf(wrapLinkNodeGroup(bounds, layoutNode))))
+    assertThat(collapsedRoot.children).isNull()
+    assertThat(collapsedRoot.linkSpans).containsExactly("click here")
+
+    // Smaller child NodeGroup does not copy linkSpans onto an enclosing wrapper.
+    val smallerGroup = wrapLinkNodeGroup(FakeIntRect(10, 10, 200, 40), layoutNode)
+    val cardRoot = extractSingle(FakeComposeViewInfo("Card", FakeIntRect(0, 0, 400, 100), "Screen.kt", 30, children = listOf(smallerGroup)))
+    assertThat(cardRoot.linkSpans).isNull()
+    assertThat(cardRoot.children!!.single().linkSpans).containsExactly("click here")
+
+    // Non-internal unwrapped wrapper (remember*) hoists linkSpans during pruning.
+    val remember = FakeComposeViewInfo("rememberLink", bounds, "Screen.kt", 35, layoutInfo = layoutNode)
+    assertThat(extractSingle(FakeComposeViewInfo("Text", bounds, "Screen.kt", 20, children = listOf(remember))).linkSpans)
+      .containsExactly("click here")
+
+    // Whitespace-only link spans (empty semantics) still prevent barren inferred/leaf Box collapse.
+    val blankLink =
+      layoutNodeWith("Text" to listOf(FakeAnnotatedString("   ", linkRanges = listOf(FakeRange(0, 3)))), measurePolicy = "Box")
+    val inferredBoxChild = FakeComposeViewInfo("", bounds, "B.kt", 1, layoutInfo = blankLink)
+    assertThat(
+        extractSingle(FakeComposeViewInfo("Card", bounds, "Screen.kt", 40, children = listOf(inferredBoxChild)))
+          .children!!
+          .single()
+          .linkSpans
+      )
+      .containsExactly("   ")
+    val leafBoxChild = FakeComposeViewInfo("Box", bounds, "B.kt", 2, layoutInfo = blankLink)
+    assertThat(
+        extractSingle(FakeComposeViewInfo("Card", bounds, "Screen.kt", 41, children = listOf(leafBoxChild))).children!!.single().linkSpans
+      )
+      .containsExactly("   ")
+
+    // Intermediate theme wrapper pushes its linkSpans downward into its surviving non-barren child.
+    val leafText = FakeComposeViewInfo("Text", bounds, "Screen.kt", 50, layoutInfo = layoutNodeWith("TestTag" to "body"))
+    val innerTheme = FakeComposeViewInfo("InnerTheme", bounds, "Theme.kt", 10, children = listOf(leafText), layoutInfo = layoutNode)
+    val themeRoot = extractSingle(FakeComposeViewInfo("AppTheme", bounds, "Theme.kt", 5, children = listOf(innerTheme)))
+    assertThat(themeRoot.linkSpans).isNull()
+    val themeChild = themeRoot.children!!.single()
+    assertThat(themeChild.name).isEqualTo("Text")
+    assertThat(themeChild.linkSpans).containsExactly("click here")
+
+    // Existing linkSpans on the receiving node win over hoisted or pushed-down spans during parse/prune merges.
+    val outerNode = layoutNodeWith("Text" to listOf(FakeAnnotatedString("outer", linkRanges = listOf(FakeRange(0, 5)))))
+    val innerLayout = FakeComposeViewInfo("Layout", bounds, "Layout.kt", 1, layoutInfo = layoutNode)
+    assertThat(
+        ComponentTreeExtractor.parseComposeViewInfo(
+            FakeComposeViewInfo("Text", bounds, "S.kt", 1, children = listOf(innerLayout), layoutInfo = outerNode)
+          )
+          .linkSpans
+      )
+      .containsExactly("outer")
+    assertThat(extractSingle(FakeComposeViewInfo("Text", bounds, "S.kt", 2, children = listOf(remember), layoutInfo = outerNode)).linkSpans)
+      .containsExactly("outer")
+    val innerBasic = FakeComposeViewInfo("BasicText", bounds, "B.kt", 1, layoutInfo = layoutNode)
+    assertThat(
+        extractSingle(FakeComposeViewInfo("Text", bounds, "S.kt", 3, children = listOf(innerBasic), layoutInfo = outerNode)).linkSpans
+      )
+      .containsExactly("outer")
+    val linkedLeaf = FakeComposeViewInfo("Text", bounds, "S.kt", 4, layoutInfo = outerNode)
+    val themeWithLinkedChild =
+      FakeComposeViewInfo(
+        "AppTheme",
+        bounds,
+        "Theme.kt",
+        5,
+        children =
+          listOf(FakeComposeViewInfo("InnerTheme", bounds, "Theme.kt", 10, children = listOf(linkedLeaf), layoutInfo = layoutNode)),
+      )
+    assertThat(extractSingle(themeWithLinkedChild).children!!.single().linkSpans).containsExactly("outer")
+  }
+
+  /** Rethrows direct and reflected cancellation plus fatal `VirtualMachineError`s, returning null on ordinary errors. */
+  @Test
+  fun testLinkSpanExtractorRethrowsFatal() {
+    assertThrows(OutOfMemoryError::class.java) {
+      LinkSpanExtractor.extractLinkSpans(composeSemanticsStub { throw OutOfMemoryError("boom") })
+    }
+    assertThrows(CancellationException::class.java) {
+      LinkSpanExtractor.extractLinkSpans(composeSemanticsStub { throw CancellationException("w") })
+    }
+    assertThrows(CancellationException::class.java) {
+      LinkSpanExtractor.extractLinkSpans(composeSemanticsStub { Iterable<Any> { throw CancellationException("d") } })
+    }
+    assertThrows(OutOfMemoryError::class.java) {
+      LinkSpanExtractor.extractLinkSpans(
+        composeSemanticsStub { Iterable<Any> { throw ExceptionInInitializerError(OutOfMemoryError("init")) } }
+      )
+    }
+    assertThat(LinkSpanExtractor.extractLinkSpans(composeSemanticsStub { throw IllegalStateException("ignored") })).isNull()
+    assertThat(LinkSpanExtractor.extractLinkSpans(composeSemanticsStub { Iterable<Any> { throw NoClassDefFoundError("missing") } }))
+      .isNull()
+
+    assertThrows(OutOfMemoryError::class.java) {
+      LinkSpanExtractor.extractViewLinkSpans(newSpannedView(getSpansError = OutOfMemoryError("boom")))
+    }
+    assertThrows(CancellationException::class.java) {
+      LinkSpanExtractor.extractViewLinkSpans(newSpannedView(getSpansError = CancellationException("w")))
+    }
+    assertThrows(CancellationException::class.java) {
+      LinkSpanExtractor.extractViewLinkSpans(newSpannedView(lengthError = CancellationException("d")))
+    }
+    assertThrows(OutOfMemoryError::class.java) {
+      LinkSpanExtractor.extractViewLinkSpans(newSpannedView(lengthError = ExceptionInInitializerError(OutOfMemoryError("init"))))
+    }
+    assertThat(LinkSpanExtractor.extractViewLinkSpans(newSpannedView(getSpansError = IllegalStateException("ignored")))).isNull()
+    assertThat(LinkSpanExtractor.extractViewLinkSpans(newSpannedView(lengthError = NoClassDefFoundError("missing")))).isNull()
+  }
+
+  /** Hoists Compose `linkSpans` across pruned `BasicText` / `Layout` wrappers and round-trips them through JSON. */
+  @Test
+  fun testHoistsAndSerializesComposeLinkSpans() {
+    val annotated = FakeAnnotatedString("Read terms or click here", linkRanges = listOf(FakeRange(14, 24)))
+    val layoutNode = layoutNodeWith("Text" to listOf(annotated))
+    val bounds = FakeIntRect(0, 0, 400, 50)
+    val layout = FakeComposeViewInfo("Layout", bounds, "Layout.kt", 5, layoutInfo = layoutNode)
+    val basicText = FakeComposeViewInfo("BasicText", bounds, "BasicText.kt", 10, children = listOf(layout))
+    val text = FakeComposeViewInfo("Text", bounds, "Screen.kt", 20, children = listOf(basicText))
+
+    assertThat(ComponentTreeExtractor.parseComposeViewInfo(basicText).linkSpans).containsExactly("click here")
+    val extracted = extractSingle(text)
+    assertThat(extracted.linkSpans).containsExactly("click here")
+
+    val tree =
+      PreviewComponentTree(
+        previewId = "p0",
+        methodFQN = "com.example.AppKt.LinkPreview",
+        width = 400,
+        height = 50,
+        locale = "en-US",
+        components = listOf(extracted),
+      )
+    val writer = StringWriter()
+    writeComponentTreeToJson(writer, tree)
+    val roundTripped = readComponentTreeFromJson(StringReader(writer.toString()))
+    assertEquals("en-US", roundTripped.locale)
+    assertEquals(listOf("click here"), roundTripped.components.single().linkSpans)
+  }
+
   /** Adds a public method [name] with [descriptor] to this class, emitting its body with [body]. */
   private fun ClassWriter.addMethod(name: String, descriptor: String, body: MethodVisitor.() -> Unit) {
     visitMethod(Opcodes.ACC_PUBLIC, name, descriptor, null, null).apply {
@@ -1733,10 +2073,7 @@ class ComponentTreeExtractorTest {
   ): Pair<WeakReference<ClassLoader>, WeakReference<Class<*>>> {
     val internalName = className.replace('.', '/')
     val bytes = generateDynamicNodeClassBytes(internalName)
-    val loader =
-      object : ClassLoader(null) {
-        fun define(name: String, b: ByteArray): Class<*> = defineClass(name, b, 0, b.size)
-      }
+    val loader = ThrowawayClassLoader()
     val clazz = loader.define(className, bytes)
     val instance = clazz.getDeclaredConstructor().newInstance()
     action(clazz, instance)
@@ -1775,5 +2112,109 @@ class ComponentTreeExtractorTest {
         assertNull(ComposeTouchBounds.extract(instance).findExpandedBounds(instance, ComponentBounds(0, 0, 1, 1)))
       }
     assertClassLoaderCollected(weakLoader, weakClass)
+  }
+
+  @Test
+  fun testLinkSpanExtractorDoesNotRetainClassLoader() {
+    val (weakLoader, weakClass) = exerciseLinkSpanClassesInThrowawayLoader()
+    assertClassLoaderCollected(weakLoader, weakClass)
+  }
+
+  /**
+   * Defines throwaway-ClassLoader stubs for `AnnotatedString`, `Spanned`, `ClickableSpan`, and `NoCopySpan`, populates all five
+   * `ClassValue` caches in [LinkSpanExtractor], and verifies non-null span extraction before dropping strong references.
+   */
+  private fun exerciseLinkSpanClassesInThrowawayLoader(): Pair<WeakReference<ClassLoader>, WeakReference<Class<*>>> {
+    val loader = ThrowawayClassLoader()
+    loader.define("android.text.NoCopySpan", generateInterfaceBytes("android/text/NoCopySpan"))
+    val clickableSpanCls = loader.define("android.text.style.ClickableSpan", generateEmptyClassBytes("android/text/style/ClickableSpan"))
+    val transientSpanCls =
+      loader.define(
+        "com.example.test.DynamicTransientSpan",
+        generateEmptyClassBytes(
+          "com/example/test/DynamicTransientSpan",
+          "android/text/style/ClickableSpan",
+          arrayOf("android/text/NoCopySpan"),
+        ),
+      )
+    val annotatedCls =
+      loader.define(
+        "com.example.test.DynamicAnnotatedString",
+        generateDynamicAnnotatedStringBytes("com/example/test/DynamicAnnotatedString"),
+      )
+
+    // 1. Exercise Compose annotatedStringLinkMethodsCache.
+    val annotatedInstance = annotatedCls.getDeclaredConstructor().newInstance()
+    assertThat(LinkSpanExtractor.extractLinkSpans(layoutNodeWith("Text" to listOf(annotatedInstance)))).containsExactly("click here")
+
+    // 2. Exercise View isSpannedCache, spannedMethodsCache, isNoCopySpanCache, and isClickableSpanCache.
+    val clickableInstance = clickableSpanCls.getDeclaredConstructor().newInstance()
+    val transientInstance = transientSpanCls.getDeclaredConstructor().newInstance()
+    val viewStub = newSpannedView(loader, "click here", arrayOf(clickableInstance, transientInstance))
+    assertThat(LinkSpanExtractor.extractViewLinkSpans(viewStub)).containsExactly("click here")
+
+    return WeakReference<ClassLoader>(loader) to WeakReference(annotatedCls)
+  }
+
+  /** Generates minimal bytecode for a public interface with optional abstract [methods] `(name to descriptor)`. */
+  private fun generateInterfaceBytes(internalName: String, methods: List<Pair<String, String>> = emptyList()): ByteArray {
+    val cw = ClassWriter(0)
+    cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT or Opcodes.ACC_INTERFACE, internalName, null, "java/lang/Object", null)
+    for ((name, descriptor) in methods) {
+      cw.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_ABSTRACT, name, descriptor, null, null).visitEnd()
+    }
+    cw.visitEnd()
+    return cw.toByteArray()
+  }
+
+  /** Generates minimal bytecode for a public concrete class with a no-arg constructor. */
+  private fun generateEmptyClassBytes(
+    internalName: String,
+    superName: String = "java/lang/Object",
+    interfaces: Array<String>? = null,
+  ): ByteArray {
+    val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES)
+    cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, superName, interfaces)
+    cw.addMethod("<init>", "()V") {
+      visitVarInsn(Opcodes.ALOAD, 0)
+      visitMethodInsn(Opcodes.INVOKESPECIAL, superName, "<init>", "()V", false)
+      visitInsn(Opcodes.RETURN)
+    }
+    cw.visitEnd()
+    return cw.toByteArray()
+  }
+
+  /** Generates bytecode for an `AnnotatedString` stub returning `"click here"` and one `(0, 10)` range from `getLinkAnnotations`. */
+  private fun generateDynamicAnnotatedStringBytes(internalName: String): ByteArray {
+    val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES)
+    cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null)
+    cw.addMethod("<init>", "()V") {
+      visitVarInsn(Opcodes.ALOAD, 0)
+      visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false)
+      visitInsn(Opcodes.RETURN)
+    }
+    cw.addMethod("getText", "()Ljava/lang/String;") {
+      visitLdcInsn("click here")
+      visitInsn(Opcodes.ARETURN)
+    }
+    cw.addMethod("getStart", "()I") {
+      visitInsn(Opcodes.ICONST_0)
+      visitInsn(Opcodes.IRETURN)
+    }
+    cw.addMethod("getEnd", "()I") {
+      visitIntInsn(Opcodes.BIPUSH, 10)
+      visitInsn(Opcodes.IRETURN)
+    }
+    cw.addMethod("getUrlAnnotations", "(II)Ljava/util/List;") {
+      visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/Collections", "emptyList", "()Ljava/util/List;", false)
+      visitInsn(Opcodes.ARETURN)
+    }
+    cw.addMethod("getLinkAnnotations", "(II)Ljava/util/List;") {
+      visitVarInsn(Opcodes.ALOAD, 0)
+      visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/Collections", "singletonList", "(Ljava/lang/Object;)Ljava/util/List;", false)
+      visitInsn(Opcodes.ARETURN)
+    }
+    cw.visitEnd()
+    return cw.toByteArray()
   }
 }

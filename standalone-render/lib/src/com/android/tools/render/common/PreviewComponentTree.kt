@@ -33,6 +33,7 @@ data class PreviewComponentTree(
   val fontScale: Float? = null,
   val uiMode: Int? = null,
   val deviceId: String? = null,
+  val locale: String? = null,
   val showSystemUi: Boolean = false,
   val isWearDevice: Boolean = false,
   val isScreenRound: Boolean = false,
@@ -47,6 +48,10 @@ data class PreviewComponentTree(
  *
  * @property touchBounds The area that responds to taps (clipped to the Compose root), when Compose expands it beyond [bounds] (for example,
  *   a 24dp icon button that responds over 48dp). Null otherwise.
+ * @property linkSpans Exact text substrings of inline clickable link spans on this node: Compose `UrlAnnotation` then `LinkAnnotation`
+ *   ranges, or Android `Spanned` `ClickableSpan`/`URLSpan` ranges in `Spanned.getSpans` order (not guaranteed sorted by text offset).
+ *   Excludes `NoCopySpan` and ATF's omitted trailing single-character (when length >= 2) and end-offset spans; may contain `""` for
+ *   zero-length ranges. Null when the node has no inline links.
  */
 data class ComponentTreeNode(
   val name: String,
@@ -57,6 +62,7 @@ data class ComponentTreeNode(
   val parameters: Map<String, String>? = null,
   val modifiers: Map<String, String>? = null,
   val touchBounds: ComponentBounds? = null,
+  val linkSpans: List<String>? = null,
 )
 
 /**

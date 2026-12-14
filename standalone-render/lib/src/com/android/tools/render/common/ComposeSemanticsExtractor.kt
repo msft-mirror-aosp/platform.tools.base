@@ -90,7 +90,7 @@ internal object ComposeSemanticsExtractor {
   }
 
   /** Returns the name of a Compose `SemanticsPropertyKey`, falling back to `toString()` for unknown key types. */
-  private fun semanticsKeyName(key: Any): String = (invokeGetter(key, "name") as? String) ?: key.toString()
+  internal fun semanticsKeyName(key: Any): String = (invokeGetter(key, "name") as? String) ?: key.toString()
 
   /**
    * Extracts semantics from a Compose `LayoutNode`: text, role, state, actions, and the accessibility flags `editable`, `scrollAxis`,
@@ -192,7 +192,8 @@ internal object ComposeSemanticsExtractor {
     }
   }
 
-  private fun findSemanticsConfigMethod(clazz: Class<*>): Method? = semanticsMethodCache.get(clazz)
+  /** Returns the cached semantics configuration getter method on [clazz], or null if absent. */
+  internal fun findSemanticsConfigMethod(clazz: Class<*>): Method? = semanticsMethodCache.get(clazz)
 
   /**
    * Resolves the semantics configuration getter on `LayoutNode`.

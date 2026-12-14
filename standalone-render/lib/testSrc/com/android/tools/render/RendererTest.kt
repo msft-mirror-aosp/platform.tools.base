@@ -20,6 +20,7 @@ import com.android.SdkConstants
 import com.android.ide.common.rendering.api.Result
 import com.android.ide.common.rendering.api.SessionParams.RenderingMode
 import com.android.ide.common.resources.Locale
+import com.android.ide.common.resources.configuration.LocaleQualifier
 import com.android.resources.ResourceType
 import com.android.testutils.TestUtils
 import com.android.tools.configurations.UiModeState.Companion.UI_MODE_TYPE_WATCH
@@ -237,6 +238,7 @@ class RendererTest {
             renderResult = result,
           )
         assertEquals("test_preview", tree.previewId)
+        assertNull(tree.locale)
         assertTrue(tree.components.isNotEmpty())
         assertTrue(tree.width > 0)
         assertTrue(tree.height > 0)
@@ -2610,6 +2612,111 @@ class RendererTest {
       assertThat(children[5]).containsEntry("importantForAccessibility", "noHideDescendants")
       assertThat(children[6]).containsAtLeast("accessibilityClassName", "android.widget.Button", "clickable", "true")
       assertThat(children[7]).containsEntry("accessibilityClassName", "androidx.cardview.widget.CardView")
+    }
+  }
+
+  /**
+   * Verifies end-to-end XML `TextView` link span extraction (`ClickableSpan`, `URLSpan`, `autoLink`, ignoring `StyleSpan` and `NoCopySpan`)
+   * and preview `locale` export through `Renderer` -> `ComponentTreeExtractor` -> JSON.
+   */
+  @Test
+  fun testRenderExportsViewLinkSpansAndLocale() {
+    val customDir =
+      compileCustomClasses(
+        Triple(
+          "com.example.custom",
+          "LinkTextView",
+          """
+          package com.example.custom;
+          import android.graphics.Typeface;
+          import android.text.NoCopySpan;
+          import android.text.SpannableString;
+          import android.text.Spanned;
+          import android.text.style.ClickableSpan;
+          import android.text.style.StyleSpan;
+          import android.text.style.URLSpan;
+          import android.view.View;
+          public class LinkTextView extends android.widget.TextView {
+            private static class TransientClickableSpan extends ClickableSpan implements NoCopySpan {
+              @Override public void onClick(View widget) {}
+            }
+            public LinkTextView(android.content.Context c, android.util.AttributeSet a) {
+              super(c, a);
+              if ("single".equals(getTag())) {
+                SpannableString single = new SpannableString("x");
+                single.setSpan(new URLSpan("https://example.com/x"), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                setText(single);
+                return;
+              }
+              SpannableString s = new SpannableString("Read more, click here, or skip temp.");
+              s.setSpan(new StyleSpan(Typeface.BOLD), 0, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              s.setSpan(new URLSpan("https://example.com"), 0, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              s.setSpan(new ClickableSpan() { @Override public void onClick(View w) {} }, 11, 21, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              s.setSpan(new TransientClickableSpan(), 31, 35, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              // Trailing 1-char span [length - 1, length) is dropped to match ATF SpannableStringAndroid.getSpansAndroid (length - 1).
+              s.setSpan(new URLSpan("https://example.com/end"), s.length() - 1, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+              setText(s);
+            }
+          }
+          """
+            .trimIndent(),
+        )
+      )
+    // language=xml
+    val xmlLayout =
+      """
+      <?xml version="1.0" encoding="utf-8"?>
+      <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          android:layout_width="240dp"
+          android:layout_height="200dp"
+          android:orientation="vertical">
+          <com.example.custom.LinkTextView android:layout_width="wrap_content" android:layout_height="wrap_content" />
+          <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+              android:text="Visit https://example.com" android:autoLink="web" />
+          <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+              android:text="Plain text" />
+          <com.example.custom.LinkTextView android:tag="single" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+      </LinearLayout>
+      """
+        .trimIndent()
+    val bootstrapper =
+      RenderEnvironmentBootstrapper(
+        fontsPath = null,
+        resourceApkPath = null,
+        namespace = "com.example.custom",
+        classPath = emptyList(),
+        projectClassPath = listOf(customDir.absolutePath),
+        layoutlibPath = TestUtils.resolveWorkspacePath("prebuilts/studio/layoutlib").absolutePathString(),
+      )
+    val outputDir = tmpFolder.newFolder("output_view_links")
+
+    bootstrapper.bootstrap().use { renderer ->
+      val preview =
+        xmlPreviewScreenshot(
+          "com.example.LinkPreviewKt.Views",
+          xmlLayout,
+          previewParams = mapOf("locale" to "es-rMX"),
+        )
+      val result = renderer.render(preview, outputDir.absolutePath, RenderConfiguration(includeComponentTree = true)).single()
+      assertNull(result.error)
+      val tree = readComponentTree(outputDir, result)
+      assertThat(tree.locale).isEqualTo("es-MX")
+      val children = tree.components.single().children!!
+      assertThat(children[0].linkSpans).containsExactly("Read more", "click here").inOrder()
+      assertThat(children[1].linkSpans).containsExactly("https://example.com")
+      assertThat(children[2].linkSpans).isNull()
+      assertThat(children[3].linkSpans).containsExactly("x")
+
+      // Default render exports the English configuration locale rather than carrying over the previous preview's locale.
+      val defaultPreview = xmlPreviewScreenshot("com.example.LinkPreviewKt.DefaultLocale", xmlLayout)
+      val defaultResult = renderer.render(defaultPreview, outputDir.absolutePath, RenderConfiguration(includeComponentTree = true)).single()
+      assertNull(defaultResult.error)
+      assertThat(readComponentTree(outputDir, defaultResult).locale).isEqualTo("en")
+
+      // Non-singleton fake LocaleQualifier returns "__" from toLocaleId(), so hasLanguage() must filter it to null.
+      val fakeLocaleConfig =
+        renderer.baseConfiguration.clone().apply { locale = Locale.create(LocaleQualifier(LocaleQualifier.FAKE_VALUE)) }
+      assertThat(ComponentTreeExtractor.extract("p_fake", "com.example.FakeKt.P", null, fakeLocaleConfig).locale).isNull()
     }
   }
 
