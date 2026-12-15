@@ -846,7 +846,12 @@ abstract class TaskManager(@JvmField protected val project: Project, @JvmField p
     )
   }
 
-  internal fun setupCompilationContext(artifacts: ArtifactsImpl, useBuiltInKotlinSupport: Boolean, useBuiltInKaptSupport: Boolean) {
+  internal fun setupCompilationContext(
+    artifacts: ArtifactsImpl,
+    useBuiltInKotlinSupport: Boolean,
+    useBuiltInKaptSupport: Boolean,
+    includeJavac: Boolean = true,
+  ) {
     val projectScope = artifacts.forScope(ScopedArtifacts.Scope.PROJECT)
 
     if (useBuiltInKotlinSupport) {
@@ -868,7 +873,9 @@ abstract class TaskManager(@JvmField protected val project: Project, @JvmField p
         project.objects.fileCollection().from(artifacts.getAll(MultipleArtifact.PRE_COMPILATION_CLASSES)),
       )
 
-    artifacts.forScope(ScopedArtifacts.Scope.PROJECT).setInitialContent(ScopedArtifact.POST_COMPILATION_CLASSES, artifacts, JAVAC)
+    if (includeJavac) {
+      artifacts.forScope(ScopedArtifacts.Scope.PROJECT).setInitialContent(ScopedArtifact.POST_COMPILATION_CLASSES, artifacts, JAVAC)
+    }
 
     // add back all the user added post compilation classes that we stored in this internal
     // artifact type for book keeping reasons.

@@ -196,10 +196,7 @@ class KmpTaskManager(project: Project, global: GlobalTaskCreationConfig) : TaskM
       }
     }
 
-    if (
-      variant.optimizationCreationConfig.minifiedEnabled ||
-        globalConfig.publishConsumerProguardRules
-    ) {
+    if (variant.optimizationCreationConfig.minifiedEnabled || globalConfig.publishConsumerProguardRules) {
       project.tasks.registerTask(MergeGeneratedProguardFilesCreationAction(variant))
     }
 
@@ -334,6 +331,15 @@ class KmpTaskManager(project: Project, global: GlobalTaskCreationConfig) : TaskM
 
   private fun maybeCreateJavacTask(component: KmpComponentCreationConfig) {
     if (!component.withJava) {
+      // Without Java compilation, postJavacCreation() does not run, so initialize the shared
+      // compilation context (PRE_COMPILATION_CLASSES, userAddedClasses, POST_COMPILATION_CLASSES ->
+      // CLASSES) directly without JAVAC.
+      setupCompilationContext(
+        artifacts = component.artifacts,
+        useBuiltInKotlinSupport = component.useBuiltInKotlinSupport,
+        useBuiltInKaptSupport = component.useBuiltInKaptSupport,
+        includeJavac = false,
+      )
       return
     }
     val javacTask = createJavacTask(component)

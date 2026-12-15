@@ -17,6 +17,7 @@
 package com.android.build.api.component.impl
 
 import com.android.SdkConstants
+import com.android.build.api.artifact.MultipleArtifact
 import com.android.build.api.artifact.ScopedArtifact
 import com.android.build.api.artifact.impl.ArtifactsImpl
 import com.android.build.api.component.impl.features.AndroidResourcesCreationConfigImpl
@@ -409,24 +410,12 @@ abstract class KmpComponentImpl<DslInfoT : KmpComponentDslInfo>(
 
     artifacts
       .forScope(ScopedArtifacts.Scope.PROJECT)
-      .getScopedArtifactsContainer(ScopedArtifact.POST_COMPILATION_CLASSES)
-      .initialScopedContent
-      .from(androidKotlinCompilation.output.classesDirs)
-
-    // If Java is not enabled, the compilation context setup (which normally copies
-    // POST_COMPILATION_CLASSES to CLASSES) will not run. We need to manually
-    // initialize CLASSES with the compiled Kotlin classes.
-    if (!withJava) {
-      artifacts
-        .forScope(ScopedArtifacts.Scope.PROJECT)
-        .getScopedArtifactsContainer(ScopedArtifact.CLASSES)
-        .initialScopedContent
-        .from(artifacts.forScope(ScopedArtifacts.Scope.PROJECT).getFinalArtifacts(ScopedArtifact.POST_COMPILATION_CLASSES))
-    }
+      .setInitialContent(ScopedArtifact.POST_COMPILATION_CLASSES, androidKotlinCompilation.output.classesDirs)
 
     androidKotlinCompilation.compileDependencyFiles =
       services.fileCollection(
         global.bootClasspath,
+        artifacts.getAll(MultipleArtifact.PRE_COMPILATION_CLASSES),
         getJavaClasspath(AndroidArtifacts.ConsumedConfigType.COMPILE_CLASSPATH, AndroidArtifacts.ArtifactType.CLASSES_JAR),
       )
 

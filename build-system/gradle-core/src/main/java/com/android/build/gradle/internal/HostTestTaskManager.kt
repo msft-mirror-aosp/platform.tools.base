@@ -171,8 +171,8 @@ open class HostTestTaskManager(project: Project, globalConfig: GlobalTaskCreatio
       // dependencies on tasks that prepare necessary data files.
       val javacTask = createJavacTask(hostTestCreationConfig)
       setJavaCompilerTask(javacTask, hostTestCreationConfig)
-      initializeAllScope(hostTestCreationConfig.artifacts)
     }
+    initializeAllScope(hostTestCreationConfig.artifacts)
   }
 
   protected fun setupAssembleTasks(
