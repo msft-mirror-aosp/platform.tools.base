@@ -52,6 +52,9 @@ class AndroidAdditionalTestOutputCollectorTest {
   private val deviceSerial = "serial-123"
   private val deviceOutputDir = "/sdcard/additional_output"
 
+  /** What the device shell prints for a path that is a directory. */
+  private val directoryMarker = "is_directory"
+
   @Before
   fun setUp() {
     hostOutputDir = tempFolder.newFolder("host_output")
@@ -151,17 +154,17 @@ class AndroidAdditionalTestOutputCollectorTest {
       )
 
     // Mock isDirectory to return true for the deviceOutputDir
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(deviceOutputDir)), anyOrNull())
     // Mock ls to return a file
     doReturn(AdbController.CommandResult(0, "file1.txt", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(deviceOutputDir)), anyOrNull())
     // Mock isDirectory for the file to return false
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$deviceOutputDir/file1.txt")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$deviceOutputDir/file1.txt")), anyOrNull())
 
     // Mock API level check
     doReturn(AdbController.CommandResult(0, "33", ""))
@@ -189,17 +192,17 @@ class AndroidAdditionalTestOutputCollectorTest {
 
     val storageDir = AndroidAdditionalTestOutputCollector.TEST_STORAGE_SERVICE_OUTPUT_DIR
     // Mock isDirectory to return true for the storageDir
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", storageDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(storageDir)), anyOrNull())
     // Mock ls to return a file
     doReturn(AdbController.CommandResult(0, "file2.txt", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", storageDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(storageDir)), anyOrNull())
     // Mock isDirectory for the file to return false
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$storageDir/file2.txt")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$storageDir/file2.txt")), anyOrNull())
 
     // Mock API level check
     doReturn(AdbController.CommandResult(0, "33", ""))
@@ -240,20 +243,20 @@ class AndroidAdditionalTestOutputCollectorTest {
       )
 
     // Mock isDirectory for benchmarkOutputDir
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", benchmarkOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(benchmarkOutputDir)), anyOrNull())
     // Mock ls for benchmarkOutputDir
     doReturn(AdbController.CommandResult(0, "trace.pb\nother.txt", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", benchmarkOutputDir)), anyOrNull())
-    // Mock isDirectory for file (return 1 for failure, meaning it's not a directory)
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(benchmarkOutputDir)), anyOrNull())
+    // Mock isDirectory for file (no marker printed, meaning it's not a directory)
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$benchmarkOutputDir/trace.pb")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$benchmarkOutputDir/trace.pb")), anyOrNull())
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$benchmarkOutputDir/other.txt")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$benchmarkOutputDir/other.txt")), anyOrNull())
 
     // Mock API level check
     doReturn(AdbController.CommandResult(0, "33", ""))
@@ -321,17 +324,17 @@ class AndroidAdditionalTestOutputCollectorTest {
       )
 
     // Mock isDirectory to return true for the deviceOutputDir
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(deviceOutputDir)), anyOrNull())
     // Mock ls to return a malicious path element containing only dots
     doReturn(AdbController.CommandResult(0, "..", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(deviceOutputDir)), anyOrNull())
     // Mock isDirectory for the file to return false
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$deviceOutputDir/..")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$deviceOutputDir/..")), anyOrNull())
 
     // Mock API level check
     doReturn(AdbController.CommandResult(0, "33", ""))
@@ -406,20 +409,20 @@ class AndroidAdditionalTestOutputCollectorTest {
       )
 
     // Mock isDirectory for benchmarkOutputDir
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", benchmarkOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(benchmarkOutputDir)), anyOrNull())
     // Mock ls for benchmarkOutputDir
     doReturn(AdbController.CommandResult(0, "../evil.txt\nsafe.pb", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", benchmarkOutputDir)), anyOrNull())
-    // Mock isDirectory for files (return 1 for failure, meaning it's not a directory)
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(benchmarkOutputDir)), anyOrNull())
+    // Mock isDirectory for files (no marker printed, meaning it's not a directory)
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$benchmarkOutputDir/../evil.txt")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$benchmarkOutputDir/../evil.txt")), anyOrNull())
     doReturn(AdbController.CommandResult(1, "", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$benchmarkOutputDir/safe.pb")), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$benchmarkOutputDir/safe.pb")), anyOrNull())
 
     // Mock API level check
     doReturn(AdbController.CommandResult(0, "33", ""))
@@ -474,7 +477,7 @@ class AndroidAdditionalTestOutputCollectorTest {
     // Only the two named files are pulled; links with a query or an absolute path are not files in the output directory.
     verify(adbController, times(2)).pull(anyString(), anyString(), anyString(), anyOrNull())
     // The output directory is neither listed nor walked entry by entry (b/578508685).
-    verify(adbController, never()).runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", benchmarkOutputDir)), anyOrNull())
+    verify(adbController, never()).runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(benchmarkOutputDir)), anyOrNull())
     verify(adbController, never())
       .runAdbShellCommand(eq(deviceSerial), argThat<List<String>> { take(2) == listOf("test", "-d") }, anyOrNull())
   }
@@ -486,17 +489,17 @@ class AndroidAdditionalTestOutputCollectorTest {
     val traceFile = mockPullCreatesFile("$deviceOutputDir/trace.pb", File(hostOutputDir, "trace.pb"))
     collector.addBenchmarkOutput(benchmarkTestResult("benchmark: [trace](uri://trace.pb)", deviceOutputDir))
 
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(deviceOutputDir)), anyOrNull())
     doReturn(AdbController.CommandResult(0, "trace.pb\npkg-benchmarkData.json", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(deviceOutputDir)), anyOrNull())
 
     collector.collect()
 
     verify(adbController, times(1)).pull(eq(deviceSerial), eq("$deviceOutputDir/trace.pb"), eq(traceFile.absolutePath), anyOrNull())
-    verify(adbController, never()).runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", "$deviceOutputDir/trace.pb")), anyOrNull())
+    verify(adbController, never()).runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$deviceOutputDir/trace.pb")), anyOrNull())
     // Files that no test linked to, like the benchmark JSON written at the end of the run, are still collected.
     verify(adbController)
       .pull(
@@ -518,12 +521,12 @@ class AndroidAdditionalTestOutputCollectorTest {
     val result = collector.addBenchmarkOutput(benchmarkTestResult("benchmark: [trace](uri://trace.pb)", deviceOutputDir))
     assertThat(result.traceFiles).isEmpty()
 
-    doReturn(AdbController.CommandResult(0, "", ""))
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("test", "-d", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(deviceOutputDir)), anyOrNull())
     doReturn(AdbController.CommandResult(0, "trace.pb", ""))
       .`when`(adbController)
-      .runAdbShellCommand(eq(deviceSerial), eq(listOf("ls", deviceOutputDir)), anyOrNull())
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(deviceOutputDir)), anyOrNull())
 
     collector.collect()
 
@@ -596,6 +599,100 @@ class AndroidAdditionalTestOutputCollectorTest {
         anyOrNull(),
       )
     verify(adbController, never()).pull(eq(deviceSerial), eq("$benchmarkOutputDir/b.pb"), anyString(), anyOrNull())
+  }
+
+  @Test
+  fun addBenchmarkOutput_treatsNonNumericCurrentUserAsFailedQuery() {
+    val collector = createCollector()
+    val benchmarkOutputDir = "/sdcard/benchmark"
+    mockApiLevel(33)
+    // The device answers, but not with a user ID.
+    doReturn(AdbController.CommandResult(0, "cmd: Can't find service: activity", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("am", "get-current-user")), anyOrNull())
+
+    collector.addBenchmarkOutput(benchmarkTestResult("benchmark: [trace](uri://a.pb)", benchmarkOutputDir))
+    collector.addBenchmarkOutput(benchmarkTestResult("benchmark: [trace](uri://b.pb)", benchmarkOutputDir))
+
+    // Both tests use the primary user's path, and each of them asks the device again.
+    verify(adbController).pull(eq(deviceSerial), eq("$benchmarkOutputDir/a.pb"), anyString(), anyOrNull())
+    verify(adbController).pull(eq(deviceSerial), eq("$benchmarkOutputDir/b.pb"), anyString(), anyOrNull())
+    verify(adbController, times(2)).runAdbShellCommand(eq(deviceSerial), eq(listOf("am", "get-current-user")), anyOrNull())
+  }
+
+  @Test
+  fun collect_belowApi24_usesPrimaryUserWithoutAskingForCurrentUser() {
+    val collector = createCollector()
+    mockShellExitStatusAlwaysZero()
+    mockApiLevel(23)
+    // `am get-current-user` exists from API 24. This is what API 23 prints instead.
+    doReturn(AdbController.CommandResult(0, "usage: am [subcommand] [options]\r\n", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listOf("am", "get-current-user")), anyOrNull())
+    doReturn(AdbController.CommandResult(0, "$directoryMarker\r\n", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(deviceOutputDir)), anyOrNull())
+    doReturn(AdbController.CommandResult(0, "file1.txt\r\n", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(deviceOutputDir)), anyOrNull())
+
+    collector.collect()
+
+    verify(adbController, never())
+      .runAdbShellCommand(eq(deviceSerial), argThat<List<String>> { any { it.contains("usage:") } }, anyOrNull())
+    verify(adbController, never()).runAdbShellCommand(eq(deviceSerial), eq(listOf("am", "get-current-user")), anyOrNull())
+    verify(adbController)
+      .pull(eq(deviceSerial), eq("$deviceOutputDir/file1.txt"), eq(File(hostOutputDir, "file1.txt").absolutePath), anyOrNull())
+  }
+
+  @Test
+  fun collect_shellExitStatusAlwaysZero_doesNotListMissingDirectory() {
+    val collector = createCollector()
+    val missingDir = "/sdcard/Android/media/instr.pkg/additional_test_output"
+    mockShellExitStatusAlwaysZero()
+    mockApiLevel(23)
+    // `ls` of a missing directory fails on the device, but its error message arrives on stdout with exit status 0.
+    doReturn(AdbController.CommandResult(0, "$missingDir: No such file or directory\r\n", ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(missingDir)), anyOrNull())
+
+    collector.collect()
+
+    assertThat(hostOutputDir.listFiles().orEmpty()).isEmpty()
+    verify(adbController, never()).runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(missingDir)), anyOrNull())
+    verify(adbController, never()).pull(anyString(), anyString(), anyString(), anyOrNull())
+  }
+
+  @Test
+  fun collect_fileNameWithShellCharacters_isPulledAsFile() {
+    val collector = createCollector()
+    val fileName = "foo bar;echo $directoryMarker;#"
+    mockApiLevel(33)
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand(deviceOutputDir)), anyOrNull())
+    doReturn(AdbController.CommandResult(0, fileName, ""))
+      .`when`(adbController)
+      .runAdbShellCommand(eq(deviceSerial), eq(listDirectoryCommand(deviceOutputDir)), anyOrNull())
+    // If the path were not quoted, the device shell would run the `echo` in the file name and print the marker of a directory.
+    doReturn(AdbController.CommandResult(0, directoryMarker, ""))
+      .`when`(adbController)
+      .runAdbShellCommand(
+        eq(deviceSerial),
+        eq(listOf("test", "-d", "$deviceOutputDir/$fileName", "&&", "echo", directoryMarker)),
+        anyOrNull(),
+      )
+
+    collector.collect()
+
+    verify(adbController).runAdbShellCommand(eq(deviceSerial), eq(isDirectoryCommand("$deviceOutputDir/$fileName")), anyOrNull())
+    verify(adbController)
+      .pull(
+        eq(deviceSerial),
+        eq("$deviceOutputDir/$fileName"),
+        eq(File(hostOutputDir, "foo_bar_echo_is_directory__").absolutePath),
+        anyOrNull(),
+      )
   }
 
   @Test
@@ -699,6 +796,23 @@ class AndroidAdditionalTestOutputCollectorTest {
     doReturn(AdbController.CommandResult(0, "$apiLevel", ""))
       .`when`(adbController)
       .runAdbShellCommand(eq(deviceSerial), eq(listOf("getprop", "ro.build.version.sdk")), anyOrNull())
+  }
+
+  /** The `adb shell` arguments that ask the device whether [path] is a directory. The path is quoted for the device shell. */
+  private fun isDirectoryCommand(path: String) = listOf("test", "-d", "'$path'", "&&", "echo", directoryMarker)
+
+  /**
+   * The `adb shell` arguments that list the directory [path] whose files are copied to the host. The path is quoted for the device shell.
+   */
+  private fun listDirectoryCommand(path: String) = listOf("ls", "'$path'")
+
+  /**
+   * Makes every `adb shell` command that the test does not stub print nothing and exit with 0. A device without the shell v2 protocol
+   * (below API 24) does not report the exit status of the remote command, so `adb shell` exits with 0 whatever the command did. Call this
+   * before stubbing commands.
+   */
+  private fun mockShellExitStatusAlwaysZero() {
+    doReturn(AdbController.CommandResult(0, "", "")).`when`(adbController).runAdbShellCommand(anyString(), anyList(), anyOrNull())
   }
 
   /** Makes `adb pull [devicePath] [hostFile]` succeed and create [hostFile], like the real command. */

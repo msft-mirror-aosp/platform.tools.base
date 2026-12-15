@@ -65,6 +65,9 @@ class AndroidAdditionalTestOutputCollector(
     private const val LINK_GROUP = "link"
     private const val BENCHMARK_TRACE_FILE_PREFIX = "file://"
     private const val BENCHMARK_V3_TRACE_FILE_PREFIX = "uri://"
+
+    /** What the device shell prints for a path that is a directory. */
+    private const val DIRECTORY_MARKER = "is_directory"
   }
 
   /** Absolute host paths of files already pulled by [addBenchmarkOutput]; [collect] doesn't copy them again. */
@@ -353,8 +356,8 @@ class AndroidAdditionalTestOutputCollector(
       return
     }
 
-    // UTP plugin implementation uses recursive ls and pull for each file.
-    val result = adbController.runAdbShellCommand(deviceSerial, listOf("ls", normalizedDeviceDir))
+    // UTP plugin implementation uses recursive ls and pull for each file. The path is quoted for the same reason as in isDirectory.
+    val result = adbController.runAdbShellCommand(deviceSerial, listOf("ls", shellQuote(normalizedDeviceDir)))
     if (result.exitCode != 0) {
       logger.warning("Failed to list $normalizedDeviceDir: ${result.errorOutput}")
       return
@@ -548,9 +551,19 @@ class AndroidAdditionalTestOutputCollector(
     }
   }
 
+  /**
+   * Returns whether [deviceFilePath] is a directory on the device.
+   *
+   * The device shell prints a marker for a directory. The exit status of `adb shell` cannot tell: a device without the shell v2 protocol
+   * (below API 24) does not report the status of the remote command, so `adb shell` exits with 0 for any path.
+   *
+   * The path is quoted, because it can contain a file name that was read from the device, and `adb shell` passes its arguments to the
+   * device shell as one command line.
+   */
   private fun isDirectory(deviceFilePath: String): Boolean {
-    val result = adbController.runAdbShellCommand(deviceSerial, listOf("test", "-d", deviceFilePath))
-    return result.exitCode == 0
+    val result =
+      adbController.runAdbShellCommand(deviceSerial, listOf("test", "-d", shellQuote(deviceFilePath), "&&", "echo", DIRECTORY_MARKER))
+    return result.output.lineSequence().any { it.trim() == DIRECTORY_MARKER }
   }
 
   private fun isTestStorageServiceInstalled(): Boolean {
@@ -560,18 +573,20 @@ class AndroidAdditionalTestOutputCollector(
       .contains("package:androidx.test.services")
   }
 
-  /** Returns the current Android user, or "0" (without caching it) if `am get-current-user` printed nothing. */
+  /** Returns the current Android user, or "0" (without caching it) if `am get-current-user` printed no user ID. */
   private fun getCurrentAndroidUser(): String {
     cachedAndroidUser?.let {
       return it
     }
+    // `am get-current-user` exists from API 24. An older device prints the usage of `am` instead of a user ID.
+    if (getApiLevel() < 24) return "0"
     val user =
       adbController
         .runAdbShellCommand(deviceSerial, listOf("am", "get-current-user"))
         .output
         .lineSequence()
         .map { it.trim() }
-        .firstOrNull { it.isNotBlank() } ?: return "0"
+        .firstOrNull { it.toIntOrNull() != null } ?: return "0"
     cachedAndroidUser = user
     return user
   }
