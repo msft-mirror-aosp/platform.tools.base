@@ -34,12 +34,14 @@ import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFile
 import org.gradle.testfixtures.ProjectBuilder
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.mockito.Mock
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
 import org.mockito.junit.MockitoJUnit
 import org.mockito.junit.MockitoRule
@@ -202,6 +204,57 @@ class TestRunTaskActionTest {
         eq(":"),
         eq("debug"),
         eq(mapOf("location1" to "gs://bucket/path", "location2" to "gs://bucket/other/path")),
+      )
+  }
+
+  @Test
+  fun test_runTests_localeWithUnderscore() {
+    parameters.deviceInput.locale.set("en_GB")
+
+    assertThat(TestRunTaskAction().runTests(parameters)).isTrue()
+
+    verifyTestsRunWithLocale(Locale.UK)
+  }
+
+  @Test
+  fun test_runTests_localeValidAsWrittenKeepsItsMeaning() {
+    // "en" is read as the language and the malformed rest is ignored: underscores count as hyphens only when no language is found.
+    parameters.deviceInput.locale.set("en-US_POSIX")
+
+    assertThat(TestRunTaskAction().runTests(parameters)).isTrue()
+
+    verifyTestsRunWithLocale(Locale.ENGLISH)
+  }
+
+  @Test
+  fun test_runTests_localeWithoutLanguage() {
+    parameters.deviceInput.locale.set("_GB")
+
+    val error = assertThrows(IllegalArgumentException::class.java) { TestRunTaskAction().runTests(parameters) }
+
+    assertThat(error)
+      .hasMessageThat()
+      .isEqualTo(
+        "The locale \"_GB\" of device \"myManagedDevice\" is not valid: no language can be read from it. " +
+          "Set it to a language with an optional region, for example \"en\", \"en-GB\" or \"en_GB\"."
+      )
+    verifyNoInteractions(testLabBuildService)
+  }
+
+  private fun verifyTestsRunWithLocale(locale: Locale) {
+    verify(testLabBuildService)
+      .runTestsOnDevice(
+        deviceName = any(),
+        deviceId = any(),
+        deviceApiLevel = any(),
+        deviceLocale = eq(locale),
+        deviceOrientation = any(),
+        ftlDeviceModel = any(),
+        testData = any(),
+        resultsOutDir = any(),
+        projectPath = any(),
+        variantName = any(),
+        extraDeviceFileUrls = any(),
       )
   }
 }

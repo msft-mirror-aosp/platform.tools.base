@@ -51,7 +51,7 @@ open class TestRunTaskAction : DeviceTestRunTaskAction<DeviceTestRunInput> {
           params.testRunData.deviceName,
           params.deviceInput.device.get(),
           params.deviceInput.apiLevel.get(),
-          Locale.forLanguageTag(params.deviceInput.locale.get()),
+          parseLocale(params.deviceInput.locale.get(), params.testRunData.deviceName),
           params.deviceInput.orientation.get(),
           ftlDeviceModel,
           params.testRunData.testData,
@@ -61,5 +61,19 @@ open class TestRunTaskAction : DeviceTestRunTaskAction<DeviceTestRunInput> {
           extraDeviceFileUrls,
         )
     return results.all { it.testPassed }
+  }
+}
+
+/**
+ * Returns the locale that [value] names, written with hyphens ("en-GB") or with underscores ("en_GB").
+ *
+ * The value is read as a language tag first. Underscores count as hyphens only when that finds no language, so a value that is valid as
+ * written keeps its meaning.
+ */
+private fun parseLocale(value: String, deviceName: String): Locale {
+  val locale = sequenceOf(value, value.replace('_', '-')).map(Locale::forLanguageTag).firstOrNull { it.language.isNotEmpty() }
+  return requireNotNull(locale) {
+    "The locale \"$value\" of device \"$deviceName\" is not valid: no language can be read from it. " +
+      "Set it to a language with an optional region, for example \"en\", \"en-GB\" or \"en_GB\"."
   }
 }

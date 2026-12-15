@@ -50,6 +50,10 @@ interface ManagedDevice : Device {
    */
   var orientation: String
 
-  /** The locale that the device should be set to. */
+  /**
+   * The locale that the device should be set to.
+   *
+   * A language with an optional region, separated by a hyphen or an underscore, for example "en-GB" or "en_GB".
+   */
   var locale: String
 }
