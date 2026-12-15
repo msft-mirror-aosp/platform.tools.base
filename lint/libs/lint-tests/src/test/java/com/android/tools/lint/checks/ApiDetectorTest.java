@@ -26,9 +26,13 @@ import static com.android.tools.lint.checks.infrastructure.TestMode.PARTIAL;
 import static com.android.tools.lint.detector.api.VersionChecksTestKt.getNewAndroidOsBuildStub;
 import static com.android.tools.lint.detector.api.VersionChecksTestKt.getRequiresExtensionStub;
 
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
 import com.android.annotations.NonNull;
 import com.android.annotations.Nullable;
 import com.android.sdklib.AndroidVersion;
+import com.android.sdklib.IAndroidTarget;
 import com.android.sdklib.SdkVersionInfo;
 import com.android.tools.lint.checks.infrastructure.ProjectDescription;
 import com.android.tools.lint.checks.infrastructure.TestFile;
@@ -38,6 +42,7 @@ import com.android.tools.lint.checks.infrastructure.TestMode;
 import com.android.tools.lint.detector.api.ApiConstraint;
 import com.android.tools.lint.detector.api.Context;
 import com.android.tools.lint.detector.api.Detector;
+import com.android.tools.lint.detector.api.ExtensionSdk;
 import com.android.tools.lint.detector.api.Issue;
 import com.android.tools.lint.detector.api.LintFix;
 import com.android.tools.lint.detector.api.Location;
@@ -8848,6 +8853,86 @@ public class ApiDetectorTest extends AbstractCheckTest {
                         SUPPORT_ANNOTATIONS_JAR)
                 .run()
                 .expect(expected);
+    }
+
+    public void testGetApiLevelString() {
+        // Pretend API 33 is the highest known stable API, so API 34 ("UpsideDownCake") is a
+        // preview.
+        // Stable APIs (<= 33) always format numerically.
+        assertEquals("33", formatApiLevel(33, /* buildSdk= */ 32, /* isPreview= */ false));
+        assertEquals("33", formatApiLevel(33, /* buildSdk= */ 34, /* isPreview= */ true));
+
+        // Preview APIs (> 33) format as codename unless compiling against a finalized SDK >= 34.
+        assertEquals(
+                "UpsideDownCake", formatApiLevel(34, /* buildSdk= */ 32, /* isPreview= */ false));
+        assertEquals(
+                "UpsideDownCake", formatApiLevel(34, /* buildSdk= */ 34, /* isPreview= */ true));
+        assertEquals(
+                "UpsideDownCake", formatApiLevel(34, /* buildSdk= */ 34, /* isPreview= */ null));
+        assertEquals("34", formatApiLevel(34, /* buildSdk= */ 34, /* isPreview= */ false));
+
+        // Intermediate finalized APIs (highestKnownStableApi < level < buildSdk) format
+        // numerically even if buildSdk is a preview or has unknown preview status.
+        assertEquals("34", formatApiLevel(34, /* buildSdk= */ 35, /* isPreview= */ true));
+        assertEquals("34", formatApiLevel(34, /* buildSdk= */ 35, /* isPreview= */ null));
+        assertEquals("34", formatApiLevel(34, /* buildSdk= */ 35, /* isPreview= */ false));
+
+        // CUR_DEVELOPMENT formats consistently even when buildSdk is a preview.
+        assertEquals(
+                "CUR_DEVELOPMENT/10000",
+                formatApiLevel(
+                        SdkVersionInfo.CUR_DEVELOPMENT, /* buildSdk= */ 34, /* isPreview= */ true));
+
+        // Unknown future APIs (no known codename) fall back to numeric minString().
+        assertEquals("999", formatApiLevel(999, /* buildSdk= */ 34, /* isPreview= */ true));
+
+        // Non-Android extension SDKs always format numerically.
+        assertEquals(
+                "34",
+                ApiDetector.getApiLevelString(
+                        ApiConstraint.get(34, /* sdkId= */ 1000000),
+                        /* buildSdk= */ 32,
+                        /* isPreview= */ false,
+                        /* highestKnownStableApi= */ 33));
+    }
+
+    private static String formatApiLevel(
+            int requiresApi, int buildSdk, @Nullable Boolean isPreview) {
+        return ApiDetector.getApiLevelString(
+                ApiConstraint.get(requiresApi, ExtensionSdk.ANDROID_SDK_ID),
+                buildSdk,
+                isPreview,
+                /* highestKnownStableApi= */ 33);
+    }
+
+    public void testIsBuildTargetPreview() {
+        IAndroidTarget previewTarget = mock(IAndroidTarget.class);
+        when(previewTarget.getVersion()).thenReturn(new AndroidVersion(33, "UpsideDownCake"));
+        Project previewProject = mock(Project.class);
+        when(previewProject.getBuildTarget()).thenReturn(previewTarget);
+        assertEquals(Boolean.TRUE, ApiDetector.isBuildTargetPreview(previewProject));
+
+        IAndroidTarget stableTarget = mock(IAndroidTarget.class);
+        when(stableTarget.getVersion()).thenReturn(new AndroidVersion(34));
+        Project stableProject = mock(Project.class);
+        when(stableProject.getBuildTarget()).thenReturn(stableTarget);
+        assertEquals(Boolean.FALSE, ApiDetector.isBuildTargetPreview(stableProject));
+
+        // Falls back to buildTargetHash when buildTarget is null (e.g. target not installed).
+        Project unresolvedStableProject = mock(Project.class);
+        when(unresolvedStableProject.getBuildTarget()).thenReturn(null);
+        when(unresolvedStableProject.getBuildTargetHash()).thenReturn("android-37");
+        assertEquals(Boolean.FALSE, ApiDetector.isBuildTargetPreview(unresolvedStableProject));
+
+        Project unresolvedPreviewProject = mock(Project.class);
+        when(unresolvedPreviewProject.getBuildTarget()).thenReturn(null);
+        when(unresolvedPreviewProject.getBuildTargetHash()).thenReturn("android-UpsideDownCake");
+        assertEquals(Boolean.TRUE, ApiDetector.isBuildTargetPreview(unresolvedPreviewProject));
+
+        Project unknownProject = mock(Project.class);
+        when(unknownProject.getBuildTarget()).thenReturn(null);
+        when(unknownProject.getBuildTargetHash()).thenReturn(null);
+        assertNull(ApiDetector.isBuildTargetPreview(unknownProject));
     }
 
     public void testKT_37200() {

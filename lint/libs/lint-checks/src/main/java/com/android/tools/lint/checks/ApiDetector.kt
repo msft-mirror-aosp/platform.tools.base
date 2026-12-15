@@ -60,6 +60,7 @@ import com.android.ide.common.resources.configuration.FolderConfiguration
 import com.android.ide.common.resources.resourceNameToFieldName
 import com.android.resources.ResourceFolderType
 import com.android.resources.ResourceType
+import com.android.sdklib.AndroidTargetHash
 import com.android.sdklib.SdkVersionInfo
 import com.android.sdklib.SdkVersionInfo.CUR_DEVELOPMENT
 import com.android.tools.lint.checks.ApiLookup.UnsupportedVersionException
@@ -99,6 +100,7 @@ import com.android.tools.lint.detector.api.JavaContext
 import com.android.tools.lint.detector.api.LintFix
 import com.android.tools.lint.detector.api.LintMap
 import com.android.tools.lint.detector.api.Location
+import com.android.tools.lint.detector.api.Project
 import com.android.tools.lint.detector.api.ResourceContext
 import com.android.tools.lint.detector.api.ResourceFolderScanner
 import com.android.tools.lint.detector.api.ResourceXmlDetector
@@ -133,6 +135,7 @@ import com.android.tools.lint.detector.api.resolveOperator
 import com.android.tools.lint.detector.api.typeFromPsi
 import com.android.utils.XmlUtils
 import com.android.utils.usLocaleCapitalize
+import com.google.common.annotations.VisibleForTesting
 import com.intellij.psi.CommonClassNames.JAVA_LANG_AUTO_CLOSEABLE
 import com.intellij.psi.CommonClassNames.JAVA_LANG_OBJECT
 import com.intellij.psi.PsiAnonymousClass
@@ -1128,7 +1131,7 @@ class ApiDetector : ResourceXmlDetector(), SourceCodeScanner, ResourceFolderScan
       target: PsiElement? = null,
     ) {
       val missing = minSdk.firstMissing(requires) ?: requires
-      val apiLevel = getApiLevelString(missing, context)
+      val apiLevel = getApiLevelString(missing, context.project.buildSdk, isBuildTargetPreview(context.project))
       val typeString = type.usLocaleCapitalize()
       val sdk = missing.getSdk()
       var formatString =
@@ -2640,7 +2643,7 @@ class ApiDetector : ResourceXmlDetector(), SourceCodeScanner, ResourceFolderScan
             // TODO: Look for RequiresApi on the class
             val location = context.getLocation(typeReference)
             val fqcn = resolved.qualifiedName
-            val apiLevel = getApiLevelString(api, context)
+            val apiLevel = getApiLevelString(api, context.project.buildSdk, isBuildTargetPreview(context.project))
             val apiMessage = "${"Exception".usLocaleCapitalize()} requires API level $apiLevel (current min is %1\$s): `${fqcn ?: ""}`"
             val message =
               "$apiMessage, and having a surrounding/preceding version " +
@@ -2824,25 +2827,6 @@ class ApiDetector : ResourceXmlDetector(), SourceCodeScanner, ResourceFolderScan
         report(issue, node, location, "Field", fqcn, api, minSdk, null, owner, name)
       }
     }
-  }
-
-  private fun getApiLevelString(requires: ApiConstraint, context: JavaContext): String {
-    // For preview releases, don't show the API level as a number; show it using
-    // a version code
-    val level = requires.fromInclusive()
-    if (requires.getSdk() == ANDROID_SDK_ID) {
-      if (
-        level > SdkVersionInfo.HIGHEST_KNOWN_STABLE_API &&
-          level > context.project.buildSdk &&
-          context.project.buildTarget?.version?.isPreview == true
-      ) {
-        return SdkVersionInfo.getCodeName(level) ?: requires.toString()
-      } else if (level == SdkVersionInfo.CUR_DEVELOPMENT) {
-        return "CUR_DEVELOPMENT/" + SdkVersionInfo.CUR_DEVELOPMENT.toString()
-      }
-    }
-
-    return requires.minString()
   }
 
   private fun checkObsoleteSdkVersion(context: JavaContext, node: UElement, expectFull: Boolean) {
@@ -3814,6 +3798,33 @@ class ApiDetector : ResourceXmlDetector(), SourceCodeScanner, ResourceFolderScan
       }
 
       return true
+    }
+
+    @VisibleForTesting
+    @JvmStatic
+    fun isBuildTargetPreview(project: Project): Boolean? =
+      project.buildTarget?.version?.isPreview ?: project.buildTargetHash?.let { AndroidTargetHash.getPlatformVersion(it)?.isPreview }
+
+    @VisibleForTesting
+    @JvmStatic
+    fun getApiLevelString(
+      requires: ApiConstraint,
+      buildSdk: Int,
+      isPreview: Boolean?,
+      highestKnownStableApi: Int = SdkVersionInfo.HIGHEST_KNOWN_STABLE_API,
+    ): String {
+      // For preview releases, don't show the API level as a number; show it using
+      // a version code
+      val level = requires.fromInclusive()
+      if (requires.getSdk() == ANDROID_SDK_ID) {
+        if (level == SdkVersionInfo.CUR_DEVELOPMENT) {
+          return "CUR_DEVELOPMENT/" + SdkVersionInfo.CUR_DEVELOPMENT.toString()
+        } else if (level > highestKnownStableApi && (level > buildSdk || (level == buildSdk && isPreview != false))) {
+          return SdkVersionInfo.getCodeName(level) ?: requires.minString()
+        }
+      }
+
+      return requires.minString()
     }
 
     private const val REFLECTIVE_OPERATION_EXCEPTION = "java.lang.ReflectiveOperationException"
