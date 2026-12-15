@@ -22,6 +22,7 @@ import com.android.build.api.instrumentation.FramesComputationMode
 import com.android.build.api.variant.ScopedArtifacts
 import com.android.build.gradle.internal.component.ApkCreationConfig
 import com.android.build.gradle.internal.component.ComponentCreationConfig
+import com.android.build.gradle.internal.component.KmpCreationConfig
 import com.android.build.gradle.internal.component.LibraryCreationConfig
 import com.android.build.gradle.internal.component.features.InstrumentationCreationConfig
 import com.android.build.gradle.internal.dependency.AsmClassesTransform
@@ -37,7 +38,11 @@ class InstrumentationCreationConfigImpl(private val component: ComponentCreation
   InstrumentationCreationConfig {
 
   override val instrumentation: InstrumentationImpl by lazy {
-    InstrumentationImpl(component.services, internalServices, isLibraryVariant = component is LibraryCreationConfig)
+    InstrumentationImpl(
+      component.services,
+      internalServices,
+      isLibraryVariant = component is LibraryCreationConfig || component is KmpCreationConfig,
+    )
   }
 
   override val asmFramesComputationMode: FramesComputationMode

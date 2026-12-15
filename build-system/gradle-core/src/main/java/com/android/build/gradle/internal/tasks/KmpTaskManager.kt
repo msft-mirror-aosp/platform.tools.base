@@ -132,6 +132,32 @@ class KmpTaskManager(project: Project, global: GlobalTaskCreationConfig) : TaskM
       taskFactory.register(MergeSourceSetFolders.MergeAssetCreationAction(mergeSourceSetFoldersCreationConfig, false))
     }
 
+    // -----------------------------------------------------------------------------------------
+    // The following task registrations MUST follow the order:
+    //   ASM API -> jacoco transforms
+    // Registering ASM and Jacoco before ScopedArtifact.CLASSES consumers (BundleLibraryClasses*,
+    // ProcessJavaResTask, R8Task, LibraryAarJarsTask) ensures all downstream tasks observe the
+    // final transformed stream, and JacocoTask.toFork() snapshots post-ASM classes.
+    // -----------------------------------------------------------------------------------------
+    maybeCreateTransformClassesWithAsmTask(variant)
+
+    val requiresJacocoBytecodeTransform =
+      variant.requiresJacocoTransformation && !variant.services.projectOptions[BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE]
+    if (requiresJacocoBytecodeTransform) {
+      val jacocoTask = project.tasks.registerTask(JacocoTask.CreationAction(variant))
+      variant.artifacts
+        .forScope(ScopedArtifacts.Scope.PROJECT)
+        .use(jacocoTask)
+        .toFork(
+          type = ScopedArtifact.CLASSES,
+          inputJars = { a -> a.jarsWithIdentity.inputJars },
+          inputDirectories = JacocoTask::classesDir,
+          intoJarDirectory = JacocoTask::outputForJars,
+          intoDirDirectory = JacocoTask::outputForDirs,
+          intoType = InternalScopedArtifact.FINAL_TRANSFORMED_CLASSES,
+        )
+    }
+
     project.tasks.registerTask(
       BundleLibraryClassesJar.KotlinMultiplatformCreationAction(
         component = variant,
@@ -211,23 +237,6 @@ class KmpTaskManager(project: Project, global: GlobalTaskCreationConfig) : TaskM
     // b/37564303
     if (variant.services.projectOptions[BooleanOption.ENABLE_EXTRACT_ANNOTATIONS]) {
       taskFactory.register(ExtractAnnotations.CreationAction(variant))
-    }
-
-    val requiresJacocoBytecodeTransform =
-      variant.requiresJacocoTransformation && !variant.services.projectOptions[BooleanOption.ENABLE_ON_THE_FLY_CODE_COVERAGE]
-    if (requiresJacocoBytecodeTransform) {
-      val jacocoTask = project.tasks.registerTask(JacocoTask.CreationAction(variant))
-      variant.artifacts
-        .forScope(ScopedArtifacts.Scope.PROJECT)
-        .use(jacocoTask)
-        .toFork(
-          type = ScopedArtifact.CLASSES,
-          inputJars = { a -> a.jarsWithIdentity.inputJars },
-          inputDirectories = JacocoTask::classesDir,
-          intoJarDirectory = JacocoTask::outputForJars,
-          intoDirDirectory = JacocoTask::outputForDirs,
-          intoType = InternalScopedArtifact.FINAL_TRANSFORMED_CLASSES,
-        )
     }
 
     // Add a task to create the AAR metadata file
