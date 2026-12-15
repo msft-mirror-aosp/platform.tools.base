@@ -591,6 +591,7 @@ def iml_test(
         tags_linux = [],
         tags_mac = [],
         tags_windows = [],
+        target_compatible_with = None,
         **kwargs):
     """Potentially generates separate _iml_test rules for each OS.
 
@@ -609,11 +610,15 @@ def iml_test(
         tags_linux: tags specific to Linux.
         tags_mac: tags specific to macOS.
         tags_windows: tags specific to Windows.
+        target_compatible_with: optional list or select() combined via + with
+            the per-OS compatibility the macro sets on each generated test.
         **kwargs: all other arguments.
     """
 
     # If nothing OS-specific was provided, then produce only one rule
     if len(tags_linux) == 0 and len(tags_mac) == 0 and len(tags_windows) == 0:
+        if target_compatible_with != None:
+            kwargs = dict(kwargs, target_compatible_with = target_compatible_with)
         _iml_test(
             name = name,
             module = module,
@@ -652,6 +657,11 @@ def iml_test(
         # through a test_suite, which is why the test target itself
         # needs to be tagged with a proper target_compatible_with field.
         compatibility = ["@platforms//:incompatible"] if "manual" in all_tags else []
+        os_compat = select({
+            platform_info.target_condition: compatibility,
+            "//conditions:default": ["@platforms//:incompatible"],
+        })
+        variant_compat = os_compat + target_compatible_with if target_compatible_with != None else os_compat
         _iml_test(
             name = test_name,
             module = module,
@@ -659,10 +669,7 @@ def iml_test(
             jvm_flags = jvm_flags,
             runtime_deps = runtime_deps,
             tags = all_tags,
-            target_compatible_with = select({
-                platform_info.target_condition: compatibility,
-                "//conditions:default": ["@platforms//:incompatible"],
-            }),
+            target_compatible_with = variant_compat,
             **kwargs
         )
     native.test_suite(
@@ -671,7 +678,7 @@ def iml_test(
         tests = test_names,
     )
 
-def studio_test(name, module, configs, jvm_flags = [], data = [], intellij_platform = DEFAULT_INTELLIJ_PLATFORM, runtime_deps = [], tags = [], tags_linux = [], tags_mac = [], tags_windows = [], **kwargs):
+def studio_test(name, module, configs, jvm_flags = [], data = [], intellij_platform = DEFAULT_INTELLIJ_PLATFORM, runtime_deps = [], tags = [], tags_linux = [], tags_mac = [], tags_windows = [], target_compatible_with = None, **kwargs):
     """Generates a test suite for Android Studio with multiple platform and configuration variants.
 
     Macro generates separate test targets for each configuration provided in configs
@@ -696,6 +703,8 @@ def studio_test(name, module, configs, jvm_flags = [], data = [], intellij_platf
        tags_linux: tags specific to the Linux target.
        tags_mac: tags specific to the macOS target.
        tags_windows: tags specific to the Windows target.
+       target_compatible_with: optional list or select() combined via + with
+           the per-OS compatibility the macro sets on each generated test.
        **kwargs: all other arguments passed to the underlying test rule.
     """
 
@@ -755,12 +764,13 @@ def studio_test(name, module, configs, jvm_flags = [], data = [], intellij_platf
 
             # Check platform compatibility
             if platform_info.target_condition:
-                target_compatible_with = select({
+                os_compat = select({
                     platform_info.target_condition: compatibility,
                     "//conditions:default": ["@platforms//:incompatible"],
                 })
             else:
-                target_compatible_with = compatibility
+                os_compat = compatibility
+            variant_compat = os_compat + target_compatible_with if target_compatible_with != None else os_compat
 
             _iml_test(
                 name = test_name,
@@ -769,7 +779,7 @@ def studio_test(name, module, configs, jvm_flags = [], data = [], intellij_platf
                 jvm_flags = config_jvm_flags,
                 runtime_deps = runtime_deps,
                 tags = all_tags,
-                target_compatible_with = target_compatible_with,
+                target_compatible_with = variant_compat,
                 data = config_data,
                 **kwargs
             )

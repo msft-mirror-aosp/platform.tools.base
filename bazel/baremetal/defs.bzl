@@ -20,13 +20,14 @@ Skip and execution semantics:
 - Under `--config=baremetal` (or `--config=ci --config=baremetal-exec`),
   `BAREMETAL_EXEC_GROUPS` routes the `test` exec group to the baremetal twin
   matching the target platform's OS and CPU while compile/build actions stay on
-  the general execution platform. If no registered twin matches the target
-  platform (for example, an unsupported OS/CPU), test execution aborts with a
-  missing `default_test_toolchain_type` error rather than running on the wrong
-  architecture.
+  the general execution platform. Correct routing relies on a twin matching the
+  target platform being registered (as `platform_specific.bazelrc` does per host
+  OS); if no registered platform matches the target, Bazel falls back to any
+  registered platform satisfying the exec-group constraint and can mis-route
+  cross-OS targets.
 
-`BAREMETAL_COMPATIBLE` composes with existing `target_compatible_with` lists or
-`select()`s via `+`.
+`BAREMETAL_COMPATIBLE` and `VIRTUALIZATION_COMPATIBLE` compose with existing
+`target_compatible_with` lists or `select()`s via `+`.
 """
 
 _INCOMPATIBLE = [Label("@platforms//:incompatible")]
@@ -37,6 +38,22 @@ BAREMETAL_EXEC_GROUPS = {"test": [Label("//tools/base/bazel/platforms/backend:ba
 
 # Gates opted-in tests on //tools/base/bazel/baremetal.
 BAREMETAL_COMPATIBLE = select({
+    str(Label("//tools/base/bazel/baremetal:enabled")): [],
+    "//conditions:default": _INCOMPATIBLE,
+})
+
+# Constrains only the `test` exec group to platforms supporting nested
+# virtualization (linux_x86_64_rbe on Linux x86_64, baremetal twins elsewhere).
+VIRTUALIZATION_EXEC_GROUPS = {
+    "test": [Label("//tools/base/bazel/platforms/virtualization:supported")],
+}
+
+# Compatible on linux-x86_64 always (RBE/local supports nested KVM), and on
+# other platforms (macOS, Windows, Linux ARM64) only when
+# //tools/base/bazel/baremetal is enabled. Both branches map to [], so Bazel
+# allows both matching simultaneously on linux-x86_64 with baremetal=True.
+VIRTUALIZATION_COMPATIBLE = select({
+    str(Label("//tools/base/bazel/platforms:linux-x86_64")): [],
     str(Label("//tools/base/bazel/baremetal:enabled")): [],
     "//conditions:default": _INCOMPATIBLE,
 })

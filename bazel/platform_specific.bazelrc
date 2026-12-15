@@ -8,8 +8,8 @@ common:linux --credential_helper_timeout=60s
 common:linux --bes_keywords=linux
 common:linux --host_platform=//tools/base/bazel/platforms:linux
 common:linux --platforms=//tools/base/bazel/platforms:linux
-# General platform must come before baremetal twins so unconstrained actions never pick a twin.
-common:linux --extra_execution_platforms=//tools/base/bazel/platforms:linux,//tools/base/bazel/platforms:linux_x86_64_baremetal,//tools/base/bazel/platforms:linux_arm64_baremetal
+# General platform must come before linux_x86_64_rbe and baremetal twins so unconstrained actions stay on :linux.
+common:linux --extra_execution_platforms=//tools/base/bazel/platforms:linux,//tools/base/bazel/platforms:linux_x86_64_rbe,//tools/base/bazel/platforms:linux_x86_64_baremetal,//tools/base/bazel/platforms:linux_arm64_baremetal
 # Block network by default on linux
 common:linux --nosandbox_default_allow_network
 common:linux --dynamic_local_strategy=worker,sandboxed,local

@@ -91,29 +91,44 @@ _WINDOWS_CACHE_SILO_KEY = "20240716"
 
 _MACOS_CACHE_SILO_KEY = "20260930"
 
+_LINUX_RBE_EXEC_PROPERTIES = dicts.add(
+    create_rbe_exec_properties_dict(
+        container_image = "docker://us-central1-docker.pkg.dev/kokoro-container-bakery/android-devtools/android-studio-rbe-linux@sha256:c4a0d4e4bca3b5ac2c5a1679deec5b01bfbe24af11dd58379087ede24986f9f9",
+        docker_add_capabilities = "SYS_NICE",
+        docker_network = "off",
+        docker_privileged = True,  # This is required to support emulators/nested KVM.
+        docker_use_urandom = True,
+        labels = {
+            "machine-size": "default",
+            "image-family": "default",
+        },
+        os_family = "Linux",
+    ),
+    {"cache-silo-key": _LINUX_CACHE_SILO_KEY},
+)
+
 platform(
     name = "linux",
     constraint_values = [
         "@platforms//os:linux",
         "@bazel_tools//tools/cpp:clang",
     ],
-    exec_properties = dicts.add(
-        create_rbe_exec_properties_dict(
-            container_image = "docker://us-central1-docker.pkg.dev/kokoro-container-bakery/android-devtools/android-studio-rbe-linux@sha256:c4a0d4e4bca3b5ac2c5a1679deec5b01bfbe24af11dd58379087ede24986f9f9",
-            docker_add_capabilities = "SYS_NICE",
-            docker_network = "off",
-            docker_privileged = True,  # This is required to support emulators/nested KVM.
-            docker_use_urandom = True,
-            labels = {
-                "machine-size": "default",
-                "image-family": "default",
-            },
-            os_family = "Linux",
-        ),
-        {"cache-silo-key": _LINUX_CACHE_SILO_KEY},
-    ),
+    exec_properties = _LINUX_RBE_EXEC_PROPERTIES,
     # N.B. we pick the CPU based on the host (x86_64 or arm64).
     parents = ["@platforms//host"],
+)
+
+# Linux x86_64 RBE exec platform advertising nested virtualization (KVM).
+# Registered after :linux and before baremetal twins so unconstrained actions
+# stay on :linux, while virtualization-constrained test actions on x86_64 stay
+# on RBE (and on linux-arm64 hosts fall through to linux_arm64_baremetal, since
+# GCP ARM64 VMs lack nested virtualization).
+platform(
+    name = "linux_x86_64_rbe",
+    constraint_values = _LINUX_X86_64_CONSTRAINTS + [
+        "//tools/base/bazel/platforms/virtualization:supported",
+    ],
+    exec_properties = _LINUX_RBE_EXEC_PROPERTIES,
 )
 
 platform(
@@ -173,7 +188,10 @@ platform(
 [
     platform(
         name = name,
-        constraint_values = constraints + ["//tools/base/bazel/platforms/backend:baremetal"],
+        constraint_values = constraints + [
+            "//tools/base/bazel/platforms/backend:baremetal",
+            "//tools/base/bazel/platforms/virtualization:supported",
+        ],
         exec_properties = {
             "backend": "baremetal",
             "baremetal:OSFamily": os_family,
