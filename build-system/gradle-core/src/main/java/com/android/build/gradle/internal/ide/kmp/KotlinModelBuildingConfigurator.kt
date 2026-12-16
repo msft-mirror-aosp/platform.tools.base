@@ -149,6 +149,15 @@ object KotlinModelBuildingConfigurator {
     projectOptions: ProjectOptions,
     issueReporter: IssueReporter,
   ) {
+    val sdkSetupCorrectly = mainVariant.global.versionedSdkLoader.get().sdkSetupCorrectly.get()
+    val bootClasspath =
+      if (sdkSetupCorrectly) {
+        mainVariant.global.filteredBootClasspath.get().map { it.asFile.convert() }
+      } else {
+        // SDK not set up, error will be reported as a sync issue.
+        emptyList()
+      }
+
     androidTarget.extras[androidTargetKey] =
       AndroidTarget.newBuilder()
         .setAgpVersion(Version.ANDROID_GRADLE_PLUGIN_VERSION)
@@ -159,7 +168,7 @@ object KotlinModelBuildingConfigurator {
         .setBuildToolsVersion(mainVariant.global.buildToolsRevision.toString())
         .setResourcePrefix(mainVariant.global.resourcePrefix)
         .setGroupId(project.group.toString())
-        .addAllBootClasspath(mainVariant.global.filteredBootClasspath.get().map { it.asFile.convert() })
+        .addAllBootClasspath(bootClasspath)
         .setTestInfo(
           TestInfoImpl(
               animationsDisabled =
@@ -187,14 +196,18 @@ object KotlinModelBuildingConfigurator {
             .map { it.convert() }
         )
         .addAllDesugaredMethodsFiles(
-          getDesugaredMethods(
-              mainVariant.services,
-              mainVariant.isCoreLibraryDesugaringEnabledLintCheck,
-              mainVariant.minSdk,
-              mainVariant.global,
-            )
-            .files
-            .map { it.convert() }
+          if (sdkSetupCorrectly) {
+            getDesugaredMethods(
+                mainVariant.services,
+                mainVariant.isCoreLibraryDesugaringEnabledLintCheck,
+                mainVariant.minSdk,
+                mainVariant.global,
+              )
+              .files
+              .map { it.convert() }
+          } else {
+            emptyList()
+          }
         )
         .setWithJava(mainVariant.withJava)
         .build()

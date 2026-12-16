@@ -224,6 +224,7 @@ kotlin_test(
         "//tools/base/ddmlib:tools.ddmlib",
         "//tools/base/ddmlib:tools.ddmlib.test",
         "//tools/base/fakeadbserver:tools.fakeadbserver",
+        "//tools/base/kotlin-multiplatform-models",
         "//tools/base/kotlin-multiplatform-models/proto:kotlin_multiplatform_android_models_proto_for_agp",
         "//tools/base/layoutlib-api:tools.layoutlib-api",
         "//tools/base/lint:tools.lint-model",
