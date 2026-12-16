@@ -26,6 +26,7 @@ import com.android.build.gradle.integration.common.fixture.project.builder.Andro
 import com.android.build.gradle.integration.common.fixture.project.plugins.ApplicationComponentCallback
 import com.android.build.gradle.integration.common.fixture.project.plugins.GenericCallback
 import com.android.build.gradle.integration.common.fixture.project.plugins.LibraryComponentCallback
+import com.android.build.gradle.internal.publishing.ALL_TEST_SUITES
 import com.android.build.gradle.internal.publishing.AndroidArtifacts
 import com.android.build.gradle.internal.publishing.TEST_SUITE_ATTRIBUTE
 import com.android.build.gradle.options.BooleanOption
@@ -41,6 +42,8 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.Project
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.Usage
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.FileCollection
@@ -259,6 +262,32 @@ class TestSuiteDataPublishingTest {
     assertThat(build.resolvedTestSuiteData()).isEmpty()
   }
 
+  @Test
+  fun aLenientConsumerRequestingUnrelatedCategory_doesNotTriggerLibraryTestTasks() {
+    // Regression test for b/597476199: a single-variant library without code coverage must not have its TEST_RESULTS (*) secondary
+    // variant selected by an unrelated lenient artifactView that omits artifactType and TEST_SUITE_ATTRIBUTE.
+    val build = rule.build {
+      androidLibrary {
+        android { testBuildType = "release" }
+        pluginCallbacks += DisableDebugVariantCallback::class.java
+        files { add("src/androidTest/java/com/example/lib/LibAndroidTest.java", "package com.example.lib; public class LibAndroidTest {}") }
+      }
+      genericProject(":consumer") { pluginCallbacks += LenientCategoryConsumerCallback::class.java }
+    }
+
+    // Confirm releaseRuntimeElements actually publishes TEST_RESULTS (*) backed by both release test tasks so the test is not vacuous.
+    val dryRun = build.executor.withArgument("--dry-run").run(":consumer:resolveReleaseTestResults")
+    dryRun.assertOutputContains(":lib:testReleaseUnitTest")
+    dryRun.assertOutputContains(":lib:connectedReleaseAndroidTest")
+
+    val result = build.executor.run(":consumer:resolveReleaseArtifacts")
+
+    assertThat(result.tasks.filter { it.startsWith(":lib:") }).isEmpty()
+    val resolvedFiles =
+      build.genericProject(":consumer").buildDir.resolve("resolvedReleaseArtifacts.txt").readLines().filter { it.isNotEmpty() }
+    assertThat(resolvedFiles).isEmpty()
+  }
+
   /** The test tasks of the library that are in the task graph, and its tasks that collect test results. */
   private fun GradleBuildResult.testTasksOfTheLibrary(): List<String> = tasks.filter {
     it.startsWith(":lib:test") || it.startsWith(":lib:connected") || it.contains("TestResultsCollection")
@@ -319,6 +348,69 @@ class TestSuiteDataPublishingTest {
         "sourceDirectory=lib/src/main/kotlin",
         "sourceDirectory=lib/src/debug/kotlin",
       )
+  }
+}
+
+/** Disables the `debug` variant of a library so only `release` remains (without code coverage enabled). */
+class DisableDebugVariantCallback : LibraryComponentCallback {
+  override fun handleExtension(project: Project, androidComponents: LibraryAndroidComponentsExtension) {
+    androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) { it.enable = false }
+  }
+}
+
+/**
+ * Resolves `:lib` through a lenient `Category`-only configuration without requesting `artifactType` or `TEST_SUITE_ATTRIBUTE` (as
+ * AndroidX's root `releaseArtifacts` / `sbomArtifacts` configurations do).
+ */
+class LenientCategoryConsumerCallback : GenericCallback {
+  override fun handleProject(project: Project) {
+    val releaseArtifacts =
+      project.configurations.register("releaseArtifacts") { config ->
+        config.isCanBeResolved = true
+        config.isCanBeConsumed = false
+        config.isTransitive = false
+        config.attributes.attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, "custom-release-artifacts"))
+      }
+    project.dependencies.add(releaseArtifacts.name, project.dependencies.project(mapOf("path" to DEFAULT_LIB_PATH)))
+    val lenientFiles = releaseArtifacts.map { config -> config.incoming.artifactView { it.lenient(true) }.files }
+    project.tasks.register("resolveReleaseArtifacts", ResolveLenientFilesTask::class.java) { task ->
+      task.resolvedFiles.from(lenientFiles)
+      task.outputFile.set(project.layout.buildDirectory.file("resolvedReleaseArtifacts.txt"))
+    }
+
+    val releaseTestResults =
+      project.configurations.register("releaseTestResults") { config ->
+        config.isCanBeResolved = true
+        config.isCanBeConsumed = false
+        config.isTransitive = false
+        config.attributes.attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
+      }
+    project.dependencies.add(releaseTestResults.name, project.dependencies.project(mapOf("path" to DEFAULT_LIB_PATH)))
+    val testResultFiles = releaseTestResults.map { config ->
+      config.incoming
+        .artifactView { view ->
+          view.attributes { attributes ->
+            attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, AndroidArtifacts.ArtifactType.TEST_RESULTS.type)
+            attributes.attribute(TEST_SUITE_ATTRIBUTE, ALL_TEST_SUITES)
+          }
+        }
+        .files
+    }
+    project.tasks.register("resolveReleaseTestResults", ResolveLenientFilesTask::class.java) { task ->
+      task.resolvedFiles.from(testResultFiles)
+      task.outputFile.set(project.layout.buildDirectory.file("resolvedReleaseTestResults.txt"))
+    }
+  }
+}
+
+abstract class ResolveLenientFilesTask : DefaultTask() {
+  @get:InputFiles @get:PathSensitive(PathSensitivity.ABSOLUTE) abstract val resolvedFiles: ConfigurableFileCollection
+
+  @get:OutputFile abstract val outputFile: RegularFileProperty
+
+  @TaskAction
+  fun writeFiles() {
+    outputFile.get().asFile.writeText(resolvedFiles.files.joinToString("\n") { it.path })
   }
 }
 

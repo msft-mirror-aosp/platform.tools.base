@@ -87,18 +87,17 @@ class TestSuiteCompatibilityRule : AttributeCompatibilityRule<String> {
 }
 
 /**
- * Selects:
- * - the variant of the exact test suite, when several match the requested one ignoring case;
- * - the variant of [ALL_TEST_SUITES] for consumers that don't request a test suite: without this rule, the variants of a module's test
- *   suites would be ambiguous for them.
+ * Selects the variant of the exact test suite when several match the requested one ignoring case.
+ *
+ * Intentionally leaves [consumerValue] == null undecided: selecting [ALL_TEST_SUITES] when a consumer does not request
+ * [TEST_SUITE_ATTRIBUTE] causes Gradle's extra-attribute disambiguation on `runtimeElements` to eliminate all secondary variants that omit
+ * this attribute (such as classes or manifests) and select `TEST_RESULTS` (`*`), pulling test tasks into unrelated builds.
  */
 class TestSuiteDisambiguationRule : AttributeDisambiguationRule<String> {
   override fun execute(details: MultipleCandidatesDetails<String>) =
     with(details) {
       val consumer = consumerValue
-      if (consumer == null) {
-        if (ALL_TEST_SUITES in candidateValues) closestMatch(ALL_TEST_SUITES)
-      } else if (consumer in candidateValues) {
+      if (consumer != null && consumer in candidateValues) {
         closestMatch(consumer)
       }
     }

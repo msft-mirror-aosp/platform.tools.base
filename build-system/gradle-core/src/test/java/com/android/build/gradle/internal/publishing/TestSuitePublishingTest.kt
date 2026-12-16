@@ -17,13 +17,17 @@
 package com.android.build.gradle.internal.publishing
 
 import com.android.build.gradle.internal.scope.ArtifactBuiltBy
+import com.android.build.gradle.internal.scope.publishArtifactToConfiguration
 import com.google.common.truth.Truth.assertThat
 import kotlin.test.assertFailsWith
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.CompatibilityCheckDetails
 import org.gradle.api.attributes.MultipleCandidatesDetails
+import org.gradle.api.attributes.Usage
+import org.gradle.api.plugins.JavaBasePlugin
 import org.gradle.testfixtures.ProjectBuilder
 import org.junit.Rule
 import org.junit.Test
@@ -164,12 +168,8 @@ class TestSuitePublishingTest {
   }
 
   @Test
-  fun disambiguationRule_forAConsumerWithoutATestSuite_selectsAllTheTestSuites() {
-    assertThat(disambiguate(consumer = null, candidates = setOf("UnitTest", "foo", ALL_TEST_SUITES))).isEqualTo(ALL_TEST_SUITES)
-  }
-
-  @Test
-  fun disambiguationRule_forAConsumerWithoutATestSuite_selectsNothingWithoutTheVariantOfAllTheTestSuites() {
+  fun disambiguationRule_forAConsumerWithoutATestSuite_selectsNothing() {
+    assertThat(disambiguate(consumer = null, candidates = setOf("UnitTest", "foo", ALL_TEST_SUITES))).isNull()
     assertThat(disambiguate(consumer = null, candidates = setOf("UnitTest", "foo"))).isNull()
   }
 
@@ -227,10 +227,38 @@ class TestSuitePublishingTest {
   }
 
   @Test
-  fun aConsumerWithoutATestSuite_getsTheArtifactsOfAllOfThem() {
+  fun aConsumerWithoutATestSuite_doesNotSelectTestResults() {
     publishTestResults("UnitTest" to listOf("unitTest"), "foo" to listOf("fooHost", "fooDevice"))
 
-    assertThat(resolveTestResults(testSuite = null)).containsExactly("unitTest", "fooHost", "fooDevice")
+    assertFailsWith<Exception> { resolveTestResults(testSuite = null) }
+  }
+
+  @Test
+  fun aConsumerWithoutArtifactTypeOrTestSuite_doesNotSelectTestResults() {
+    // Regression test for b/597476199: a consumer resolving by an unrelated attribute (e.g. a custom Category) with lenient(true) and no
+    // artifactType/testSuite must not have TestSuiteDisambiguationRule eliminate non-test-suite variants and select TEST_RESULTS (*).
+    project.plugins.apply(JavaBasePlugin::class.java)
+    val apiElements =
+      project.configurations.create("debugApiElements") {
+        it.isCanBeConsumed = true
+        it.isCanBeResolved = false
+        it.attributes.attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_API))
+      }
+    publishArtifactToConfiguration(apiElements, project.file("apiClasses.jar"), AndroidArtifacts.ArtifactType.CLASSES_JAR)
+    elements.attributes.attribute(Usage.USAGE_ATTRIBUTE, project.objects.named(Usage::class.java, Usage.JAVA_RUNTIME))
+    publishArtifactToConfiguration(elements, project.file("classes.jar"), AndroidArtifacts.ArtifactType.CLASSES_JAR)
+    publishArtifactToConfiguration(elements, project.file("AndroidManifest.xml"), AndroidArtifacts.ArtifactType.MANIFEST)
+    publishTestResults("UnitTest" to listOf("unitTest"), "androidTest" to listOf("androidTest"))
+
+    val dependency = consumer.dependencies.project(mapOf("path" to project.path))
+    val consumerConfig =
+      consumer.configurations.detachedConfiguration(dependency).apply {
+        attributes.attribute(Category.CATEGORY_ATTRIBUTE, consumer.objects.named(Category::class.java, "custom-release-artifacts"))
+      }
+    val lenientView = consumerConfig.incoming.artifactView { it.lenient(true) }
+
+    assertThat(lenientView.files.files).isEmpty()
+    assertThat(lenientView.artifacts.failures).isNotEmpty()
   }
 
   @Test
@@ -239,7 +267,8 @@ class TestSuitePublishingTest {
 
     assertThat(resolveTestResults(testSuite = "unittest", consumerRegistersTheRules = false)).containsExactly("unitTest")
     assertThat(resolveTestResults(testSuite = "bar", consumerRegistersTheRules = false)).isEmpty()
-    assertThat(resolveTestResults(testSuite = null, consumerRegistersTheRules = false)).containsExactly("unitTest", "fooHost", "fooDevice")
+    assertThat(resolveTestResults(testSuite = ALL_TEST_SUITES, consumerRegistersTheRules = false))
+      .containsExactly("unitTest", "fooHost", "fooDevice")
   }
 
   @Test
